@@ -11,6 +11,8 @@ from hive_client.wire.codec import (
     place_from_wire,
     place_to_wire,
     serialize,
+    to_domain_move,
+    to_wire_command,
 )
 from hive_client.wire.messages import (
     MAGIC,
@@ -60,4 +62,6 @@ __all__ = [
     "place_from_wire",
     "place_to_wire",
     "serialize",
+    "to_domain_move",
+    "to_wire_command",
 ]

@@ -1,7 +1,13 @@
 """Tests for Hive value objects and the wire protocol."""
 
+import socket
+
+import pytest
+from hive_client.domain import Move as DomainMove
 from hive_client.domain import PieceKind, TilePointer
 from hive_client.wire import (
+    Ack,
+    HiveClient,
     Leave,
     ListRequest,
     Login,
@@ -13,6 +19,8 @@ from hive_client.wire import (
     Start,
     parse_command,
     serialize,
+    to_domain_move,
+    to_wire_command,
 )
 
 
@@ -49,7 +57,7 @@ def test_parse_reject() -> None:
 
 
 def test_parse_start() -> None:
-    cmd = parse_command(["START", "W", "Bob"])
+    cmd = parse_command(["START", "W", "03Bob"])
     assert isinstance(cmd, Start)
     assert cmd.color == "W"
     assert cmd.nick == "Bob"
@@ -92,6 +100,97 @@ def test_tile_pointer_str() -> None:
 
 def test_tile_pointer_hash() -> None:
     assert hash(TilePointer(1, 2)) == hash(TilePointer(1, 2))
+
+
+def test_domain_and_wire_move_roundtrip() -> None:
+    placement = DomainMove.place(TilePointer(1, -2), PieceKind.Queen)
+    wire_place = to_wire_command(placement)
+
+    assert wire_place == Place(p=1, q=-2, piece=PieceKind.Queen)
+    assert to_domain_move(wire_place) == placement
+
+    movement = DomainMove.move(TilePointer(0, 0), TilePointer(2, -1), PieceKind.Ant)
+    wire_move = to_wire_command(movement)
+
+    assert wire_move == Move(
+        from_p=0,
+        from_q=0,
+        to_p=2,
+        to_q=-1,
+        piece=PieceKind.Ant,
+    )
+    assert to_domain_move(wire_move) == movement
+
+
+def _connected_client() -> tuple[HiveClient, socket.socket]:
+    server, client_socket = socket.socketpair()
+    client = HiveClient("127.0.0.1", 0)
+    client._sock = client_socket
+    return client, server
+
+
+def test_poll_returns_empty_without_data() -> None:
+    client, server = _connected_client()
+    try:
+        assert client.poll() == []
+    finally:
+        client.close()
+        server.close()
+
+
+def test_poll_reassembles_fragmented_frames() -> None:
+    client, server = _connected_client()
+    try:
+        server.sendall(b"HIVE ACK")
+        assert client.poll(timeout=0.1) == []
+
+        server.sendall(b"\nHIVE LEAVE\n")
+        assert client.poll(timeout=0.1) == [Ack(), Leave()]
+    finally:
+        client.close()
+        server.close()
+
+
+def test_poll_returns_coalesced_frames() -> None:
+    client, server = _connected_client()
+    try:
+        server.sendall(b"HIVE ACK\nHIVE LEAVE\n")
+        assert client.poll(timeout=0.1) == [Ack(), Leave()]
+    finally:
+        client.close()
+        server.close()
+
+
+def test_poll_rejects_bad_magic() -> None:
+    client, server = _connected_client()
+    try:
+        server.sendall(b"BOGUS ACK\n")
+        with pytest.raises(ValueError, match="bad magic"):
+            client.poll(timeout=0.1)
+    finally:
+        client.close()
+        server.close()
+
+
+def test_poll_raises_on_closed_connection() -> None:
+    client, server = _connected_client()
+    server.close()
+    try:
+        with pytest.raises(ConnectionError, match="closed"):
+            client.poll(timeout=0.1)
+    finally:
+        client.close()
+
+
+def test_close_is_idempotent() -> None:
+    client, server = _connected_client()
+
+    client.close()
+    client.close()
+    server.close()
+
+    with pytest.raises(RuntimeError, match="not connected"):
+        client.poll()
 
 
 # ---------------------------------------------------------------------------

@@ -40,6 +40,8 @@ __all__ = [
     "place_from_wire",
     "place_to_wire",
     "serialize",
+    "to_domain_move",
+    "to_wire_command",
 ]
 
 PIECE_LETTER_TO_KIND: dict[str, PieceKind] = {
@@ -121,6 +123,38 @@ def _read_nick_or_lobby(tokens: list[str], index: int) -> tuple[str, int]:
     return name, index + 1
 
 
+def to_wire_command(move: MoveRecord) -> Place | Move:
+    """Convert a domain move record into its wire command."""
+    if move.is_placement:
+        pos = move.to_tile
+        return Place(p=pos.p, q=pos.q, piece=move.kind)
+
+    from_ = move.from_tile
+    to = move.to_tile
+    return Move(
+        from_p=from_.p,
+        from_q=from_.q,
+        to_p=to.p,
+        to_q=to.q,
+        piece=move.kind,
+    )
+
+
+def to_domain_move(message: Place | Move) -> MoveRecord:
+    """Convert a wire ``PLACE``/``MOVE`` command into a domain move record."""
+    if isinstance(message, Place):
+        return MoveRecord.place(
+            TilePointer(message.p, message.q),
+            message.piece,
+        )
+
+    return MoveRecord.move(
+        TilePointer(message.from_p, message.from_q),
+        TilePointer(message.to_p, message.to_q),
+        message.piece,
+    )
+
+
 def _parse_login(rest: list[str]) -> Login:
     nick, i = _read_nick_or_lobby(rest, 0)
     lobby, _ = _read_nick_or_lobby(rest, i)
@@ -174,7 +208,7 @@ def parse_command(tokens: list[str]) -> IncomingMessage:
         "LIST": lambda _: ListRequest(),
         "ACK": lambda _: Ack(),
         "REJECT": lambda r: Reject(code=r[0]),
-        "START": lambda r: Start(color=r[0], nick=r[1]),
+        "START": lambda r: Start(color=r[0], nick=_read_nick_or_lobby(r, 1)[0]),
         "OVER": lambda r: Over(color=r[0], reason=r[1]),
         "LOBBIES": _parse_lobbies,
     }
