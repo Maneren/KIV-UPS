@@ -26,6 +26,10 @@ public:
   [[nodiscard]] bool is_over() const noexcept;
   [[nodiscard]] std::optional<Player> winner() const noexcept;
 
+  [[nodiscard]] Game clone() const;
+  void reset();
+  void set_result(GameResult result) noexcept;
+
   [[nodiscard]] std::vector<Move> legal_moves() const;
   [[nodiscard]] bool has_legal_move() const;
   [[nodiscard]] bool can_place(PieceKind kind) const;

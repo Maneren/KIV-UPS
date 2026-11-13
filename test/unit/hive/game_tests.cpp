@@ -105,6 +105,75 @@ TEST(GameTest, FirstPlacementAfterOpeningIsAvailable) {
   EXPECT_FALSE(game.legal_moves().empty());
 }
 
+TEST(GameTest, LaterPlacementAdjacentToEnemyIsAccepted) {
+  Game game;
+  game.apply(place(0, 0, PieceKind::Queen));
+  game.apply(place(1, 0, PieceKind::Queen));
+
+  EXPECT_TRUE(game.submit(place(1, 1, PieceKind::Ant)));
+  EXPECT_EQ(game.current_player(), Player::Black);
+}
+
+TEST(GameTest, ScriptedPlacementSequenceEndsInWhiteWin) {
+  Game game;
+  const std::array<std::pair<TilePointer, PieceKind>, 7> moves{
+      {
+          {tile(0, 0), PieceKind::Queen},
+          {tile(1, 0), PieceKind::Queen},
+          {tile(1, 1), PieceKind::Spider},
+          {tile(2, 0), PieceKind::Ant},
+          {tile(0, 1), PieceKind::Beetle},
+          {tile(2, -1), PieceKind::Ant},
+          {tile(1, -1), PieceKind::Ant},
+      },
+  };
+
+  for (const auto &[ptr, kind] : moves) {
+    EXPECT_TRUE(game.submit(place(ptr.p, ptr.q, kind)));
+  }
+
+  EXPECT_TRUE(game.is_over());
+  EXPECT_EQ(game.result(), GameResult::WhiteWins);
+  EXPECT_EQ(game.winner(), Player::White);
+}
+
+TEST(GameTest, CloneIsIndependent) {
+  Game game;
+  game.apply(place(0, 0, PieceKind::Queen));
+
+  auto copy = game.clone();
+  ASSERT_TRUE(copy.submit(place(1, 0, PieceKind::Ant)));
+
+  EXPECT_EQ(game.current_player(), Player::Black);
+  EXPECT_TRUE(game.board().is_empty(tile(1, 0)));
+  EXPECT_FALSE(copy.board().is_empty(tile(1, 0)));
+}
+
+TEST(GameTest, ResetRestoresOpeningState) {
+  Game game;
+  game.apply(place(0, 0, PieceKind::Queen));
+  game.set_result(GameResult::Draw);
+
+  game.reset();
+
+  EXPECT_EQ(game.result(), GameResult::Ongoing);
+  EXPECT_EQ(game.current_player(), Player::White);
+  EXPECT_TRUE(game.board().is_empty_all());
+  EXPECT_EQ(game.placement_targets(), (std::vector{tile(0, 0)}));
+}
+
+TEST(GameTest, SetResultOverridesOutcome) {
+  Game game;
+
+  game.set_result(GameResult::WhiteWins);
+  EXPECT_TRUE(game.is_over());
+  EXPECT_EQ(game.winner(), Player::White);
+
+  game.set_result(GameResult::Draw);
+  EXPECT_EQ(game.result(), GameResult::Draw);
+  EXPECT_FALSE(game.winner().has_value());
+}
+
 TEST(GameTest, CannotMoveBeforeQueenPlaced) {
   Game game;
   game.apply(place(0, 0, PieceKind::Ant));
@@ -190,12 +259,25 @@ TEST(GameTest, PassIfStuckWhenLegalMovesExist) {
 
 TEST(GameTest, PassIfStuckSwitchesPlayer) {
   Board board;
-  board.apply_move(place(0, 0, PieceKind::Queen), Player::White);
-  board.apply_move(place(0, 1, PieceKind::Ant), Player::Black);
-  board.apply_move(place(-1, 1, PieceKind::Spider), Player::Black);
-  board.apply_move(place(-1, 0, PieceKind::Beetle), Player::Black);
-  board.apply_move(place(0, -1, PieceKind::Grasshopper), Player::Black);
-  board.apply_move(place(1, -1, PieceKind::Spider), Player::Black);
+  constexpr std::array<PieceKind, 9> KINDS{
+      PieceKind::Queen,
+      PieceKind::Grasshopper,
+      PieceKind::Grasshopper,
+      PieceKind::Beetle,
+      PieceKind::Beetle,
+      PieceKind::Spider,
+      PieceKind::Spider,
+      PieceKind::Ant,
+      PieceKind::Ant,
+  };
+
+  // Exhaust White's supply and cover every white piece with a black one, so
+  // White has neither placements nor movable tiles left.
+  for (std::size_t i = 0; i < KINDS.size(); ++i) {
+    const auto ptr = tile(static_cast<Coordinate>(i * 2), 0);
+    board.apply_move(place(ptr.p, ptr.q, KINDS.at(i)), Player::White);
+    board.apply_move(place(ptr.p, ptr.q, KINDS.at(i)), Player::Black);
+  }
 
   Game game(board, Player::White);
   ASSERT_FALSE(game.is_over());

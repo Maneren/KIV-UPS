@@ -83,6 +83,16 @@ std::optional<Player> Game::winner() const noexcept {
   return std::nullopt;
 }
 
+Game Game::clone() const { return *this; }
+
+void Game::reset() {
+  _board = Board{};
+  _current_player = Player::White;
+  _result = GameResult::Ongoing;
+}
+
+void Game::set_result(GameResult result) noexcept { _result = result; }
+
 std::vector<Move> Game::legal_moves() const {
   auto moves = _board.moves_for_player(
                    _current_player, _board.remaining(_current_player)

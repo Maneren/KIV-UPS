@@ -80,23 +80,18 @@ Board::tiles_around_hive(std::optional<TilePointer> ignored) const {
   return tiles;
 }
 
-bool Board::can_player_place_at(Player player, TilePointer ptr) const {
+bool Board::can_player_place_at(Player /*player*/, TilePointer ptr) const {
   const auto adjacent_to_hive =
       std::ranges::any_of(neighboring_cells(ptr), [this](TilePointer neighbor) {
         return !is_empty(neighbor);
       });
 
-  return is_empty(ptr) && adjacent_to_hive &&
-         (!has_placed(player) || neighbors_only_players(ptr, player));
+  return is_empty(ptr) && adjacent_to_hive;
 }
 
-std::generator<TilePointer> Board::valid_placements(Player player) const {
-  const auto first_placement = !has_placed(player);
-
+std::generator<TilePointer> Board::valid_placements(Player /*player*/) const {
   for (const auto &ptr : tiles_around_hive()) {
-    if (first_placement || neighbors_only_players(ptr, player)) {
-      co_yield ptr;
-    }
+    co_yield ptr;
   }
 }
 

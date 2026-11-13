@@ -97,13 +97,22 @@ TEST(BoardTest, FirstPlacementAllowsAnyHiveAdjacentTile) {
   EXPECT_EQ(targets.size(), DIRECTIONS.size());
 }
 
-TEST(BoardTest, LaterPlacementsRequireOwnNeighbors) {
+TEST(BoardTest, LaterPlacementsAllowEnemyNeighbors) {
   Board board;
   board.apply_move(place(0, 0, PieceKind::Queen), Player::White);
   board.apply_move(place(1, 0, PieceKind::Queen), Player::Black);
 
   EXPECT_TRUE(board.can_player_place_at(Player::White, tile(-1, 0)));
-  EXPECT_FALSE(board.can_player_place_at(Player::White, tile(0, 1)));
+  EXPECT_TRUE(board.can_player_place_at(Player::White, tile(0, 1)));
+  EXPECT_TRUE(board.can_player_place_at(Player::White, tile(1, 1)));
+  EXPECT_FALSE(board.can_player_place_at(Player::White, tile(3, 3)));
+
+  std::set<Coordinates> targets;
+  for (const auto ptr : board.valid_placements(Player::White)) {
+    targets.emplace(ptr.p, ptr.q);
+  }
+  EXPECT_TRUE(targets.contains(Coordinates{0, 1}));
+  EXPECT_FALSE(targets.contains(Coordinates{3, 3}));
 }
 
 TEST(BoardTest, CannotMoveBeforeQueenPlaced) {

@@ -329,5 +329,12 @@ NB_MODULE(hive_native, m) {
             game.apply(read_move(record));
           }
       )
-      .def("pass_if_stuck", &Game::pass_if_stuck);
+      .def("pass_if_stuck", &Game::pass_if_stuck)
+      .def("clone", &Game::clone)
+      .def("reset", &Game::reset)
+      .def("set_result", [](Game &game, const nb::object &result) {
+        const int value = read_enum_value(result, "result");
+        check_range(value, 0, static_cast<int>(GameResult::Draw), "result");
+        game.set_result(static_cast<GameResult>(value));
+      });
 }
