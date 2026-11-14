@@ -19,6 +19,7 @@ from pyray import (
 )
 
 from hive_client.app.controller import GameController
+from hive_client.app.network import NetworkGame
 from hive_client.ui.input import MouseEvent, MouseRouter
 from hive_client.ui.renderer import HexRenderer, RenderContext
 from hive_client.ui.theme import TUTORIAL_TOGGLE_KEY
@@ -33,12 +34,15 @@ class HiveGUI:
         self,
         width: int = 800,
         height: int = 600,
-        controller: GameController | None = None,
+        network: NetworkGame | None = None,
     ) -> None:
         """Create the window configuration and wire up the MVC pieces."""
         self.width = width
         self.height = height
-        self.controller = controller or GameController()
+        self.network = network
+        self.controller = (
+            network.controller if network is not None else GameController()
+        )
         self.renderer = HexRenderer()
         self.mouse_router = MouseRouter(self.controller)
         self.tutorial_visible = True
@@ -52,7 +56,10 @@ class HiveGUI:
         set_target_fps(60)
 
         while not window_should_close():
-            self.controller.advance()
+            if self.network is not None:
+                self.network.poll()
+            else:
+                self.controller.advance()
 
             width = float(get_screen_width())
             height = float(get_screen_height())
@@ -77,22 +84,25 @@ class HiveGUI:
                     center=center,
                     mouse=(mouse.x, mouse.y),
                     tutorial_visible=self.tutorial_visible,
+                    status=(
+                        self.network.status_text if self.network is not None else None
+                    ),
                 ),
             )
 
+        if self.network is not None:
+            self.network.close()
         close_window()
 
 
 def run(
-    _host: str = "127.0.0.1",
-    _port: int = 8080,
+    network: NetworkGame | None = None,
     width: int = 800,
     height: int = 600,
 ) -> None:
     """
     Open the client window and run the render loop.
 
-    ``host``/``port`` are accepted for future network integration; the GUI
-    currently runs in local (hot-seat) mode.
+    Without ``network`` the GUI runs in local hot-seat mode.
     """
-    HiveGUI(width, height).run()
+    HiveGUI(width, height, network=network).run()

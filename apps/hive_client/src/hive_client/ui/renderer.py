@@ -73,6 +73,7 @@ class RenderContext:
     center: Point
     mouse: Point
     tutorial_visible: bool
+    status: str | None = None
 
 
 def _vec(point: Point) -> Vector2:
@@ -96,6 +97,7 @@ class HexRenderer:
             self._draw_tutorial(context.width, context.height)
         self._draw_turn_label(view.current_player, context.center[0])
         self._draw_hint(view.hint, context.center[0])
+        self._draw_status(context.status, context.center[0])
         self._draw_tiles(view, context.center)
         self._draw_palette(view)
         self._draw_drag(view, context.center, context.mouse)
@@ -141,6 +143,10 @@ class HexRenderer:
     def _draw_hint(self, hint: str | None, center_x: float) -> None:
         if hint is not None:
             draw_text_centered_x(hint, center_x, 40, TEXT_FONT_SIZE, DARKGRAY)
+
+    def _draw_status(self, status: str | None, center_x: float) -> None:
+        if status is not None:
+            draw_text_centered_x(status, center_x, 70, TEXT_FONT_SIZE, DARKGRAY)
 
     # -- board ------------------------------------------------------------
 
