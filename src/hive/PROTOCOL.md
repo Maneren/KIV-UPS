@@ -122,6 +122,16 @@ command ::= alternative {
 message ::= SEQUENCE { magic, command, "\n" }
 ```
 
+## Game flow
+
+- A valid `PLACE` or `MOVE` is relayed to both players in turn order. The
+  sender receives its own command back as an echo.
+- Relayed moves are not additionally `ACK`ed. `REJECT` is sent only to the
+  offending client.
+- `START` is sent to each player with their own colour and the opponent's
+  nick; White always moves first.
+- `OVER` carries the winning colour and the end reason.
+
 ## Session state machine
 
 ```mermaid

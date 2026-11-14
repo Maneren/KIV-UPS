@@ -6,11 +6,23 @@ bindings for raylib 6, incl. raygui) — `from pyray import ...`.
 
 ```bash
 just build                   # runs `uv sync` for the client, builds the native engine
-just run Debug hive_client   # runs the generated launcher
+just run Debug hive_client --nick alice --lobby demo   # network game
+just run Debug hive_client --local                     # hot-seat game
 PYTHONPATH=build/python/Debug uv run --project apps/hive_client --group dev pytest test/python
 ```
 
 `hive_client` opens the game window (needs a display).
+
+## Network mode
+
+The client connects to a server by default. `--nick` and `--lobby` select the
+player name and lobby; both accept 1-16 (nick) or 1-32 (lobby) characters from
+`[A-Za-z0-9_-]`. Pass `--local` to play hot-seat on one machine instead.
+
+Remote moves are applied through the native engine, which stays the single
+source of truth for the board and turn state. Local moves are validated by the
+native engine and applied optimistically; the client rolls them back if the
+server rejects them with `REJECT`.
 
 ## Architecture
 
