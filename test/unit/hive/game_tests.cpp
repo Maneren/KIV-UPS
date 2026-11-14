@@ -5,6 +5,7 @@
 #include <hive/board.h>
 #include <hive/game.h>
 #include <hive/types.h>
+#include <utility>
 #include <variant>
 #include <vector>
 
