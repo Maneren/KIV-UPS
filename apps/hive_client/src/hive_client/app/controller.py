@@ -9,6 +9,7 @@ code, so the complete interaction model is testable headlessly.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import hive_native
@@ -45,15 +46,32 @@ class InteractionState:
 class GameController:
     """Turn UI intents into validated native game mutations."""
 
-    def __init__(self, game: hive_native.Game | None = None) -> None:
+    def __init__(
+        self,
+        game: hive_native.Game | None = None,
+        submit: Callable[[Move], bool] | None = None,
+        *,
+        enabled: bool = True,
+        local_player: Player | None = None,
+    ) -> None:
         """Wrap ``game`` (or start a fresh game)."""
         self.game = game or hive_native.Game()
+        self.enabled = enabled
+        self.local_player = local_player
+        self._submit = submit
         self.state = InteractionState()
 
     @property
     def current_player(self) -> Player:
         """Return the player whose turn it is."""
         return self.game.current_player
+
+    @property
+    def palette_player(self) -> Player:
+        """Return the player whose supply the palette shows."""
+        if self.local_player is None:
+            return self.current_player
+        return self.local_player
 
     # -- turn -------------------------------------------------------------
 
@@ -72,6 +90,8 @@ class GameController:
         kind: PieceKind | None = None,
     ) -> None:
         """Preview legal targets for the piece under the cursor."""
+        if not self.enabled:
+            return
         if (tile, kind) == (self.state.hovered_tile, self.state.hovered_kind):
             return
 
@@ -129,7 +149,7 @@ class GameController:
 
     def begin_palette_drag(self, kind: PieceKind) -> bool:
         """Start dragging a fresh ``kind`` piece from the palette."""
-        if not self.game.can_place(kind):
+        if not self.enabled or not self.game.can_place(kind):
             return False
 
         self.state.drag = DragState(
@@ -142,7 +162,7 @@ class GameController:
 
     def begin_board_drag(self, tile: TilePointer) -> bool:
         """Start dragging an existing piece from ``tile``."""
-        if not self.game.can_move_from(tile):
+        if not self.enabled or not self.game.can_move_from(tile):
             return False
 
         top = self._top(tile)
@@ -157,7 +177,7 @@ class GameController:
     def drop_on_tile(self, tile: TilePointer) -> bool:
         """Complete the active drag on ``tile`` and return whether it moved."""
         drag = self.state.drag
-        if drag is None:
+        if not self.enabled or drag is None:
             return False
 
         applied = False
@@ -167,7 +187,8 @@ class GameController:
                 if drag.from_tile is None
                 else Move.move(drag.from_tile, tile, drag.kind)
             )
-            applied = self.game.submit(move)
+            submit = self._submit or self.game.submit
+            applied = submit(move)
 
         self.cancel_drag()
         if applied:
@@ -207,12 +228,13 @@ class GameController:
         # A drag already shows its own targets; suppress the hover preview.
         hovered_tile = None if drag is not None else self.state.hovered_tile
         hover_targets = frozenset() if drag is not None else self.state.hover_targets
-        remaining = self.game.remaining(self.current_player)
+        remaining = self.game.remaining(self.palette_player)
 
         return GameView(
             stacks=stacks,
             clickable_tiles=frozenset(clickable),
             current_player=self.current_player,
+            palette_player=self.palette_player,
             result=self.game.result,
             remaining=tuple((kind, remaining[kind]) for kind in PIECE_KINDS),
             hovered_tile=hovered_tile,

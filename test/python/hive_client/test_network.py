@@ -1,0 +1,273 @@
+"""Network-session tests driven by a single-client mock server."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterator
+
+import pytest
+from hive_client.app.network import ConnectionState, NetworkGame
+from hive_client.domain import (
+    GameResult,
+    Move,
+    Piece,
+    PieceKind,
+    Player,
+    TilePointer,
+)
+from hive_client.wire import serialize, to_wire_command
+from mock_server import MockHiveServer
+
+ORIGIN = TilePointer(0, 0)
+
+SCRIPTED_GAME: tuple[Move, ...] = (
+    Move.place(ORIGIN, PieceKind.Queen),
+    Move.place(TilePointer(1, 0), PieceKind.Queen),
+    Move.place(TilePointer(1, 1), PieceKind.Spider),
+    Move.place(TilePointer(2, 0), PieceKind.Ant),
+    Move.place(TilePointer(0, 1), PieceKind.Beetle),
+    Move.place(TilePointer(2, -1), PieceKind.Ant),
+    Move.place(TilePointer(1, -1), PieceKind.Ant),
+)
+
+
+@pytest.fixture
+def server() -> Iterator[MockHiveServer]:
+    with MockHiveServer() as server:
+        yield server
+
+
+@pytest.fixture
+def network(server: MockHiveServer) -> Iterator[NetworkGame]:
+    game = NetworkGame(server.host, server.port, "alice", "demo")
+    game.connect()
+    server.wait_for_command(server.login_frame("alice", "demo"))
+    yield game
+    game.close()
+
+
+def poll_until(
+    network: NetworkGame,
+    predicate: Callable[[], bool],
+    timeout: float = 2.0,
+) -> None:
+    """Poll ``network`` until ``predicate`` holds or the timeout expires."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        network.poll(timeout=0.05)
+        if predicate():
+            return
+
+    raise AssertionError(
+        f"condition not met; state={network.state!r}, error={network.error!r}"
+    )
+
+
+def start_game(
+    server: MockHiveServer,
+    network: NetworkGame,
+    colour: str = "W",
+    nick: str = "bob",
+) -> None:
+    """Send START and wait for the session to enter the playing state."""
+    server.send_message(f"HIVE START {colour} {len(nick):02d}{nick}")
+    poll_until(network, lambda: network.state is ConnectionState.PLAYING)
+
+
+def test_connect_sends_login(server: MockHiveServer, network: NetworkGame) -> None:
+    assert network.state is ConnectionState.LOBBY
+    assert server.frames == [server.login_frame("alice", "demo")]
+    assert network.status_text == "Lobby demo: waiting for opponent"
+
+
+@pytest.mark.parametrize(
+    ("colour", "expected"),
+    [("W", Player.White), ("B", Player.Black)],
+)
+def test_start_maps_colour_and_gates_input(
+    server: MockHiveServer,
+    network: NetworkGame,
+    colour: str,
+    expected: Player,
+) -> None:
+    start_game(server, network, colour)
+
+    assert network.local_player is expected
+    assert network.opponent == "bob"
+    assert network.controller.enabled is (expected is Player.White)
+    assert network.controller.view().palette_player is expected
+
+
+def test_remote_place_is_applied_to_native_game(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "B")
+
+    server.send_message("HIVE PLACE 0 0 Q")
+    poll_until(network, lambda: not network.game.is_empty_all())
+
+    assert network.game.top(ORIGIN) == Piece(PieceKind.Queen, Player.White)
+    assert network.controller.enabled
+
+
+def test_remote_move_is_applied_to_native_game(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "B")
+    server.send_message("HIVE PLACE 0 0 Q")
+    poll_until(network, lambda: not network.game.is_empty_all())
+
+    server.send_message("HIVE MOVE 0 0 0 1 Q")
+    poll_until(network, lambda: network.game.is_empty(ORIGIN))
+
+    assert network.game.top(TilePointer(0, 1)) == Piece(PieceKind.Queen, Player.White)
+
+
+def test_local_move_is_applied_optimistically(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    move = Move.place(ORIGIN, PieceKind.Queen)
+
+    assert network.submit_move(move)
+
+    assert network.pending_move == move
+    assert network.game.top(ORIGIN) == Piece(PieceKind.Queen, Player.White)
+    assert not network.controller.enabled
+    server.wait_for_command("HIVE PLACE 0 0 Q")
+
+
+def test_echo_clears_pending_without_applying_twice(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    move = Move.place(ORIGIN, PieceKind.Queen)
+    assert network.submit_move(move)
+
+    server.send_message(serialize(to_wire_command(move)))
+    poll_until(network, lambda: network.pending_move is None)
+
+    stacks = network.game.stacks()
+    assert len(stacks) == 1
+    assert stacks[0][0] == ORIGIN
+    assert len(stacks[0][1]) == 1
+    assert network.game.current_player is Player.Black
+
+
+def test_ack_clears_pending(server: MockHiveServer, network: NetworkGame) -> None:
+    start_game(server, network, "W")
+    assert network.submit_move(Move.place(ORIGIN, PieceKind.Queen))
+
+    server.send_message("HIVE ACK")
+    poll_until(network, lambda: network.pending_move is None)
+
+    assert len(network.game.stacks()) == 1
+    assert network.snapshot is None
+
+
+def test_reject_restores_snapshot(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    assert network.submit_move(Move.place(ORIGIN, PieceKind.Queen))
+
+    server.send_message("HIVE REJECT ILLEGAL_MOVE")
+    poll_until(network, lambda: network.pending_move is None)
+
+    assert network.game.is_empty_all()
+    assert network.reject_code == "ILLEGAL_MOVE"
+    assert "ILLEGAL_MOVE" in network.status_text
+    assert network.controller.enabled
+    assert network.controller.game is network.game
+
+
+def test_remote_move_while_pending_is_deferred(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    assert network.submit_move(Move.place(ORIGIN, PieceKind.Queen))
+
+    remote = Move.place(TilePointer(1, 0), PieceKind.Queen)
+    server.send_message(serialize(to_wire_command(remote)))
+    poll_until(network, lambda: bool(network.deferred))
+    assert network.game.is_empty(TilePointer(1, 0))
+
+    server.send_message("HIVE ACK")
+    poll_until(network, lambda: network.pending_move is None)
+
+    assert not network.deferred
+    assert network.game.top(TilePointer(1, 0)) == Piece(PieceKind.Queen, Player.Black)
+
+
+def test_over_sets_result_and_finishes(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+
+    server.send_message("HIVE OVER W SURROUND")
+    poll_until(network, lambda: network.state is ConnectionState.FINISHED)
+
+    assert network.game.result is GameResult.WHITE_WINS
+    assert not network.controller.enabled
+    assert network.status_text == "Game over"
+
+
+def test_disconnect_sets_error(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    server.close()
+
+    poll_until(network, lambda: network.state is ConnectionState.ERROR)
+
+    assert network.error is not None
+    assert network.status_text.startswith("Connection error")
+
+
+def test_malformed_frame_sets_error(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    server.send_message("BOGUS ACK")
+
+    poll_until(network, lambda: network.state is ConnectionState.ERROR)
+
+    assert network.error is not None
+
+
+@pytest.mark.parametrize("colour", ["W", "B"])
+def test_scripted_game_reaches_white_win(
+    server: MockHiveServer,
+    network: NetworkGame,
+    colour: str,
+) -> None:
+    start_game(server, network, colour)
+    local_is_white = colour == "W"
+
+    for index, move in enumerate(SCRIPTED_GAME):
+        if (index % 2 == 0) is local_is_white:
+            assert network.submit_move(move)
+            wire = serialize(to_wire_command(move))
+            server.wait_for_command(wire)
+            server.send_message(wire)
+            poll_until(network, lambda: network.pending_move is None)
+        else:
+            server.send_message(serialize(to_wire_command(move)))
+            poll_until(
+                network,
+                lambda: network.game.current_player is network.local_player,
+            )
+
+    assert network.game.result is GameResult.WHITE_WINS
+    assert len(network.game.occupied_tiles()) == len(SCRIPTED_GAME)
+
+    server.send_message("HIVE OVER W SURROUND")
+    poll_until(network, lambda: network.state is ConnectionState.FINISHED)
+    assert network.game.result is GameResult.WHITE_WINS

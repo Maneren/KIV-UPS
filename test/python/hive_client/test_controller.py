@@ -170,3 +170,45 @@ def test_view_reports_remaining_pieces_for_current_player() -> None:
     assert counts[PieceKind.Queen] == 1
     assert counts[PieceKind.Spider] == 2
     assert view.current_player is Player.White
+    assert view.palette_player is Player.White
+
+
+def test_injected_submit_replaces_native_submit() -> None:
+    """The controller routes drops through the injected callback."""
+    submitted: list[Move] = []
+    controller = GameController(submit=lambda move: submitted.append(move) or True)
+
+    assert controller.begin_palette_drag(PieceKind.Queen)
+    assert controller.drop_on_tile(ORIGIN)
+
+    assert submitted == [Move.place(ORIGIN, PieceKind.Queen)]
+    assert controller.game.is_empty_all()
+
+
+def test_disabled_controller_ignores_input() -> None:
+    """A disabled controller rejects hovers and drags but still renders."""
+    controller = GameController(enabled=False)
+    controller.hover(kind=PieceKind.Ant)
+    assert controller.state.hovered_kind is None
+    assert not controller.begin_palette_drag(PieceKind.Queen)
+    assert not controller.begin_board_drag(ORIGIN)
+
+    dragged = GameController()
+    assert dragged.begin_palette_drag(PieceKind.Queen)
+    dragged.enabled = False
+    assert not dragged.drop_on_tile(ORIGIN)
+    assert dragged.game.is_empty_all()
+
+
+def test_view_palette_uses_local_player() -> None:
+    """The palette reflects the local player even on the opponent's turn."""
+    controller = GameController(
+        _game_with_white_queen_and_black_ant(),
+        local_player=Player.Black,
+    )
+
+    view = controller.view()
+
+    assert view.current_player is Player.White
+    assert view.palette_player is Player.Black
+    assert view.remaining_map[PieceKind.Ant] == 1

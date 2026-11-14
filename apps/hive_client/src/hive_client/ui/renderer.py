@@ -181,7 +181,7 @@ class HexRenderer:
             )
             _draw_piece_tile(
                 (center_x, center_y),
-                Piece(kind=kind, owner=view.current_player),
+                Piece(kind=kind, owner=view.palette_player),
                 size=PALETTE_TILE_SIZE / 2,
                 font_size=int(PALETTE_TILE_SIZE * 0.5),
                 letter=PIECE_LETTERS[kind.name],
