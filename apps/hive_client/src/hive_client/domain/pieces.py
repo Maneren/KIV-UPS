@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import IntEnum
 from typing import NamedTuple
 
-__all__ = ["PIECE_KINDS", "Piece", "PieceKind", "Player"]
+__all__ = ["PIECE_KINDS", "PIECE_LETTERS", "Piece", "PieceKind", "Player"]
 
 
 class Player(IntEnum):
@@ -33,6 +33,16 @@ PIECE_KINDS: tuple[PieceKind, ...] = (
     PieceKind.Grasshopper,
     PieceKind.Ant,
 )
+
+
+#: Single-letter display and wire code; uppercase for White, lowercase for Black.
+PIECE_LETTERS: dict[PieceKind, str] = {
+    PieceKind.Queen: "Q",
+    PieceKind.Spider: "S",
+    PieceKind.Ant: "A",
+    PieceKind.Beetle: "B",
+    PieceKind.Grasshopper: "G",
+}
 
 
 class Piece(NamedTuple):

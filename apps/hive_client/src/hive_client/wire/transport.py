@@ -9,7 +9,10 @@ import socket
 from hive_client.wire.codec import parse_command, serialize
 from hive_client.wire.messages import MAGIC, Command, IncomingMessage
 
-__all__ = ["HiveClient"]
+__all__ = ["DEFAULT_CONNECT_TIMEOUT", "HiveClient"]
+
+DEFAULT_CONNECT_TIMEOUT = 5.0
+RECV_CHUNK_SIZE = 4096
 
 
 class HiveClient:
@@ -23,7 +26,7 @@ class HiveClient:
         self._buffer = ""
         self._pending: list[IncomingMessage] = []
 
-    def connect(self, timeout: float = 5.0) -> None:
+    def connect(self, timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
         """Open a TCP connection to the server."""
         self._sock = socket.create_connection((self._host, self._port), timeout)
         self._sock.settimeout(None)  # blocking after connect
@@ -73,7 +76,7 @@ class HiveClient:
         return self._sock
 
     def _read_chunk(self) -> None:
-        chunk = self._socket().recv(4096)
+        chunk = self._socket().recv(RECV_CHUNK_SIZE)
         if not chunk:
             raise ConnectionError("server closed the connection")
         self._buffer += chunk.decode("ascii")

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from enum import Enum, auto
 
 import hive_native
@@ -10,8 +9,9 @@ import hive_native
 from hive_client.app.controller import GameController
 from hive_client.domain.game import GameResult
 from hive_client.domain.moves import Move
+from hive_client.domain.names import LOBBY_MAX_LENGTH, is_valid_name
 from hive_client.domain.pieces import Player
-from hive_client.wire.codec import to_domain_move, to_wire_command
+from hive_client.wire.codec import player_from_colour, to_domain_move, to_wire_command
 from hive_client.wire.messages import (
     Ack,
     IncomingMessage,
@@ -25,12 +25,9 @@ from hive_client.wire.messages import (
     Start,
 )
 from hive_client.wire.messages import Move as WireMove
-from hive_client.wire.transport import HiveClient
+from hive_client.wire.transport import DEFAULT_CONNECT_TIMEOUT, HiveClient
 
 __all__ = ["ConnectionState", "NetworkGame"]
-
-MAX_LOBBY_LENGTH = 32
-_NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 
 
 class ConnectionState(Enum):
@@ -89,7 +86,7 @@ class NetworkGame:
         """Return the native game owned by the controller."""
         return self.controller.game
 
-    def connect(self, timeout: float = 5.0) -> None:
+    def connect(self, timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
         """Open the transport and join the lobby, or request the lobby list."""
         try:
             self.client.connect(timeout)
@@ -112,7 +109,7 @@ class NetworkGame:
             return False
 
         name = lobby.strip()
-        if not self._valid_lobby(name):
+        if not is_valid_name(name, LOBBY_MAX_LENGTH):
             self.reject_code = "BAD_NAME"
             return False
 
@@ -260,7 +257,7 @@ class NetworkGame:
                 self.lobbies = list(message.entries)
 
     def _start(self, message: Start) -> None:
-        local_player = _parse_colour(message.color)
+        local_player = player_from_colour(message.color)
         if local_player is None:
             self._fail(f"invalid start colour: {message.color}")
             return
@@ -309,7 +306,7 @@ class NetworkGame:
         self._flush_deferred()
 
     def _finish(self, message: Over) -> None:
-        winner = _parse_colour(message.color)
+        winner = player_from_colour(message.color)
         if winner is None:
             self._fail(f"invalid over colour: {message.color}")
             return
@@ -339,18 +336,3 @@ class NetworkGame:
         self.state = ConnectionState.ERROR
         self.error = message
         self.controller.enabled = False
-
-    @staticmethod
-    def _valid_lobby(name: str) -> bool:
-        return (
-            1 <= len(name) <= MAX_LOBBY_LENGTH
-            and _NAME_PATTERN.fullmatch(name) is not None
-        )
-
-
-def _parse_colour(color: str) -> Player | None:
-    if color == "W":
-        return Player.White
-    if color == "B":
-        return Player.Black
-    return None

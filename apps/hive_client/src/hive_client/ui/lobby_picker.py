@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from hive_client.domain.names import LOBBY_MAX_LENGTH, NAME_CHARS
 from hive_client.ui.draw import fill_rect, stroke_rect
 from hive_client.ui.geometry import PIXEL_ORIGIN, Rect, Vec2, contains
 from hive_client.ui.layout import (
@@ -46,10 +47,6 @@ from hive_client.ui.theme import (
 
 __all__ = ["LobbyPicker"]
 
-MAX_LOBBY_LENGTH = 32
-ALLOWED_NAME_CHARS = frozenset(
-    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",
-)
 MAX_OCCUPANTS = 2
 
 TITLE = "Choose a lobby"
@@ -148,9 +145,9 @@ class LobbyPicker:
 
     def type_char(self, char: str) -> None:
         """Append ``char`` to the new-lobby name when it is valid."""
-        if len(self.typed) >= MAX_LOBBY_LENGTH:
+        if len(self.typed) >= LOBBY_MAX_LENGTH:
             return
-        if char in ALLOWED_NAME_CHARS:
+        if char in NAME_CHARS:
             self.typed += char
 
     def backspace(self) -> None:

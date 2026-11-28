@@ -20,7 +20,7 @@ from pyray import (
     KeyboardKey,
 )
 
-from hive_client.domain.pieces import Piece, PieceKind, Player
+from hive_client.domain.pieces import PIECE_LETTERS, Piece, PieceKind, Player
 
 # Canvas and panels
 CANVAS_BACKGROUND = RAYWHITE
@@ -44,13 +44,6 @@ PIECE_COLORS: dict[PieceKind, Color] = {
     PieceKind.Grasshopper: DARKGREEN,
 }
 
-PIECE_LETTERS: dict[PieceKind, str] = {
-    PieceKind.Queen: "Q",
-    PieceKind.Spider: "S",
-    PieceKind.Ant: "A",
-    PieceKind.Beetle: "B",
-    PieceKind.Grasshopper: "G",
-}
 
 # Text colours
 LABEL_TEXT_COLOR = DARKGRAY

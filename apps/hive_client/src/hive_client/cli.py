@@ -5,9 +5,10 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
-import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
+
+from hive_client.domain.names import LOBBY_MAX_LENGTH, NICK_MAX_LENGTH, is_valid_name
 
 if TYPE_CHECKING:
     from hive_client.app.network import NetworkGame
@@ -16,14 +17,10 @@ __all__ = ["DEFAULT_HOST", "DEFAULT_PORT", "main"]
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8080
-NICK_MAX_LENGTH = 16
-LOBBY_MAX_LENGTH = 32
-
-_NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def _name(value: str, label: str, max_length: int) -> str:
-    if not 1 <= len(value) <= max_length or not _NAME_PATTERN.fullmatch(value):
+    if not is_valid_name(value, max_length):
         msg = f"{label} must be 1-{max_length} characters from [A-Za-z0-9_-]"
         raise argparse.ArgumentTypeError(msg)
     return value
@@ -39,8 +36,7 @@ def _lobby(value: str) -> str:
 
 def _default_nick() -> str:
     candidate = os.environ.get("USER") or "player"
-    valid = 1 <= len(candidate) <= NICK_MAX_LENGTH
-    if valid and _NAME_PATTERN.fullmatch(candidate):
+    if is_valid_name(candidate, NICK_MAX_LENGTH):
         return candidate
     return "player"
 

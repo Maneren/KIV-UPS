@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.moves import Move as MoveRecord
-from hive_client.domain.pieces import PieceKind
+from hive_client.domain.pieces import PIECE_LETTERS, PieceKind, Player
 from hive_client.wire.messages import (
     MAGIC,
     Ack,
@@ -34,22 +34,25 @@ __all__ = [
     "parse_command",
     "piece_kind_from_letter",
     "piece_letter_from_kind",
+    "player_from_colour",
     "serialize",
     "to_domain_move",
     "to_wire_command",
 ]
 
 _LETTER_TO_KIND: dict[str, PieceKind] = {
-    "Q": PieceKind.Queen,
-    "S": PieceKind.Spider,
-    "B": PieceKind.Beetle,
-    "G": PieceKind.Grasshopper,
-    "A": PieceKind.Ant,
+    letter: kind for kind, letter in PIECE_LETTERS.items()
 }
 
-_KIND_TO_LETTER: dict[PieceKind, str] = {
-    kind: letter for letter, kind in _LETTER_TO_KIND.items()
-}
+_COLOUR_TO_PLAYER: dict[str, Player] = {"W": Player.White, "B": Player.Black}
+
+#: Width of the decimal length prefix on LOGIN nick and lobby fields.
+NAME_LENGTH_WIDTH = 2
+
+
+def player_from_colour(code: str) -> Player | None:
+    """Return the player for a wire colour code (``W``/``B``), or None."""
+    return _COLOUR_TO_PLAYER.get(code)
 
 
 def piece_kind_from_letter(letter: str) -> PieceKind:
@@ -63,7 +66,7 @@ def piece_kind_from_letter(letter: str) -> PieceKind:
 def piece_letter_from_kind(kind: PieceKind) -> str:
     """Convert a PieceKind to its wire-protocol letter."""
     try:
-        return _KIND_TO_LETTER[kind]
+        return PIECE_LETTERS[kind]
     except KeyError as exc:
         raise ValueError(f"unknown piece kind: {kind!r}") from exc
 
@@ -101,10 +104,10 @@ def to_domain_move(message: Place | Move) -> MoveRecord:
 
 
 def _read_nick_or_lobby(tokens: list[str], index: int) -> tuple[str, int]:
-    """Read a length-prefixed name field (2 digit length + chars)."""
+    """Read a length-prefixed name field (decimal length prefix + chars)."""
     field = tokens[index]
-    length = int(field[:2])
-    name = field[2 : 2 + length]
+    length = int(field[:NAME_LENGTH_WIDTH])
+    name = field[NAME_LENGTH_WIDTH : NAME_LENGTH_WIDTH + length]
     return name, index + 1
 
 
@@ -213,9 +216,11 @@ def serialize(cmd: Command) -> str:
 
 
 def _serialize_login(cmd: Login) -> str:
-    return (
-        f"{MAGIC} LOGIN {len(cmd.nick):02d}{cmd.nick} {len(cmd.lobby):02d}{cmd.lobby}"
-    )
+    return f"{MAGIC} LOGIN {_name_field(cmd.nick)} {_name_field(cmd.lobby)}"
+
+
+def _name_field(name: str) -> str:
+    return f"{len(name):0{NAME_LENGTH_WIDTH}d}{name}"
 
 
 def _serialize_place(cmd: Place) -> str:
