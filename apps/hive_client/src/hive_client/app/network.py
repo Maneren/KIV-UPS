@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 from enum import Enum, auto
 
@@ -16,6 +17,7 @@ from hive_client.wire.codec import player_from_colour, to_domain_move, to_wire_c
 from hive_client.wire.messages import (
     Ack,
     IncomingMessage,
+    Leave,
     ListRequest,
     Lobbies,
     LobbyStatus,
@@ -42,6 +44,16 @@ class ConnectionState(Enum):
     ERROR = auto()
 
 
+_JOINED_STATES = frozenset(
+    {
+        ConnectionState.CONNECTING,
+        ConnectionState.LOBBY,
+        ConnectionState.PLAYING,
+        ConnectionState.FINISHED,
+    }
+)
+
+
 @dataclass(frozen=True)
 class SessionStatus:
     """Read-only view of a networked session, formatted by the UI layer."""
@@ -55,6 +67,8 @@ class SessionStatus:
     error: str | None
     awaiting_confirmation: bool
     your_turn: bool
+    result: GameResult
+    end_reason: str | None
 
 
 class NetworkGame:
@@ -88,6 +102,7 @@ class NetworkGame:
         self.pending_move: Move | None = None
         self.snapshot: hive_native.Game | None = None
         self.deferred: list[Move] = []
+        self.end_reason: str | None = None
 
         self.state = ConnectionState.CONNECTING
         self.error: str | None = None
@@ -178,6 +193,7 @@ class NetworkGame:
         snapshot = self.game.clone()
         if not self.game.submit(move):
             return False
+        self._pass_if_stuck()
 
         self.snapshot = snapshot
         self.pending_move = move
@@ -196,8 +212,11 @@ class NetworkGame:
         return True
 
     def close(self) -> None:
-        """Close the connection and stop accepting input."""
+        """Leave any lobby or game, then close the connection."""
         self.controller.enabled = False
+        if self.state in _JOINED_STATES:
+            with contextlib.suppress(OSError, RuntimeError):
+                self.client.send(Leave())
         self.client.close()
 
     def session_status(self) -> SessionStatus:
@@ -215,6 +234,8 @@ class NetworkGame:
                 self.local_player is not None
                 and self.game.current_player is self.local_player
             ),
+            result=self.game.result,
+            end_reason=self.end_reason,
         )
 
     def _handle(self, message: IncomingMessage) -> None:
@@ -252,6 +273,7 @@ class NetworkGame:
         self.pending_move = None
         self.snapshot = None
         self.deferred.clear()
+        self.end_reason = None
         self.reject_code = None
         self.state = ConnectionState.PLAYING
 
@@ -266,6 +288,7 @@ class NetworkGame:
             return
 
         self.game.apply(move)
+        self._pass_if_stuck()
 
     def _confirm(self) -> None:
         self.pending_move = None
@@ -297,6 +320,7 @@ class NetworkGame:
             GameResult.WHITE_WINS if winner is Player.White else GameResult.BLACK_WINS
         )
         self.game.set_result(result)
+        self.end_reason = message.reason
         self.pending_move = None
         self.snapshot = None
         self.state = ConnectionState.FINISHED
@@ -305,6 +329,12 @@ class NetworkGame:
         deferred, self.deferred = self.deferred, []
         for move in deferred:
             self.game.apply(move)
+            self._pass_if_stuck()
+
+    def _pass_if_stuck(self) -> None:
+        # Both clients apply the same rule to the same position, so the turn
+        # stays in sync without a PASS message on the wire.
+        self.game.pass_if_stuck()
 
     def _sync_input(self) -> None:
         self.controller.enabled = (

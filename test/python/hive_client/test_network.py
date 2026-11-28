@@ -218,7 +218,44 @@ def test_over_sets_result_and_finishes(
 
     assert network.game.result is GameResult.WHITE_WINS
     assert not network.controller.enabled
-    assert status_line(network.session_status()) == "Game over"
+    assert status_line(network.session_status()) == "White wins: queen surrounded"
+
+
+def test_forfeit_names_winner_and_reason(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+
+    server.send_message("HIVE OVER B FORFEIT")
+    poll_until(network, lambda: network.state is ConnectionState.FINISHED)
+
+    assert status_line(network.session_status()) == "Black wins: opponent left"
+
+
+def test_close_during_game_sends_leave(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+
+    network.close()
+
+    server.wait_for_command("HIVE LEAVE")
+
+
+def test_remote_moves_pass_a_stuck_player(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    """Once White has no legal action, the relayed moves hand the turn to Black."""
+    start_game(server, network, "B")
+    for frame in _EXHAUSTED_WHITE_FRAMES:
+        server.send_message(frame)
+
+    poll_until(network, lambda: network.game.current_player is Player.Black)
+
+    assert network.controller.accepts_input()
 
 
 def test_disconnect_sets_error(
@@ -273,6 +310,30 @@ def test_scripted_game_reaches_white_win(
     server.send_message("HIVE OVER W SURROUND")
     poll_until(network, lambda: network.state is ConnectionState.FINISHED)
     assert network.game.result is GameResult.WHITE_WINS
+
+
+def _exhausted_white_frames() -> list[str]:
+    """Place every piece for both colours, leaving White with no legal action."""
+    frames: list[str] = []
+    pieces = (
+        PieceKind.Queen,
+        PieceKind.Spider,
+        PieceKind.Spider,
+        PieceKind.Beetle,
+        PieceKind.Beetle,
+        PieceKind.Grasshopper,
+        PieceKind.Grasshopper,
+        PieceKind.Ant,
+        PieceKind.Ant,
+    )
+    for index, kind in enumerate(pieces):
+        tile = TilePointer(index * 2, 0)
+        frames.append(serialize(to_wire_command(Move.place(tile, kind))))
+        frames.append(serialize(to_wire_command(Move.place(tile, kind))))
+    return frames
+
+
+_EXHAUSTED_WHITE_FRAMES = _exhausted_white_frames()
 
 
 def test_connect_without_lobby_requests_listing(server: MockHiveServer) -> None:

@@ -3,8 +3,19 @@
 from __future__ import annotations
 
 from hive_client.app.network import ConnectionState, SessionStatus
+from hive_client.domain.game import GameResult
 
 __all__ = ["status_line"]
+
+_WINNER_TEXT: dict[GameResult, str] = {
+    GameResult.WHITE_WINS: "White wins",
+    GameResult.BLACK_WINS: "Black wins",
+}
+
+_END_REASON_TEXT: dict[str, str] = {
+    "SURROUND": "queen surrounded",
+    "FORFEIT": "opponent left",
+}
 
 
 def status_line(status: SessionStatus) -> str:
@@ -19,9 +30,18 @@ def status_line(status: SessionStatus) -> str:
         case ConnectionState.PLAYING:
             return _playing_text(status)
         case ConnectionState.FINISHED:
-            return "Game over"
+            return _finished_text(status)
         case ConnectionState.ERROR:
             return f"Connection error: {status.error or 'unknown'}"
+
+
+def _finished_text(status: SessionStatus) -> str:
+    winner = _WINNER_TEXT.get(status.result)
+    if winner is None:
+        return "Game over"
+    if status.end_reason is None:
+        return winner
+    return f"{winner}: {_END_REASON_TEXT.get(status.end_reason, status.end_reason)}"
 
 
 def _choosing_text(status: SessionStatus) -> str:
