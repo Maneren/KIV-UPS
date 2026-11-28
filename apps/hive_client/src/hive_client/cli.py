@@ -41,8 +41,7 @@ def _default_nick() -> str:
     return "player"
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Parse arguments and run the Hive client."""
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hive_client",
         description="Hive game client (Python)",
@@ -71,27 +70,34 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="Lobby name (default: choose from a list)",
     )
-    args = parser.parse_args(argv)
-    host: str = args.host
-    port: int = args.port
+    return parser
 
+
+def _run_window(network: NetworkGame | None = None) -> None:
     # Import the GUI lazily so ``--help`` and headless imports do not need
     # raylib or a display.
     from hive_client.ui.app import run  # noqa: PLC0415 - lazy GUI import
 
-    if args.local:
-        with contextlib.suppress(KeyboardInterrupt):
-            run()
-        return 0
+    with contextlib.suppress(KeyboardInterrupt):
+        run(network)
 
+
+def _play_online(args: argparse.Namespace) -> None:
     from hive_client.app.network import NetworkGame  # noqa: PLC0415 - lazy import
 
-    network: NetworkGame = NetworkGame(host, port, args.nick, args.lobby)
+    network = NetworkGame(args.host, args.port, args.nick, args.lobby)
     network.connect()
     try:
-        with contextlib.suppress(KeyboardInterrupt):
-            run(network)
+        _run_window(network)
     finally:
         network.close()
 
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse arguments and run the Hive client."""
+    args = _build_parser().parse_args(argv)
+    if args.local:
+        _run_window()
+    else:
+        _play_online(args)
     return 0

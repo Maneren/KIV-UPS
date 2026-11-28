@@ -117,8 +117,6 @@ class HiveGUI:
                 ),
             )
 
-        if self.network is not None:
-            self.network.close()
         close_window()
 
     def _choosing_lobby(self) -> bool:
