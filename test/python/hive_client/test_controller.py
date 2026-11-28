@@ -7,6 +7,7 @@ model are the UI-independent seam between game rules and rendering.
 
 import hive_native
 from hive_client.app.controller import GameController
+from hive_client.app.view import Hint
 from hive_client.domain.game import ORIGIN
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.moves import Move
@@ -85,7 +86,7 @@ def test_hover_own_piece_before_queen_shows_hint() -> None:
 
     view = controller.view()
     assert not view.hover_targets
-    assert view.hint == "Place your Queen before moving pieces."
+    assert view.hint is Hint.NEEDS_QUEEN
 
 
 def test_hover_opponent_piece_exposes_no_moves() -> None:

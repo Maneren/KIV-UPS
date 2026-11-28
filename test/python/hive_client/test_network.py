@@ -95,7 +95,7 @@ def test_start_maps_colour_and_gates_input(
 
     assert network.local_player is expected
     assert network.opponent == "bob"
-    assert network.controller.enabled is (expected is Player.White)
+    assert network.controller.accepts_input() is (expected is Player.White)
     assert network.controller.view().palette_player is expected
 
 

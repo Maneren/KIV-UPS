@@ -308,10 +308,7 @@ class NetworkGame:
 
     def _sync_input(self) -> None:
         self.controller.enabled = (
-            self.state is ConnectionState.PLAYING
-            and self.pending_move is None
-            and self.local_player is not None
-            and self.game.current_player is self.local_player
+            self.state is ConnectionState.PLAYING and self.pending_move is None
         )
 
     def _fail(self, message: str) -> None:

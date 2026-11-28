@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from pyray import begin_drawing, clear_background, end_drawing
 
-from hive_client.app.view import GameView
+from hive_client.app.view import GameView, Hint
 from hive_client.domain.pieces import Piece, PieceKind
 from hive_client.ui.draw import (
     draw_line,
@@ -55,6 +55,10 @@ from hive_client.ui.theme import (
 )
 
 __all__ = ["RenderContext", "draw_frame"]
+
+HINT_TEXT: dict[Hint, str] = {
+    Hint.NEEDS_QUEEN: "Place your Queen before moving pieces.",
+}
 
 
 @dataclass(frozen=True)
@@ -121,7 +125,7 @@ def _draw_header(view: GameView, status: str | None, center_x: float) -> None:
         Vec2(center_x, HEADER_TURN_Y),
     )
     if view.hint is not None:
-        _draw_header_line(view.hint, Vec2(center_x, HEADER_HINT_Y))
+        _draw_header_line(HINT_TEXT[view.hint], Vec2(center_x, HEADER_HINT_Y))
     if status is not None:
         _draw_header_line(status, Vec2(center_x, HEADER_STATUS_Y))
 

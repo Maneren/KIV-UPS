@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 import hive_native
 
-from hive_client.app.view import DragState, GameView, StackView
+from hive_client.app.view import DragState, GameView, Hint, StackView
 from hive_client.domain.game import ORIGIN
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.moves import Move
@@ -80,7 +80,7 @@ class GameController:
         kind: PieceKind | None = None,
     ) -> None:
         """Preview legal targets for the piece under the cursor."""
-        if not self.enabled:
+        if not self.accepts_input():
             return
         if (tile, kind) == (self.state.hovered_tile, self.state.hovered_kind):
             return
@@ -109,12 +109,18 @@ class GameController:
             move.to_tile for move in self.game.moves_from(tile) if not move.is_placement
         )
 
+    def accepts_input(self) -> bool:
+        """Return whether the local player may act right now."""
+        if not self.enabled:
+            return False
+        return self.local_player is None or self.current_player is self.local_player
+
     def _clear_hover(self) -> None:
         self.state.hovered_tile = None
         self.state.hovered_kind = None
         self.state.hover_targets = frozenset()
 
-    def _hover_hint(self, tile: TilePointer | None) -> str | None:
+    def _hover_hint(self, tile: TilePointer | None) -> Hint | None:
         if tile is None:
             return None
 
@@ -123,14 +129,14 @@ class GameController:
         if self.game.top(tile).owner is not self.current_player:
             return None
         if not self.game.has_placed_queen(self.current_player):
-            return "Place your Queen before moving pieces."
+            return Hint.NEEDS_QUEEN
         return None
 
     # -- drag interaction -------------------------------------------------
 
     def begin_palette_drag(self, kind: PieceKind) -> bool:
         """Start dragging a fresh ``kind`` piece from the palette."""
-        if not self.enabled or not self.game.can_place(kind):
+        if not self.accepts_input() or not self.game.can_place(kind):
             return False
 
         self.state.drag = DragState(
@@ -143,7 +149,7 @@ class GameController:
 
     def begin_board_drag(self, tile: TilePointer) -> bool:
         """Start dragging an existing piece from ``tile``."""
-        if not self.enabled or not self.game.can_move_from(tile):
+        if not self.accepts_input() or not self.game.can_move_from(tile):
             return False
 
         top = self.game.top(tile)
@@ -158,7 +164,7 @@ class GameController:
     def drop_on_tile(self, tile: TilePointer) -> bool:
         """Complete the active drag on ``tile`` and return whether it moved."""
         drag = self.state.drag
-        if not self.enabled or drag is None:
+        if not self.accepts_input() or drag is None:
             return False
 
         applied = False
@@ -184,17 +190,7 @@ class GameController:
 
     def view(self) -> GameView:
         """Build an immutable snapshot for the renderer."""
-        stacks = tuple(
-            StackView(tile=tile, pieces=tuple(pieces))
-            for tile, pieces in self.game.stacks()
-        )
-        if self.game.is_empty_all():
-            # The opening placement has no neighbouring hive yet, so expose the
-            # centre tile as the only clickable target.
-            clickable = {ORIGIN}
-        else:
-            clickable = self.game.occupied_tiles() | self.game.tiles_around_hive()
-
+        stacks = self._stacks()
         drag = self.state.drag
         # A drag already shows its own targets; suppress the hover preview.
         hovered_tile = None if drag is not None else self.state.hovered_tile
@@ -203,7 +199,7 @@ class GameController:
 
         return GameView(
             stacks=stacks,
-            clickable_tiles=frozenset(clickable),
+            clickable_tiles=self._clickable_tiles(),
             movable_tiles=frozenset(
                 stack.tile for stack in stacks if self.game.can_move_from(stack.tile)
             ),
@@ -216,3 +212,16 @@ class GameController:
             hint=self._hover_hint(hovered_tile),
             drag=drag,
         )
+
+    def _stacks(self) -> tuple[StackView, ...]:
+        return tuple(
+            StackView(tile=tile, pieces=tuple(pieces))
+            for tile, pieces in self.game.stacks()
+        )
+
+    def _clickable_tiles(self) -> frozenset[TilePointer]:
+        if self.game.is_empty_all():
+            # The opening placement has no neighbouring hive yet, so expose the
+            # centre tile as the only clickable target.
+            return frozenset({ORIGIN})
+        return frozenset(self.game.occupied_tiles() | self.game.tiles_around_hive())

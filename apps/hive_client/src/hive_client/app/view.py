@@ -9,12 +9,19 @@ easy to test.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum, auto
 
 from hive_client.domain.game import GameResult
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.pieces import Piece, PieceKind, Player
 
-__all__ = ["DragState", "GameView", "StackView"]
+__all__ = ["DragState", "GameView", "Hint", "StackView"]
+
+
+class Hint(Enum):
+    """Why hovering a piece shows no move targets."""
+
+    NEEDS_QUEEN = auto()
 
 
 @dataclass(frozen=True)
@@ -48,7 +55,7 @@ class GameView:
     remaining: tuple[tuple[PieceKind, int], ...]
     hovered_tile: TilePointer | None
     hover_targets: frozenset[TilePointer]
-    hint: str | None
+    hint: Hint | None
     drag: DragState | None
 
     @property
