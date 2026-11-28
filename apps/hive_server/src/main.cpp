@@ -1,4 +1,4 @@
-#include <cstddef>
+#include <cli/cli.hpp>
 #include <cstdio>
 #include <exception>
 #include <iostream>
@@ -10,42 +10,57 @@
 #include <string>
 #include <utility>
 
+namespace {
+
+int run(const int argc, const char *const *argv) {
+  const auto args = cli::Parser().parse(argc, argv);
+
+  if (!args) {
+    std::println(std::cerr, "Invalid arguments: {}", args.error().what());
+    return EXIT_FAILURE;
+  }
+
+  const auto positional = args->positional();
+
+  if (positional.size() >= 2) {
+    std::println("Usage: {} [address]", args->executable_name());
+    return EXIT_FAILURE;
+  }
+
+  const std::string addr_str =
+      positional.empty() ? "[::]:8080" : positional.front();
+  const auto address = net::SocketAddr::from_string(addr_str);
+
+  if (!address) {
+    std::println(std::cerr, "Invalid address: {}", addr_str);
+    return EXIT_FAILURE;
+  }
+
+  auto listener = net::TcpListener::bind(*address);
+
+  if (!listener) {
+    std::println(
+        std::cerr, "Failed to bind to {}: {}", addr_str, listener.error()
+    );
+    return EXIT_FAILURE;
+  }
+
+  std::println("Listening on {}", *address);
+
+  server::Server server{std::move(*listener)};
+  server.run();
+  return EXIT_SUCCESS;
+}
+
+} // namespace
+
 int main(const int argc, const char *const *argv) {
   try {
-    const std::span args{argv, static_cast<std::size_t>(argc)};
-
-    if (argc > 2) {
-      std::println("Usage: {} [address]", args.front());
-      return 1;
-    }
-
-    const std::string addr_str = args.size() > 1 ? args[1] : "[::]:8080";
-    const auto address = net::SocketAddr::from_string(addr_str);
-
-    if (!address) {
-      std::println(std::cerr, "Invalid address: {}", addr_str);
-      return 1;
-    }
-
-    auto listener = net::TcpListener::bind(*address);
-
-    if (!listener) {
-      std::println(
-          std::cerr, "Failed to bind to {}: {}", addr_str, listener.error()
-      );
-      return 1;
-    }
-
-    std::println("Listening on {}", *address);
-
-    server::Server server{std::move(*listener)};
-    server.run();
+    return run(argc, argv);
   } catch (const std::exception &e) {
     std::fputs("Unexpected error: ", stderr);
     std::fputs(e.what(), stderr);
     std::fputc('\n', stderr);
-    return 1;
+    return EXIT_FAILURE;
   }
-
-  return 0;
 }
