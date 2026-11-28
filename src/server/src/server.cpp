@@ -58,7 +58,7 @@ void dispatch(
         } else if constexpr (std::is_same_v<T, proto::Leave>) {
           lobbies.handle_leave(*client);
         } else if constexpr (std::is_same_v<T, proto::ListLobbies>) {
-          // Lobby listings are not implemented.
+          lobbies.handle_list(client);
         } else {
           client->send(
               proto::Message{proto::Reject{.code = proto::RejectCode::BadState}}

@@ -6,6 +6,8 @@
 #include <mutex>
 #include <optional>
 #include <proto/message.h>
+#include <utility>
+#include <vector>
 
 namespace server {
 
@@ -72,6 +74,30 @@ void LobbyManager::handle_login(
           proto::GameStart{.color = guest.color, .opponent = host.nick}
       }
   );
+}
+
+void LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
+  std::vector<proto::LobbyEntry> entries;
+
+  {
+    const std::scoped_lock lock(mutex_);
+    entries.reserve(lobbies_.size());
+
+    for (const auto &[name, lobby] : lobbies_) {
+      if (lobby.in_game || lobby.members.size() >= MAX_PLAYERS) {
+        continue;
+      }
+      entries.push_back(
+          proto::LobbyEntry{
+              .name = name,
+              .occupants = static_cast<unsigned>(lobby.members.size()),
+          }
+      );
+    }
+  }
+
+  std::ranges::sort(entries, {}, &proto::LobbyEntry::name);
+  client->send(proto::Message{proto::LobbyList{.entries = std::move(entries)}});
 }
 
 void LobbyManager::handle_leave(Client &client) {

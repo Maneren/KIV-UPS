@@ -5,6 +5,7 @@
 #include <proto/message.h>
 #include <server/lobby.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -44,6 +45,10 @@ proto::Message start(hive::Player color, const std::string &opponent) {
 
 proto::Message rejection(proto::RejectCode code) {
   return proto::Message{proto::Reject{.code = code}};
+}
+
+proto::Message listing(std::vector<proto::LobbyEntry> entries) {
+  return proto::Message{proto::LobbyList{.entries = std::move(entries)}};
 }
 
 } // namespace
@@ -130,6 +135,57 @@ TEST(LobbyManagerTest, LeavingActiveGameForfeitsToOpponent) {
 
   ASSERT_EQ(alice->messages().size(), 3);
   EXPECT_EQ(alice->messages().at(2), expected);
+}
+
+TEST(LobbyManagerTest, ListWithoutLobbiesReturnsEmptyListing) {
+  server::LobbyManager lobbies;
+  const auto alice = make_client();
+
+  lobbies.handle_list(alice);
+
+  ASSERT_EQ(alice->messages().size(), 1);
+  EXPECT_EQ(alice->messages().at(0), listing({}));
+}
+
+TEST(LobbyManagerTest, ListShowsWaitingLobbiesWithOccupants) {
+  server::LobbyManager lobbies;
+  const auto alice = make_client();
+  const auto bob = make_client();
+  const auto lister = make_client();
+
+  lobbies.handle_login(alice, login("alice", "alpha"));
+  lobbies.handle_login(bob, login("bob", "beta"));
+  lobbies.handle_list(lister);
+
+  ASSERT_EQ(lister->messages().size(), 1);
+  EXPECT_EQ(
+      lister->messages().at(0),
+      listing({
+          {.name = "alpha", .occupants = 1},
+          {.name = "beta", .occupants = 1},
+      })
+  );
+}
+
+TEST(LobbyManagerTest, ListOmitsStartedLobbies) {
+  server::LobbyManager lobbies;
+  const auto alice = make_client();
+  const auto bob = make_client();
+  const auto carol = make_client();
+  const auto lister = make_client();
+
+  lobbies.handle_login(alice, login("alice", "played"));
+  lobbies.handle_login(bob, login("bob", "played"));
+  lobbies.handle_login(carol, login("carol", "waiting"));
+  lobbies.handle_list(lister);
+
+  ASSERT_EQ(lister->messages().size(), 1);
+  EXPECT_EQ(
+      lister->messages().at(0),
+      listing({
+          {.name = "waiting", .occupants = 1},
+      })
+  );
 }
 
 TEST(LobbyManagerTest, DuplicateLoginIsRejected) {

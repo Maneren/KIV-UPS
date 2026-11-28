@@ -26,7 +26,7 @@ public:
 
 // Direct-join lobbies: the first player waits, the second starts the game.
 //
-// Queues and lobby listings are intentionally not implemented. Once a lobby
+// Listings only include lobbies that are still accepting players. Once a lobby
 // has two players it is closed, so further logins are rejected with BAD_STATE.
 class LobbyManager {
 public:
@@ -36,6 +36,7 @@ public:
       const std::shared_ptr<Client> &client, const proto::Login &login
   );
   void handle_leave(Client &client);
+  void handle_list(const std::shared_ptr<Client> &client);
 
 private:
   struct Member {
