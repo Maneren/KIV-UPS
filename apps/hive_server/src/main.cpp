@@ -1,83 +1,51 @@
+#include <cstddef>
+#include <cstdio>
+#include <exception>
 #include <iostream>
 #include <net/listener.h>
+#include <net/socket_addr.h>
 #include <print>
-#include <sstream>
-#include <threadpool/threadpool.h>
-#include <vector>
+#include <server/server.h>
+#include <span>
+#include <string>
+#include <utility>
 
-namespace {
-
-void handle_client(
-    net::TcpStream client_stream, net::SocketAddr client_address
-) {
-  std::println(
-      "Accepted connection from {} on socket {}",
-      client_address,
-      client_stream.socket().raw_fd()
-  );
-
-  std::vector<char> buffer(128);
-
-  while (true) {
-    const auto read_result = client_stream.read(std::span(buffer));
-
-    if (!read_result) {
-      std::println("Failed to read from client: {}", read_result.error());
-      break;
-    }
-
-    const auto bytes_read = read_result.value();
-
-    if (bytes_read == 0) {
-      std::println("Connection closed from {}", client_address);
-      break;
-    }
-
-    const auto received_bytes = std::span(buffer.data(), bytes_read);
-
-    std::stringstream ss;
-    for (const auto &byte : received_bytes) {
-      std::print(ss, "{:02x}", static_cast<int>(byte));
-    }
-
-    std::println(
-        "Received {} bytes from address {}: {} (\"{}\")",
-        bytes_read,
-        client_address,
-        ss.str(),
-        std::string(received_bytes.data(), received_bytes.size())
-    );
-  }
-}
-
-} // namespace
-
-int main() {
-  threadpool::Threadpool pool;
-
+int main(const int argc, const char *const *argv) {
   try {
-    const auto address = net::SocketAddr::from_string("[::]:8080").value();
+    const std::span args{argv, static_cast<std::size_t>(argc)};
 
-    const auto listener = net::TcpListener::bind(address).value();
-
-    std::println("Listening on {}", address);
-
-    for (auto &&connection : listener.incoming()) {
-      if (!connection) {
-        std::println("Failed to accept connection: {}", connection.error());
-        break;
-      }
-
-      auto &[client_stream, client_address] = connection.value();
-
-      pool.spawn(handle_client, std::move(client_stream), client_address);
+    if (argc > 2) {
+      std::println("Usage: {} [address]", args.front());
+      return 1;
     }
+
+    const std::string addr_str = args.size() > 1 ? args[1] : "[::]:8080";
+    const auto address = net::SocketAddr::from_string(addr_str);
+
+    if (!address) {
+      std::println(std::cerr, "Invalid address: {}", addr_str);
+      return 1;
+    }
+
+    auto listener = net::TcpListener::bind(*address);
+
+    if (!listener) {
+      std::println(
+          std::cerr, "Failed to bind to {}: {}", addr_str, listener.error()
+      );
+      return 1;
+    }
+
+    std::println("Listening on {}", *address);
+
+    server::Server server{std::move(*listener)};
+    server.run();
   } catch (const std::exception &e) {
-    std::println(std::cerr, "Unexpected error: {}", e.what());
+    std::fputs("Unexpected error: ", stderr);
+    std::fputs(e.what(), stderr);
+    std::fputc('\n', stderr);
     return 1;
   }
-
-  pool.join();
 
   return 0;
 }
