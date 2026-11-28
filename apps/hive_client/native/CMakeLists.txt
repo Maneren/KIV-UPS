@@ -1,3 +1,8 @@
+use_uv_python(PROJECT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
+
+include(FetchContent)
+FetchContent_MakeAvailable(nanobind)
+
 nanobind_add_module(hive_native NB_SUPPRESS_WARNINGS bindings.cpp)
 
 target_link_libraries(hive_native PRIVATE hive)

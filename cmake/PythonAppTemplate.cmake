@@ -15,7 +15,7 @@ function(create_python_app TARGET)
     cmake_parse_arguments(
         PYAPP
         ""
-        "PROJECT_DIR;SCRIPT"
+        "PROJECT_DIR;SCRIPT;PYTHONPATH"
         "SYNC_ARGS;RUN_ARGS"
         ${ARGN}
     )
@@ -55,7 +55,17 @@ function(create_python_app TARGET)
 export UV_PROJECT_ENVIRONMENT=\"${_venv}\"
 export PYTHONPYCACHEPREFIX=\"${_pycache}\"
 export RUFF_CACHE_DIR=\"${_ruff_cache}\"
-export PYTHONPATH=\"${CMAKE_BINARY_DIR}/python/$<CONFIG>\${PYTHONPATH:+:\$PYTHONPATH}\"
+"
+    )
+    if(PYAPP_PYTHONPATH)
+        string(
+            APPEND _launcher
+            "export PYTHONPATH=\"${PYAPP_PYTHONPATH}\${PYTHONPATH:+:\$PYTHONPATH}\"\n"
+        )
+    endif()
+    string(
+        APPEND _launcher
+        "\
 exec \"${UV}\" run --project \"${PYAPP_PROJECT_DIR}\" \
     --no-sync ${PYAPP_RUN_ARGS} ${PYAPP_SCRIPT} \"$@\"
 "
@@ -99,7 +109,7 @@ function(add_python_tests TARGET)
     cmake_parse_arguments(
         PYTEST
         ""
-        "PROJECT_DIR;TEST_DIR;MODULE"
+        "PROJECT_DIR;TEST_DIR;MODULE;PYTHONPATH"
         "PYTEST_ARGS"
         ${ARGN}
     )
@@ -125,23 +135,25 @@ UV_PROJECT_ENVIRONMENT=${CMAKE_BINARY_DIR}/venvs/${TARGET}/.venv;\
 PYTHONPYCACHEPREFIX=${CMAKE_BINARY_DIR}/pycache"
     )
 
+    set(_pythonpath_env)
+    if(PYTEST_PYTHONPATH)
+        list(APPEND _pythonpath_env "PYTHONPATH=${PYTEST_PYTHONPATH}")
+    endif()
+
     add_test(
         NAME "${TARGET}.import"
         COMMAND
-            "${CMAKE_COMMAND}" -E env
-            "PYTHONPATH=${CMAKE_BINARY_DIR}/python/$<CONFIG>" "${UV}" run
-            --project "${PYTEST_PROJECT_DIR}" --no-sync python -c
+            "${CMAKE_COMMAND}" -E env ${_pythonpath_env} "${UV}" run --project
+            "${PYTEST_PROJECT_DIR}" --no-sync python -c
             "import ${PYTEST_MODULE}"
         WORKING_DIRECTORY "${PYTEST_PROJECT_DIR}"
     )
     add_test(
         NAME "${TARGET}.pytest"
         COMMAND
-            "${CMAKE_COMMAND}" -E env
-            "PYTHONPATH=${CMAKE_BINARY_DIR}/python/$<CONFIG>" "${UV}" run
-            --project "${PYTEST_PROJECT_DIR}" --no-sync ${PYTEST_PYTEST_ARGS}
-            pytest -o "cache_dir=${CMAKE_BINARY_DIR}/pytest-cache"
-            "${PYTEST_TEST_DIR}"
+            "${CMAKE_COMMAND}" -E env ${_pythonpath_env} "${UV}" run --project
+            "${PYTEST_PROJECT_DIR}" --no-sync ${PYTEST_PYTEST_ARGS} pytest -o
+            "cache_dir=${CMAKE_BINARY_DIR}/pytest-cache" "${PYTEST_TEST_DIR}"
         WORKING_DIRECTORY "${PYTEST_PROJECT_DIR}"
     )
     set_tests_properties(
