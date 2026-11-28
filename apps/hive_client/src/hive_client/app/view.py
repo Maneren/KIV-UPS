@@ -8,6 +8,7 @@ easy to test.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum, auto
 
@@ -52,13 +53,8 @@ class GameView:
     current_player: Player
     palette_player: Player
     result: GameResult
-    remaining: tuple[tuple[PieceKind, int], ...]
+    remaining: Mapping[PieceKind, int]
     hovered_tile: TilePointer | None
     hover_targets: frozenset[TilePointer]
     hint: Hint | None
     drag: DragState | None
-
-    @property
-    def remaining_map(self) -> dict[PieceKind, int]:
-        """Return remaining pieces as a mapping for convenient lookups."""
-        return dict(self.remaining)

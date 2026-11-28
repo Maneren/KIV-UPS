@@ -5,9 +5,14 @@ import socket
 import pytest
 from hive_client.domain import Move as DomainMove
 from hive_client.domain import PieceKind, TilePointer
-from hive_client.wire import (
+from hive_client.wire.codec import (
+    parse_command,
+    serialize,
+    to_domain_move,
+    to_wire_command,
+)
+from hive_client.wire.messages import (
     Ack,
-    HiveClient,
     Leave,
     ListRequest,
     Login,
@@ -17,11 +22,8 @@ from hive_client.wire import (
     Reject,
     Rematch,
     Start,
-    parse_command,
-    serialize,
-    to_domain_move,
-    to_wire_command,
 )
+from hive_client.wire.transport import HiveClient
 
 
 def test_parse_login() -> None:

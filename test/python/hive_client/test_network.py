@@ -16,7 +16,8 @@ from hive_client.domain import (
     TilePointer,
 )
 from hive_client.ui.status import status_line
-from hive_client.wire import ListRequest, serialize, to_wire_command
+from hive_client.wire.codec import serialize, to_wire_command
+from hive_client.wire.messages import ListRequest
 from mock_server import MockHiveServer
 
 ORIGIN = TilePointer(0, 0)

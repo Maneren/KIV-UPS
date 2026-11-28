@@ -8,7 +8,8 @@ import threading
 import time
 from typing import Self
 
-from hive_client.wire import Login, serialize
+from hive_client.wire.codec import serialize
+from hive_client.wire.messages import Login
 
 __all__ = ["MockHiveServer"]
 

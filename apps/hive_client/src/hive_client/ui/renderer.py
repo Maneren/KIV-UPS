@@ -167,7 +167,7 @@ def _stack_piece_size(index: int) -> float:
 
 
 def _draw_palette(view: GameView) -> None:
-    remaining = view.remaining_map
+    remaining = view.remaining
     for kind, rect in PALETTE_PIECES:
         center = rect.center
         draw_piece_tile(

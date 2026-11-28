@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from types import MappingProxyType
 
 import hive_native
 
@@ -18,7 +19,7 @@ from hive_client.app.view import DragState, GameView, Hint, StackView
 from hive_client.domain.game import ORIGIN
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.moves import Move
-from hive_client.domain.pieces import PIECE_KINDS, PieceKind, Player
+from hive_client.domain.pieces import PieceKind, Player
 
 __all__ = ["GameController", "InteractionState"]
 
@@ -206,7 +207,7 @@ class GameController:
             current_player=self.current_player,
             palette_player=self.palette_player,
             result=self.game.result,
-            remaining=tuple((kind, remaining[kind]) for kind in PIECE_KINDS),
+            remaining=MappingProxyType(remaining),
             hovered_tile=hovered_tile,
             hover_targets=hover_targets,
             hint=self._hover_hint(hovered_tile),

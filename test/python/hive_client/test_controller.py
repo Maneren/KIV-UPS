@@ -167,7 +167,7 @@ def test_view_reports_remaining_pieces_for_current_player() -> None:
     controller = GameController()
     view = controller.view()
 
-    counts = view.remaining_map
+    counts = view.remaining
     assert counts[PieceKind.Queen] == 1
     assert counts[PieceKind.Spider] == 2
     assert view.current_player is Player.White
@@ -212,7 +212,7 @@ def test_view_palette_uses_local_player() -> None:
 
     assert view.current_player is Player.White
     assert view.palette_player is Player.Black
-    assert view.remaining_map[PieceKind.Ant] == 1
+    assert view.remaining[PieceKind.Ant] == 1
 
 
 def test_movable_tiles_only_include_current_players_movable_pieces() -> None:
