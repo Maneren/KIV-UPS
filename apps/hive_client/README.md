@@ -15,9 +15,11 @@ PYTHONPATH=build/python/Debug uv run --project apps/hive_client --group dev pyte
 
 ## Network mode
 
-The client connects to a server by default. `--nick` and `--lobby` select the
-player name and lobby; both accept 1-16 (nick) or 1-32 (lobby) characters from
-`[A-Za-z0-9_-]`. Pass `--local` to play hot-seat on one machine instead.
+The client connects to a server by default. `--nick` selects the player name
+and `--lobby` optionally selects a lobby; both accept 1-16 (nick) or 1-32
+(lobby) characters from `[A-Za-z0-9_-]`. Without `--lobby`, the client asks the
+server for open lobbies and shows a picker: choose a listed lobby, or type a
+new name to create one. Pass `--local` to play hot-seat on one machine instead.
 
 Remote moves are applied through the native engine, which stays the single
 source of truth for the board and turn state. Local moves are validated by the

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from pyray import (
@@ -74,6 +75,7 @@ class RenderContext:
     mouse: Point
     tutorial_visible: bool
     status: str | None = None
+    overlay: Callable[[float, float], None] | None = None
 
 
 def _vec(point: Point) -> Vector2:
@@ -101,6 +103,9 @@ class HexRenderer:
         self._draw_tiles(view, context.center)
         self._draw_palette(view)
         self._draw_drag(view, context.center, context.mouse)
+
+        if context.overlay is not None:
+            context.overlay(context.width, context.height)
 
         end_drawing()
 
