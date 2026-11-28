@@ -22,9 +22,9 @@ from hive_client.wire.messages import (
     Lobbies,
     LobbyStatus,
     Login,
-    Move,
+    MoveCommand,
     Over,
-    Place,
+    PlaceCommand,
     Reject,
     Rematch,
     Start,
@@ -71,15 +71,15 @@ def piece_letter_from_kind(kind: PieceKind) -> str:
         raise ValueError(f"unknown piece kind: {kind!r}") from exc
 
 
-def to_wire_command(move: MoveRecord) -> Place | Move:
+def to_wire_command(move: MoveRecord) -> PlaceCommand | MoveCommand:
     """Convert a domain move record into its wire command."""
     if move.is_placement:
         pos = move.to_tile
-        return Place(p=pos.p, q=pos.q, piece=move.kind)
+        return PlaceCommand(p=pos.p, q=pos.q, piece=move.kind)
 
     from_ = move.from_tile
     to = move.to_tile
-    return Move(
+    return MoveCommand(
         from_p=from_.p,
         from_q=from_.q,
         to_p=to.p,
@@ -88,9 +88,9 @@ def to_wire_command(move: MoveRecord) -> Place | Move:
     )
 
 
-def to_domain_move(message: Place | Move) -> MoveRecord:
+def to_domain_move(message: PlaceCommand | MoveCommand) -> MoveRecord:
     """Convert a wire ``PLACE``/``MOVE`` command into a domain move record."""
-    if isinstance(message, Place):
+    if isinstance(message, PlaceCommand):
         return MoveRecord.place(
             TilePointer(message.p, message.q),
             message.piece,
@@ -117,13 +117,13 @@ def _parse_login(rest: list[str]) -> Login:
     return Login(nick=nick, lobby=lobby)
 
 
-def _parse_place(rest: list[str]) -> Place:
+def _parse_place(rest: list[str]) -> PlaceCommand:
     p, q = int(rest[0]), int(rest[1])
-    return Place(p=p, q=q, piece=piece_kind_from_letter(rest[2]))
+    return PlaceCommand(p=p, q=q, piece=piece_kind_from_letter(rest[2]))
 
 
-def _parse_move(rest: list[str]) -> Move:
-    return Move(
+def _parse_move(rest: list[str]) -> MoveCommand:
+    return MoveCommand(
         from_p=int(rest[0]),
         from_q=int(rest[1]),
         to_p=int(rest[2]),
@@ -202,9 +202,9 @@ def serialize(cmd: Command) -> str:
     match cmd:
         case Login():
             return _serialize_login(cmd)
-        case Place():
+        case PlaceCommand():
             return _serialize_place(cmd)
-        case Move():
+        case MoveCommand():
             return _serialize_move(cmd)
         case Rematch():
             return f"{MAGIC} REMATCH"
@@ -223,11 +223,11 @@ def _name_field(name: str) -> str:
     return f"{len(name):0{NAME_LENGTH_WIDTH}d}{name}"
 
 
-def _serialize_place(cmd: Place) -> str:
+def _serialize_place(cmd: PlaceCommand) -> str:
     letter = piece_letter_from_kind(cmd.piece)
     return f"{MAGIC} PLACE {cmd.p} {cmd.q} {letter}"
 
 
-def _serialize_move(cmd: Move) -> str:
+def _serialize_move(cmd: MoveCommand) -> str:
     letter = piece_letter_from_kind(cmd.piece)
     return f"{MAGIC} MOVE {cmd.from_p} {cmd.from_q} {cmd.to_p} {cmd.to_q} {letter}"

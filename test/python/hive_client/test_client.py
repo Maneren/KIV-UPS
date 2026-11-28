@@ -11,9 +11,9 @@ from hive_client.wire import (
     Leave,
     ListRequest,
     Login,
-    Move,
+    MoveCommand,
     Over,
-    Place,
+    PlaceCommand,
     Reject,
     Rematch,
     Start,
@@ -33,7 +33,7 @@ def test_parse_login() -> None:
 
 def test_parse_place() -> None:
     cmd = parse_command(["PLACE", "1", "-2", "Q"])
-    assert isinstance(cmd, Place)
+    assert isinstance(cmd, PlaceCommand)
     assert cmd.p == 1
     assert cmd.q == -2
     assert cmd.piece == PieceKind.Queen
@@ -42,7 +42,7 @@ def test_parse_place() -> None:
 def test_parse_move() -> None:
     cmd = parse_command(["MOVE", "0", "0", "1", "0", "Q"])
 
-    assert isinstance(cmd, Move)
+    assert isinstance(cmd, MoveCommand)
     assert cmd.from_p == 0
     assert cmd.from_q == 0
     assert cmd.to_p == 1
@@ -71,7 +71,7 @@ def test_parse_over() -> None:
 
 
 def test_serialize_place() -> None:
-    wire = serialize(Place(p=1, q=-2, piece=PieceKind.Queen))
+    wire = serialize(PlaceCommand(p=1, q=-2, piece=PieceKind.Queen))
     assert wire == "HIVE PLACE 1 -2 Q"
 
 
@@ -86,7 +86,7 @@ def test_serialize_rematch() -> None:
 
 
 def test_roundtrip_place() -> None:
-    original = Place(p=3, q=-1, piece=PieceKind.Ant)
+    original = PlaceCommand(p=3, q=-1, piece=PieceKind.Ant)
     wire = serialize(original)
     # Re-parse: the wire format for PLACE is "HIVE PLACE p q piece"
     cmd = parse_command(wire.split(" ")[1:])
@@ -106,13 +106,13 @@ def test_domain_and_wire_move_roundtrip() -> None:
     placement = DomainMove.place(TilePointer(1, -2), PieceKind.Queen)
     wire_place = to_wire_command(placement)
 
-    assert wire_place == Place(p=1, q=-2, piece=PieceKind.Queen)
+    assert wire_place == PlaceCommand(p=1, q=-2, piece=PieceKind.Queen)
     assert to_domain_move(wire_place) == placement
 
     movement = DomainMove.move(TilePointer(0, 0), TilePointer(2, -1), PieceKind.Ant)
     wire_move = to_wire_command(movement)
 
-    assert wire_move == Move(
+    assert wire_move == MoveCommand(
         from_p=0,
         from_q=0,
         to_p=2,
@@ -220,7 +220,7 @@ def test_prop_tile_pointer_hash_consistent(ptr: TilePointer) -> None:
 def test_prop_serialize_parse_roundtrip(piece_letter: str) -> None:
     """serialize(parse_command(tokens)) should reproduce the wire format."""
     cmd = parse_command(["PLACE", "3", "-1", piece_letter])
-    assert isinstance(cmd, Place)
+    assert isinstance(cmd, PlaceCommand)
     wire = serialize(cmd)
     # Re-parse the wire format.
     reparsed = parse_command(wire.split(" ")[1:])
@@ -233,8 +233,8 @@ def test_prop_command_roundtrip(command: str) -> None:
     """Every serializable command round-trips through parse/serialize."""
     cmd_map = {
         "LOGIN": Login(nick="A", lobby="B"),
-        "PLACE": Place(p=1, q=2, piece=PieceKind.Queen),
-        "MOVE": Move(from_p=0, from_q=0, to_p=1, to_q=0, piece=PieceKind.Queen),
+        "PLACE": PlaceCommand(p=1, q=2, piece=PieceKind.Queen),
+        "MOVE": MoveCommand(from_p=0, from_q=0, to_p=1, to_q=0, piece=PieceKind.Queen),
         "REMATCH": Rematch(),
         "LEAVE": Leave(),
         "LIST": ListRequest(),

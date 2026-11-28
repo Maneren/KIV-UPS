@@ -19,12 +19,12 @@ from hive_client.wire.messages import (
     Lobbies,
     LobbyStatus,
     Login,
+    MoveCommand,
     Over,
-    Place,
+    PlaceCommand,
     Reject,
     Start,
 )
-from hive_client.wire.messages import Move as WireMove
 from hive_client.wire.transport import DEFAULT_CONNECT_TIMEOUT, HiveClient
 
 __all__ = ["ConnectionState", "NetworkGame"]
@@ -239,7 +239,7 @@ class NetworkGame:
         match message:
             case Start():
                 self._start(message)
-            case Place() | WireMove():
+            case PlaceCommand() | MoveCommand():
                 self._remote_move(to_domain_move(message))
             case Ack():
                 self._confirm()

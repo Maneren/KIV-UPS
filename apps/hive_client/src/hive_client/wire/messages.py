@@ -22,9 +22,9 @@ __all__ = [
     "Lobbies",
     "LobbyStatus",
     "Login",
-    "Move",
+    "MoveCommand",
     "Over",
-    "Place",
+    "PlaceCommand",
     "Reject",
     "Rematch",
     "ServerMessage",
@@ -43,7 +43,7 @@ class Login:
 
 
 @dataclass(frozen=True)
-class Place:
+class PlaceCommand:
     """Client -> server: place a piece at (p, q)."""
 
     p: int
@@ -52,7 +52,7 @@ class Place:
 
 
 @dataclass(frozen=True)
-class Move:
+class MoveCommand:
     """Client -> server: move a piece from one cell to another."""
 
     from_p: int
@@ -120,7 +120,7 @@ class Lobbies:
     entries: list[tuple[str, int]] = field(default_factory=list)
 
 
-Command = Login | Place | Move | Rematch | Leave | ListRequest
+Command = Login | PlaceCommand | MoveCommand | Rematch | Leave | ListRequest
 
 # Server -> client messages (not sent by the client).
 ServerMessage = Ack | Reject | Start | Over | LobbyStatus | Lobbies
