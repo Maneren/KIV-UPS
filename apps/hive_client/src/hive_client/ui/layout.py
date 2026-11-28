@@ -97,7 +97,7 @@ PALETTE_BOUNDS = Rect(
 
 def _palette_slot(index: int) -> Rect:
     return Rect(
-        Vec2(PALETTE_ORIGIN.x, PALETTE_ORIGIN.y + index * PALETTE_ROW_HEIGHT),
+        PALETTE_ORIGIN + Vec2(0.0, index * PALETTE_ROW_HEIGHT),
         Vec2(PALETTE_TILE, PALETTE_TILE),
     )
 

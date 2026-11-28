@@ -90,12 +90,17 @@ def _panel_height(visible_rows: int) -> float:
 
 
 def _panel_rect(screen: Vec2, visible_rows: int) -> Rect:
-    width = min(LOBBY_PANEL_MAX_WIDTH, screen.x - 2 * LOBBY_PADDING)
-    height = _panel_height(visible_rows)
-    return Rect(
-        Vec2((screen.x - width) / 2, (screen.y - height) / 2),
-        Vec2(width, height),
+    size = Vec2(
+        min(LOBBY_PANEL_MAX_WIDTH, screen.x - 2 * LOBBY_PADDING),
+        _panel_height(visible_rows),
     )
+    return Rect((screen - size) / 2, size)
+
+
+def _strip(panel: Rect, top: float, height: float) -> Rect:
+    """Return a full-width strip of ``panel`` at ``top``, padded at the sides."""
+    inset = Vec2(LOBBY_PADDING, 0.0)
+    return Rect(Vec2(panel.pos.x, top) + inset, Vec2(panel.size.x, height) - 2 * inset)
 
 
 def _frame(entries: list[Entry], selected: int, screen: Vec2) -> _Frame:
@@ -105,21 +110,16 @@ def _frame(entries: list[Entry], selected: int, screen: Vec2) -> _Frame:
 
 
 def _row_rect(frame: _Frame, offset: int) -> Rect:
-    return Rect(
-        Vec2(
-            frame.panel.pos.x + LOBBY_PADDING,
-            frame.list_top + offset * LOBBY_ROW_HEIGHT,
-        ),
-        Vec2(frame.panel.size.x - 2 * LOBBY_PADDING, LOBBY_ROW_HEIGHT),
+    return _strip(
+        frame.panel,
+        frame.list_top + offset * LOBBY_ROW_HEIGHT,
+        LOBBY_ROW_HEIGHT,
     )
 
 
 def _field_rect(frame: _Frame) -> Rect:
     top = frame.list_top + max(len(frame.visible), 1) * LOBBY_ROW_HEIGHT
-    return Rect(
-        Vec2(frame.panel.pos.x + LOBBY_PADDING, top + LOBBY_FIELD_GAP),
-        Vec2(frame.panel.size.x - 2 * LOBBY_PADDING, LOBBY_FIELD_HEIGHT),
-    )
+    return _strip(frame.panel, top + LOBBY_FIELD_GAP, LOBBY_FIELD_HEIGHT)
 
 
 class LobbyPicker:

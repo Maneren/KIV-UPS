@@ -104,19 +104,17 @@ def _draw_tutorial(panel: Rect) -> None:
 
     wrap_width = panel.size.x - 2 * TUTORIAL_TEXT_OFFSET.x
     line_height = TUTORIAL_FONT_SIZE + TUTORIAL_LINE_SPACING
-    text_x = panel.pos.x + TUTORIAL_TEXT_OFFSET.x
-
-    y = panel.pos.y + TUTORIAL_TEXT_OFFSET.y
+    pos = panel.pos + TUTORIAL_TEXT_OFFSET
     for line in TUTORIAL_LINES:
         for wrapped in wrap_text(line, wrap_width, TUTORIAL_FONT_SIZE):
             if wrapped:
                 draw_text_at(
                     wrapped,
-                    Vec2(text_x, y),
+                    pos,
                     TUTORIAL_FONT_SIZE,
                     LABEL_TEXT_COLOR,
                 )
-            y += line_height
+            pos += Vec2(0.0, line_height)
 
 
 def _draw_header(view: GameView, status: str | None, center_x: float) -> None:

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from pyray import (
     Color,
-    Rectangle,
-    Vector2,
     draw_line_ex,
     draw_poly,
     draw_poly_lines_ex,
@@ -35,15 +33,9 @@ __all__ = [
     "outline_tile",
     "stroke_hex",
     "stroke_rect",
-    "to_raylib",
 ]
 
 HEX_SIDES = 6
-
-
-def to_raylib(point: Vec2) -> Vector2:
-    """Convert a :class:`Vec2` to a raylib vector."""
-    return Vector2(point.x, point.y)
 
 
 def fill_rect(rect: Rect, color: Color) -> None:
@@ -60,7 +52,7 @@ def fill_rect(rect: Rect, color: Color) -> None:
 def stroke_rect(rect: Rect, color: Color, thickness: float) -> None:
     """Outline ``rect`` with a stroke of ``thickness``."""
     draw_rectangle_lines_ex(
-        Rectangle(rect.pos.x, rect.pos.y, rect.size.x, rect.size.y),
+        rect.to_raylib(),
         thickness,
         color,
     )
@@ -68,17 +60,24 @@ def stroke_rect(rect: Rect, color: Color, thickness: float) -> None:
 
 def draw_line(start: Vec2, end: Vec2, thickness: float, color: Color) -> None:
     """Draw a straight line segment."""
-    draw_line_ex(to_raylib(start), to_raylib(end), thickness, color)
+    draw_line_ex(start.to_raylib(), end.to_raylib(), thickness, color)
 
 
 def fill_hex(center: Vec2, size: float, color: Color) -> None:
     """Fill a hexagon of circumradius ``size``."""
-    draw_poly(to_raylib(center), HEX_SIDES, size, 0.0, color)
+    draw_poly(center.to_raylib(), HEX_SIDES, size, 0.0, color)
 
 
 def stroke_hex(center: Vec2, size: float, color: Color, thickness: float) -> None:
     """Outline a hexagon of circumradius ``size``."""
-    draw_poly_lines_ex(to_raylib(center), HEX_SIDES, size, 0.0, thickness, color)
+    draw_poly_lines_ex(
+        center.to_raylib(),
+        HEX_SIDES,
+        size,
+        0.0,
+        thickness,
+        color,
+    )
 
 
 def outline_tile(tile: TilePointer, board_center: Vec2, color: Color) -> None:
