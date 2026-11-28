@@ -51,6 +51,13 @@ public:
     return std::nullopt;
   }
 
+  std::optional<argument> take() {
+    if (i < arguments.size()) {
+      return arguments[i++];
+    }
+    return std::nullopt;
+  }
+
   [[nodiscard]] std::size_t size() const { return arguments.size(); }
   [[nodiscard]] bool empty() const { return i >= arguments.size(); }
 
@@ -82,6 +89,7 @@ public:
   [[nodiscard]] const auto &flags() const { return _flags; }
   [[nodiscard]] const auto &values() const { return _values; }
   [[nodiscard]] std::span<const std::string> positional() const;
+  [[nodiscard]] std::string_view executable_name() const;
 
 private:
   friend class Parser;
@@ -94,6 +102,7 @@ private:
       std::equal_to<>>
       _values;
   std::vector<std::string> _positional;
+  std::string _executable_name;
 };
 
 class Parser {

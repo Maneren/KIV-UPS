@@ -21,6 +21,8 @@ std::optional<std::string_view> Args::get_value(std::string_view name) const {
 
 std::span<const std::string> Args::positional() const { return _positional; }
 
+std::string_view Args::executable_name() const { return _executable_name; }
+
 ParseError ParseError::unknown(std::string_view arg) {
   return ParseError{"Unrecognized option '{}'", arg};
 }
@@ -172,7 +174,13 @@ Parser::parse(int argc, const char *const argv[]) const {
   Args args;
   bool positional_only = false;
 
-  context.advance(); // skip executable name
+  const auto executable = context.take();
+
+  if (!executable) {
+    return std::unexpected(ParseError{"No executable name"});
+  }
+
+  args._executable_name = *executable;
 
   for (; !context.empty(); context.advance()) {
     const std::string_view arg = context.current();
