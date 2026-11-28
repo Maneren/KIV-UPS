@@ -11,6 +11,8 @@ from __future__ import annotations
 import math
 from typing import NamedTuple
 
+from pyray import Rectangle, Vector2, check_collision_point_rec
+
 from hive_client.domain.geometry import TilePointer
 
 __all__ = [
@@ -25,11 +27,84 @@ __all__ = [
 ]
 
 
+Scalar = int | float
+
+
+def _as_pair(value: object) -> Vec2 | None:
+    """Return ``value`` as a Vec2 if it is a 2-tuple of numbers, else None."""
+    match value:
+        case tuple((int() | float() as x, int() | float() as y)):
+            return Vec2(float(x), float(y))
+        case _:
+            return None
+
+
 class Vec2(NamedTuple):
-    """A point, offset, or size in screen pixels."""
+    """
+    A point, offset, or size in screen pixels.
+
+    Arithmetic accepts another ``Vec2`` or a 2-tuple of numbers, applied
+    component-wise.  ``*`` and ``/`` also accept a scalar.  Any other operand
+    returns ``NotImplemented`` so Python raises ``TypeError``.
+    """
 
     x: float
     y: float
+
+    def __add__(self, other: object) -> Vec2:
+        """Add ``other`` component-wise."""
+        pair = _as_pair(other)
+        if pair is None:
+            return NotImplemented
+        return Vec2(self.x + pair.x, self.y + pair.y)
+
+    __radd__ = __add__
+
+    def __sub__(self, other: object) -> Vec2:
+        """Subtract ``other`` component-wise."""
+        pair = _as_pair(other)
+        if pair is None:
+            return NotImplemented
+        return Vec2(self.x - pair.x, self.y - pair.y)
+
+    def __rsub__(self, other: object) -> Vec2:
+        """Subtract this vector from ``other`` component-wise."""
+        pair = _as_pair(other)
+        if pair is None:
+            return NotImplemented
+        return pair - self
+
+    def __mul__(self, other: object) -> Vec2:
+        """Scale by a scalar, or multiply component-wise by a pair."""
+        if isinstance(other, Scalar):
+            return Vec2(self.x * other, self.y * other)
+        pair = _as_pair(other)
+        if pair is None:
+            return NotImplemented
+        return Vec2(self.x * pair.x, self.y * pair.y)
+
+    __rmul__ = __mul__
+
+    def __truediv__(self, other: object) -> Vec2:
+        """Divide by a scalar, or divide component-wise by a pair."""
+        if isinstance(other, Scalar):
+            return Vec2(self.x / other, self.y / other)
+        pair = _as_pair(other)
+        if pair is None:
+            return NotImplemented
+        return Vec2(self.x / pair.x, self.y / pair.y)
+
+    def __neg__(self) -> Vec2:
+        """Negate both components."""
+        return Vec2(-self.x, -self.y)
+
+    def __pos__(self) -> Vec2:
+        """Return the vector unchanged."""
+        return self
+
+    def to_raylib(self) -> Vector2:
+        """Convert to a raylib Vector2."""
+        return Vector2(self.x, self.y)
 
 
 class Rect(NamedTuple):
@@ -41,7 +116,7 @@ class Rect(NamedTuple):
     @property
     def center(self) -> Vec2:
         """Return the centre point."""
-        return Vec2(self.pos.x + self.size.x / 2, self.pos.y + self.size.y / 2)
+        return self.pos + self.size / 2
 
     @property
     def right(self) -> float:
@@ -53,6 +128,10 @@ class Rect(NamedTuple):
         """Return the y coordinate of the bottom edge."""
         return self.pos.y + self.size.y
 
+    def to_raylib(self) -> Rectangle:
+        """Convert to a raylib Rectangle."""
+        return Rectangle(*self.pos, *self.size)
+
 
 HEX_FACTOR = Vec2(1.5, math.sqrt(3.0))
 PIXEL_ORIGIN = Vec2(0.0, 0.0)
@@ -60,14 +139,13 @@ PIXEL_ORIGIN = Vec2(0.0, 0.0)
 
 def contains(rect: Rect, point: Vec2) -> bool:
     """Return whether ``point`` is inside ``rect`` (right/bottom edges excluded)."""
-    return rect.pos.x <= point.x < rect.right and rect.pos.y <= point.y < rect.bottom
+    return check_collision_point_rec(point.to_raylib(), rect.to_raylib())
 
 
 def hex_to_pixel(tile: TilePointer, center: Vec2, size: float) -> Vec2:
     """Convert axial ``(p, q)`` coordinates to a screen point."""
-    x = HEX_FACTOR.x * tile.p
-    y = HEX_FACTOR.y * (tile.q + tile.p / 2.0)
-    return Vec2(center.x + x * size, center.y + y * size)
+    offset = Vec2(HEX_FACTOR.x * tile.p, HEX_FACTOR.y * (tile.q + tile.p / 2.0))
+    return center + offset * size
 
 
 def pixel_to_tile(point: Vec2, center: Vec2, size: float) -> TilePointer:
@@ -77,11 +155,10 @@ def pixel_to_tile(point: Vec2, center: Vec2, size: float) -> TilePointer:
     Uses cube-coordinate rounding (the standard approach for hex grids) so
     boundaries are consistent and never snap to the wrong tile.
     """
-    dx = point.x - center.x
-    dy = point.y - center.y
+    diff = (point - center) / size / HEX_FACTOR
 
-    p = dx / (HEX_FACTOR.x * size)
-    q = dy / (HEX_FACTOR.y * size) - p / 2.0
+    p = diff.x
+    q = diff.y - p / 2.0
 
     # Axial (p, q) -> cube (x, y, z) with y = -x - z.
     x, z = p, q

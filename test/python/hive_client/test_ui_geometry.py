@@ -1,5 +1,6 @@
 """Tests for the pure pixel/hex conversion helpers (no raylib required)."""
 
+import pytest
 from hive_client.domain.geometry import TilePointer
 from hive_client.ui.geometry import (
     Rect,
@@ -52,3 +53,65 @@ def test_rect_contains_excludes_right_and_bottom_edges() -> None:
     assert contains(rect, Vec2(10.0, 20.0))
     assert not contains(rect, Vec2(40.0, 30.0))
     assert not contains(rect, Vec2(20.0, 60.0))
+
+
+def test_vec2_add_and_sub_accept_vectors_and_pairs() -> None:
+    """``+`` and ``-`` work with a Vec2 or a 2-tuple, on either side."""
+    v = Vec2(1.0, 2.0)
+
+    assert v + Vec2(3.0, 4.0) == Vec2(4.0, 6.0)
+    assert v + (3.0, 4.0) == Vec2(4.0, 6.0)
+    assert (3.0, 4.0) + v == Vec2(4.0, 6.0)
+    assert v - (1.0, 1.0) == Vec2(0.0, 1.0)
+    assert (5.0, 5.0) - v == Vec2(4.0, 3.0)
+
+
+def test_vec2_scalar_and_componentwise_products() -> None:
+    """``*`` scales by a number or multiplies component-wise by a pair."""
+    v = Vec2(1.0, 2.0)
+
+    assert v * 2 == Vec2(2.0, 4.0)
+    assert 2 * v == Vec2(2.0, 4.0)
+    assert v * (3.0, 4.0) == Vec2(3.0, 8.0)
+    assert (3.0, 4.0) * v == Vec2(3.0, 8.0)
+
+
+def test_vec2_division_and_unary_operators() -> None:
+    """``/`` divides by a number or a pair; unary ``-`` and ``+`` apply to both parts."""
+    v = Vec2(1.0, 2.0)
+
+    assert v / 2 == Vec2(0.5, 1.0)
+    assert v / (2.0, 4.0) == Vec2(0.5, 0.5)
+    assert -v == Vec2(-1.0, -2.0)
+    assert +v == v
+
+
+NON_PAIRS: list[object] = ["ab", [1.0, 2.0], (1.0,), (1.0, 2.0, 3.0), (1.0, "a")]
+
+
+@pytest.mark.parametrize("other", [1, 1.5, *NON_PAIRS])
+def test_vec2_add_and_sub_reject_scalars_and_non_pairs(other: object) -> None:
+    """``+`` and ``-`` only accept a Vec2 or a 2-number tuple."""
+    v = Vec2(1.0, 2.0)
+
+    with pytest.raises(TypeError):
+        _ = v + other  # type: ignore[operator]
+    with pytest.raises(TypeError):
+        _ = v - other  # type: ignore[operator]
+
+
+@pytest.mark.parametrize("other", NON_PAIRS)
+def test_vec2_mul_and_div_reject_non_pairs(other: object) -> None:
+    """``*`` and ``/`` accept a scalar or a pair, and nothing else."""
+    v = Vec2(1.0, 2.0)
+
+    with pytest.raises(TypeError):
+        _ = v * other  # type: ignore[operator]
+    with pytest.raises(TypeError):
+        _ = v / other  # type: ignore[operator]
+
+
+def test_vec2_division_by_zero_raises() -> None:
+    """Division by zero is not silently turned into infinity."""
+    with pytest.raises(ZeroDivisionError):
+        _ = Vec2(1.0, 2.0) / 0
