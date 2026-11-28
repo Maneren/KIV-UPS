@@ -42,7 +42,9 @@ from hive_client.ui.theme import (
     DRAG_ORIGIN_COLOR,
     HOVER_HINT_COLOR,
     LABEL_TEXT_COLOR,
+    MOVABLE_HIGHLIGHT_COLOR,
     MOVE_TARGET_COLOR,
+    OUTLINE_THICKNESS,
     OUTLINE_THICKNESS_SPECIAL,
     PALETTE_DRAG_COLOR,
     PALETTE_GLYPH_FONT_SIZE,
@@ -136,11 +138,14 @@ def _draw_tiles(view: GameView, board_center: Vec2) -> None:
         # Skip the top piece at the drag origin (it follows the mouse).
         pieces = stack.pieces if stack.tile != drag_from else stack.pieces[:-1]
         for index, piece in enumerate(pieces):
-            draw_piece_tile(
+            draw_piece_tile(pos, piece, _stack_piece_size(index), BOARD_GLYPH_FONT_SIZE)
+
+        if stack.tile in view.movable_tiles and stack.tile != drag_from:
+            stroke_hex(
                 pos,
-                piece,
-                BOARD_HEX_SIZE * math.pow(BOARD_STACK_SHRINK, index),
-                BOARD_GLYPH_FONT_SIZE,
+                _stack_piece_size(len(stack.pieces) - 1),
+                MOVABLE_HIGHLIGHT_COLOR,
+                OUTLINE_THICKNESS,
             )
 
     for ptr in view.hover_targets:
@@ -151,6 +156,10 @@ def _draw_tiles(view: GameView, board_center: Vec2) -> None:
 
     if view.hint is not None and view.hovered_tile is not None:
         outline_tile(view.hovered_tile, board_center, HOVER_HINT_COLOR)
+
+
+def _stack_piece_size(index: int) -> float:
+    return BOARD_HEX_SIZE * math.pow(BOARD_STACK_SHRINK, index)
 
 
 def _draw_palette(view: GameView) -> None:

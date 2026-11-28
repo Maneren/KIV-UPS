@@ -14,6 +14,7 @@ from pyray import (
     PURPLE,
     RAYWHITE,
     RED,
+    SKYBLUE,
     WHITE,
     Color,
     KeyboardKey,
@@ -23,7 +24,7 @@ from hive_client.domain.pieces import Piece, PieceKind, Player
 
 # Canvas and panels
 CANVAS_BACKGROUND = RAYWHITE
-PANEL_BACKGROUND = Color(240, 240, 240, 255)
+PANEL_BACKGROUND = Color(220, 220, 220, 255)
 DIVIDER_COLOR = DARKGRAY
 
 # Board highlights
@@ -31,6 +32,7 @@ MOVE_TARGET_COLOR = GREEN
 DRAG_ORIGIN_COLOR = BLUE
 HOVER_HINT_COLOR = RED
 PALETTE_DRAG_COLOR = GREEN
+MOVABLE_HIGHLIGHT_COLOR = SKYBLUE
 TILE_OUTLINE_COLOR = DARKGRAY
 
 # Piece fill colours depend only on kind; owner is shown by the letter.

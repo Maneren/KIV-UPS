@@ -233,6 +233,9 @@ class GameController:
         return GameView(
             stacks=stacks,
             clickable_tiles=frozenset(clickable),
+            movable_tiles=frozenset(
+                stack.tile for stack in stacks if self.game.can_move_from(stack.tile)
+            ),
             current_player=self.current_player,
             palette_player=self.palette_player,
             result=self.game.result,

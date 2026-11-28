@@ -41,6 +41,7 @@ class GameView:
 
     stacks: tuple[StackView, ...]
     clickable_tiles: frozenset[TilePointer]
+    movable_tiles: frozenset[TilePointer]
     current_player: Player
     palette_player: Player
     result: GameResult

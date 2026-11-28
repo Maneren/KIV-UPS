@@ -212,3 +212,10 @@ def test_view_palette_uses_local_player() -> None:
     assert view.current_player is Player.White
     assert view.palette_player is Player.Black
     assert view.remaining_map[PieceKind.Ant] == 1
+
+
+def test_movable_tiles_only_include_current_players_movable_pieces() -> None:
+    """Only the on-turn player's top pieces with legal moves are highlighted."""
+    controller = GameController(_game_with_white_queen_and_black_ant())
+
+    assert controller.view().movable_tiles == frozenset({ORIGIN})
