@@ -14,23 +14,13 @@ from dataclasses import dataclass, field
 
 import hive_native
 
-from hive_client.app.view import DragView, GameView, StackView
+from hive_client.app.view import DragState, GameView, StackView
 from hive_client.domain.game import ORIGIN
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.moves import Move
-from hive_client.domain.pieces import PIECE_KINDS, Piece, PieceKind, Player
+from hive_client.domain.pieces import PIECE_KINDS, PieceKind, Player
 
-__all__ = ["DragState", "GameController", "InteractionState"]
-
-
-@dataclass(frozen=True)
-class DragState:
-    """A drag in progress, either from the palette or from the board."""
-
-    kind: PieceKind
-    owner: Player
-    from_tile: TilePointer | None
-    targets: frozenset[TilePointer]
+__all__ = ["GameController", "InteractionState"]
 
 
 @dataclass
@@ -107,26 +97,17 @@ class GameController:
         if kind is not None:
             if not self.game.can_place(kind):
                 return frozenset()
-            return frozenset(self._placement_targets())
+            return frozenset(self.game.placement_targets())
 
         if tile is None:
             return frozenset()
 
         return self._move_targets(tile)
 
-    def _placement_targets(self) -> tuple[TilePointer, ...]:
-        return tuple(self.game.placement_targets())
-
-    def _moves_from(self, tile: TilePointer) -> tuple[Move, ...]:
-        return tuple(self.game.moves_from(tile))
-
     def _move_targets(self, tile: TilePointer) -> frozenset[TilePointer]:
         return frozenset(
-            move.to_tile for move in self._moves_from(tile) if not move.is_placement
+            move.to_tile for move in self.game.moves_from(tile) if not move.is_placement
         )
-
-    def _top(self, tile: TilePointer) -> Piece:
-        return self.game.top(tile)
 
     def _clear_hover(self) -> None:
         self.state.hovered_tile = None
@@ -139,7 +120,7 @@ class GameController:
 
         if self.game.is_empty(tile):
             return None
-        if self._top(tile).owner is not self.current_player:
+        if self.game.top(tile).owner is not self.current_player:
             return None
         if not self.game.has_placed_queen(self.current_player):
             return "Place your Queen before moving pieces."
@@ -156,7 +137,7 @@ class GameController:
             kind=kind,
             owner=self.current_player,
             from_tile=None,
-            targets=frozenset(self._placement_targets()),
+            targets=frozenset(self.game.placement_targets()),
         )
         return True
 
@@ -165,7 +146,7 @@ class GameController:
         if not self.enabled or not self.game.can_move_from(tile):
             return False
 
-        top = self._top(tile)
+        top = self.game.top(tile)
         self.state.drag = DragState(
             kind=top.kind,
             owner=top.owner,
@@ -215,16 +196,6 @@ class GameController:
             clickable = self.game.occupied_tiles() | self.game.tiles_around_hive()
 
         drag = self.state.drag
-        drag_view = (
-            None
-            if drag is None
-            else DragView(
-                kind=drag.kind,
-                owner=drag.owner,
-                from_tile=drag.from_tile,
-                targets=drag.targets,
-            )
-        )
         # A drag already shows its own targets; suppress the hover preview.
         hovered_tile = None if drag is not None else self.state.hovered_tile
         hover_targets = frozenset() if drag is not None else self.state.hover_targets
@@ -243,5 +214,5 @@ class GameController:
             hovered_tile=hovered_tile,
             hover_targets=hover_targets,
             hint=self._hover_hint(hovered_tile),
-            drag=drag_view,
+            drag=drag,
         )

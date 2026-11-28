@@ -67,19 +67,6 @@ class HiveClient:
         messages, self._pending = self._pending, []
         return messages
 
-    def receive(self) -> IncomingMessage:
-        """Block until one full message is available and parse it."""
-        sock = self._socket()
-        while not self._pending:
-            self._pending.extend(self._take_messages())
-            if self._pending:
-                break
-            readable, _, _ = select.select([sock], [], [], None)
-            if readable:
-                self._read_chunk()
-
-        return self._pending.pop(0)
-
     def _socket(self) -> socket.socket:
         if self._sock is None:
             raise RuntimeError("not connected")

@@ -7,6 +7,8 @@ back.  It does not perform any I/O.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.moves import Move as MoveRecord
 from hive_client.domain.pieces import PieceKind
@@ -29,22 +31,15 @@ from hive_client.wire.messages import (
 )
 
 __all__ = [
-    "MAGIC",
-    "PIECE_KIND_TO_LETTER",
-    "PIECE_LETTER_TO_KIND",
-    "move_from_wire",
-    "move_to_wire",
     "parse_command",
     "piece_kind_from_letter",
     "piece_letter_from_kind",
-    "place_from_wire",
-    "place_to_wire",
     "serialize",
     "to_domain_move",
     "to_wire_command",
 ]
 
-PIECE_LETTER_TO_KIND: dict[str, PieceKind] = {
+_LETTER_TO_KIND: dict[str, PieceKind] = {
     "Q": PieceKind.Queen,
     "S": PieceKind.Spider,
     "B": PieceKind.Beetle,
@@ -52,15 +47,15 @@ PIECE_LETTER_TO_KIND: dict[str, PieceKind] = {
     "A": PieceKind.Ant,
 }
 
-PIECE_KIND_TO_LETTER: dict[PieceKind, str] = {
-    kind: letter for letter, kind in PIECE_LETTER_TO_KIND.items()
+_KIND_TO_LETTER: dict[PieceKind, str] = {
+    kind: letter for letter, kind in _LETTER_TO_KIND.items()
 }
 
 
 def piece_kind_from_letter(letter: str) -> PieceKind:
     """Convert a wire-protocol piece letter to a PieceKind."""
     try:
-        return PIECE_LETTER_TO_KIND[letter.upper()]
+        return _LETTER_TO_KIND[letter.upper()]
     except KeyError as exc:
         raise ValueError(f"unknown piece letter: {letter!r}") from exc
 
@@ -68,59 +63,9 @@ def piece_kind_from_letter(letter: str) -> PieceKind:
 def piece_letter_from_kind(kind: PieceKind) -> str:
     """Convert a PieceKind to its wire-protocol letter."""
     try:
-        return PIECE_KIND_TO_LETTER[kind]
+        return _KIND_TO_LETTER[kind]
     except KeyError as exc:
         raise ValueError(f"unknown piece kind: {kind!r}") from exc
-
-
-def place_from_wire(p: int, q: int, piece_letter: str) -> MoveRecord:
-    """Create a placement record from wire coordinates and piece letter."""
-    return MoveRecord.place(
-        TilePointer(p, q),
-        piece_kind_from_letter(piece_letter),
-    )
-
-
-def place_to_wire(place: MoveRecord) -> tuple[int, int, str]:
-    """Convert a placement record to wire coordinates and piece letter."""
-    pos = place.to_tile
-    return (pos.p, pos.q, piece_letter_from_kind(place.kind))
-
-
-def move_from_wire(
-    from_p: int,
-    from_q: int,
-    to_p: int,
-    to_q: int,
-    piece_letter: str,
-) -> MoveRecord:
-    """Create a movement record from wire coordinates and piece letter."""
-    return MoveRecord.move(
-        TilePointer(from_p, from_q),
-        TilePointer(to_p, to_q),
-        piece_kind_from_letter(piece_letter),
-    )
-
-
-def move_to_wire(move: MoveRecord) -> tuple[int, int, int, int, str]:
-    """Convert a movement record to wire coordinates and piece letter."""
-    from_ = move.from_tile
-    to = move.to_tile
-    return (
-        from_.p,
-        from_.q,
-        to.p,
-        to.q,
-        piece_letter_from_kind(move.kind),
-    )
-
-
-def _read_nick_or_lobby(tokens: list[str], index: int) -> tuple[str, int]:
-    """Read a length-prefixed name field (2 digit length + chars)."""
-    field = tokens[index]
-    length = int(field[:2])
-    name = field[2 : 2 + length]
-    return name, index + 1
 
 
 def to_wire_command(move: MoveRecord) -> Place | Move:
@@ -155,6 +100,14 @@ def to_domain_move(message: Place | Move) -> MoveRecord:
     )
 
 
+def _read_nick_or_lobby(tokens: list[str], index: int) -> tuple[str, int]:
+    """Read a length-prefixed name field (2 digit length + chars)."""
+    field = tokens[index]
+    length = int(field[:2])
+    name = field[2 : 2 + length]
+    return name, index + 1
+
+
 def _parse_login(rest: list[str]) -> Login:
     nick, i = _read_nick_or_lobby(rest, 0)
     lobby, _ = _read_nick_or_lobby(rest, i)
@@ -176,6 +129,23 @@ def _parse_move(rest: list[str]) -> Move:
     )
 
 
+def _parse_reject(rest: list[str]) -> Reject:
+    return Reject(code=rest[0])
+
+
+def _parse_start(rest: list[str]) -> Start:
+    return Start(color=rest[0], nick=_read_nick_or_lobby(rest, 1)[0])
+
+
+def _parse_over(rest: list[str]) -> Over:
+    return Over(color=rest[0], reason=rest[1])
+
+
+def _parse_lobby_status(rest: list[str]) -> LobbyStatus:
+    count = int(rest[1]) if len(rest) > 1 else None
+    return LobbyStatus(state=rest[0], count=count)
+
+
 def _parse_lobbies(rest: list[str]) -> Lobbies:
     count = int(rest[0])
     entries: list[tuple[str, int]] = []
@@ -185,6 +155,25 @@ def _parse_lobbies(rest: list[str]) -> Lobbies:
         entries.append((lobby, int(rest[i])))
         i += 1
     return Lobbies(entries=entries)
+
+
+_NO_ARGUMENT_COMMANDS: dict[str, Callable[[], IncomingMessage]] = {
+    "REMATCH": Rematch,
+    "LEAVE": Leave,
+    "LIST": ListRequest,
+    "ACK": Ack,
+}
+
+_PARSERS: dict[str, Callable[[list[str]], IncomingMessage]] = {
+    "LOGIN": _parse_login,
+    "PLACE": _parse_place,
+    "MOVE": _parse_move,
+    "REJECT": _parse_reject,
+    "START": _parse_start,
+    "OVER": _parse_over,
+    "LOBBY": _parse_lobby_status,
+    "LOBBIES": _parse_lobbies,
+}
 
 
 def parse_command(tokens: list[str]) -> IncomingMessage:
@@ -197,28 +186,10 @@ def parse_command(tokens: list[str]) -> IncomingMessage:
         raise ValueError("empty command")
 
     name = tokens[0]
-    rest = tokens[1:]
-
-    parsers = {
-        "LOGIN": _parse_login,
-        "PLACE": _parse_place,
-        "MOVE": _parse_move,
-        "REMATCH": lambda _: Rematch(),
-        "LEAVE": lambda _: Leave(),
-        "LIST": lambda _: ListRequest(),
-        "ACK": lambda _: Ack(),
-        "REJECT": lambda r: Reject(code=r[0]),
-        "START": lambda r: Start(color=r[0], nick=_read_nick_or_lobby(r, 1)[0]),
-        "OVER": lambda r: Over(color=r[0], reason=r[1]),
-        "LOBBIES": _parse_lobbies,
-    }
-
-    if name in parsers:
-        return parsers[name](rest)
-
-    if name == "LOBBY":
-        count = int(rest[1]) if len(rest) > 1 else None
-        return LobbyStatus(state=rest[0], count=count)
+    if name in _NO_ARGUMENT_COMMANDS:
+        return _NO_ARGUMENT_COMMANDS[name]()
+    if name in _PARSERS:
+        return _PARSERS[name](tokens[1:])
 
     raise ValueError(f"unknown command: {name}")
 

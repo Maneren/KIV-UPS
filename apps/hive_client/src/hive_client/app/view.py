@@ -14,7 +14,7 @@ from hive_client.domain.game import GameResult
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.pieces import Piece, PieceKind, Player
 
-__all__ = ["DragView", "GameView", "StackView"]
+__all__ = ["DragState", "GameView", "StackView"]
 
 
 @dataclass(frozen=True)
@@ -26,8 +26,8 @@ class StackView:
 
 
 @dataclass(frozen=True)
-class DragView:
-    """The piece currently being dragged and the tiles accepting it."""
+class DragState:
+    """A drag in progress, either from the palette or from the board."""
 
     kind: PieceKind
     owner: Player
@@ -49,7 +49,7 @@ class GameView:
     hovered_tile: TilePointer | None
     hover_targets: frozenset[TilePointer]
     hint: str | None
-    drag: DragView | None
+    drag: DragState | None
 
     @property
     def remaining_map(self) -> dict[PieceKind, int]:

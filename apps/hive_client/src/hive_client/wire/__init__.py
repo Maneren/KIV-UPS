@@ -1,15 +1,9 @@
 """Hive wire protocol: message types, pure codec, and TCP transport."""
 
 from hive_client.wire.codec import (
-    PIECE_KIND_TO_LETTER,
-    PIECE_LETTER_TO_KIND,
-    move_from_wire,
-    move_to_wire,
     parse_command,
     piece_kind_from_letter,
     piece_letter_from_kind,
-    place_from_wire,
-    place_to_wire,
     serialize,
     to_domain_move,
     to_wire_command,
@@ -36,8 +30,6 @@ from hive_client.wire.transport import HiveClient
 
 __all__ = [
     "MAGIC",
-    "PIECE_KIND_TO_LETTER",
-    "PIECE_LETTER_TO_KIND",
     "Ack",
     "Command",
     "HiveClient",
@@ -54,13 +46,9 @@ __all__ = [
     "Rematch",
     "ServerMessage",
     "Start",
-    "move_from_wire",
-    "move_to_wire",
     "parse_command",
     "piece_kind_from_letter",
     "piece_letter_from_kind",
-    "place_from_wire",
-    "place_to_wire",
     "serialize",
     "to_domain_move",
     "to_wire_command",
