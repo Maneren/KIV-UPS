@@ -72,8 +72,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     _ = parser.add_argument(
         "--lobby",
         type=_lobby,
-        default="default",
-        help="Lobby name (default: default)",
+        default=None,
+        help="Lobby name (default: choose from a list)",
     )
     args = parser.parse_args(argv)
     host: str = args.host

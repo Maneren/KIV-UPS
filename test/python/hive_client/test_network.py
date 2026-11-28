@@ -15,7 +15,7 @@ from hive_client.domain import (
     Player,
     TilePointer,
 )
-from hive_client.wire import serialize, to_wire_command
+from hive_client.wire import ListRequest, serialize, to_wire_command
 from mock_server import MockHiveServer
 
 ORIGIN = TilePointer(0, 0)
@@ -271,3 +271,71 @@ def test_scripted_game_reaches_white_win(
     server.send_message("HIVE OVER W SURROUND")
     poll_until(network, lambda: network.state is ConnectionState.FINISHED)
     assert network.game.result is GameResult.WHITE_WINS
+
+
+def test_connect_without_lobby_requests_listing(server: MockHiveServer) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None)
+    network.connect()
+    try:
+        server.wait_for_command(serialize(ListRequest()))
+        assert network.state is ConnectionState.CHOOSING
+        assert network.status_text == "Choose a lobby"
+
+        server.send_message("HIVE LOBBIES 02 05alpha 01 04beta 01")
+        poll_until(network, lambda: bool(network.lobbies))
+
+        assert network.lobbies == [("alpha", 1), ("beta", 1)]
+    finally:
+        network.close()
+
+
+def test_select_lobby_joins_and_enters_lobby(server: MockHiveServer) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None)
+    network.connect()
+    try:
+        server.wait_for_command(serialize(ListRequest()))
+
+        assert network.select_lobby("alpha")
+        assert network.state is ConnectionState.CONNECTING
+        server.wait_for_command(server.login_frame("alice", "alpha"))
+
+        server.send_message("HIVE LOBBY WAITING")
+        poll_until(network, lambda: network.state is ConnectionState.LOBBY)
+
+        assert network.status_text == "Lobby alpha: waiting for opponent"
+    finally:
+        network.close()
+
+
+def test_rejected_join_returns_to_picker_and_refreshes(
+    server: MockHiveServer,
+) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None)
+    network.connect()
+    try:
+        server.wait_for_command(serialize(ListRequest()))
+        assert network.select_lobby("alpha")
+        server.wait_for_command(server.login_frame("alice", "alpha"))
+
+        server.send_message("HIVE REJECT BAD_STATE")
+        poll_until(network, lambda: network.state is ConnectionState.CHOOSING)
+
+        assert network.lobby is None
+        assert network.reject_code == "BAD_STATE"
+        assert "BAD_STATE" in network.status_text
+        server.wait_for_command(serialize(ListRequest()))
+    finally:
+        network.close()
+
+
+def test_select_lobby_rejects_invalid_name(server: MockHiveServer) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None)
+    network.connect()
+    try:
+        server.wait_for_command(serialize(ListRequest()))
+
+        assert not network.select_lobby("bad name")
+        assert network.state is ConnectionState.CHOOSING
+        assert network.reject_code == "BAD_NAME"
+    finally:
+        network.close()

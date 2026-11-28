@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from enum import Enum, auto
 
 import hive_native
@@ -14,6 +15,8 @@ from hive_client.wire.codec import to_domain_move, to_wire_command
 from hive_client.wire.messages import (
     Ack,
     IncomingMessage,
+    ListRequest,
+    Lobbies,
     LobbyStatus,
     Login,
     Over,
@@ -26,11 +29,15 @@ from hive_client.wire.transport import HiveClient
 
 __all__ = ["ConnectionState", "NetworkGame"]
 
+MAX_LOBBY_LENGTH = 32
+_NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
+
 
 class ConnectionState(Enum):
     """Lifecycle of a networked game session."""
 
     CONNECTING = auto()
+    CHOOSING = auto()
     LOBBY = auto()
     PLAYING = auto()
     FINISHED = auto()
@@ -51,11 +58,11 @@ class NetworkGame:
         host: str,
         port: int,
         nick: str,
-        lobby: str,
+        lobby: str | None,
         *,
         client: HiveClient | None = None,
     ) -> None:
-        """Create a session for ``nick`` in ``lobby`` on ``host``:``port``."""
+        """Create a session for ``nick``, optionally in ``lobby``."""
         self.host = host
         self.port = port
         self.nick = nick
@@ -74,6 +81,8 @@ class NetworkGame:
         self.reject_code: str | None = None
         self.lobby_status: str | None = None
         self.lobby_count: int | None = None
+        self.lobbies: list[tuple[str, int]] = []
+        self._awaiting_join = False
 
     @property
     def game(self) -> hive_native.Game:
@@ -81,9 +90,14 @@ class NetworkGame:
         return self.controller.game
 
     def connect(self, timeout: float = 5.0) -> None:
-        """Open the transport and join the lobby."""
+        """Open the transport and join the lobby, or request the lobby list."""
         try:
             self.client.connect(timeout)
+            if self.lobby is None:
+                self.client.send(ListRequest())
+                self.state = ConnectionState.CHOOSING
+                self._sync_input()
+                return
             self.client.send(Login(nick=self.nick, lobby=self.lobby))
         except (OSError, RuntimeError) as exc:
             self._fail(f"connection failed: {exc}")
@@ -91,6 +105,38 @@ class NetworkGame:
 
         self.state = ConnectionState.LOBBY
         self._sync_input()
+
+    def select_lobby(self, lobby: str) -> bool:
+        """Join ``lobby`` after the picker chose it."""
+        if self.state is not ConnectionState.CHOOSING:
+            return False
+
+        name = lobby.strip()
+        if not self._valid_lobby(name):
+            self.reject_code = "BAD_NAME"
+            return False
+
+        try:
+            self.client.send(Login(nick=self.nick, lobby=name))
+        except (OSError, RuntimeError) as exc:
+            self._fail(f"send failed: {exc}")
+            return False
+
+        self.lobby = name
+        self.reject_code = None
+        self._awaiting_join = True
+        self.state = ConnectionState.CONNECTING
+        self._sync_input()
+        return True
+
+    def refresh_lobbies(self) -> None:
+        """Ask the server for a fresh lobby list while the picker is open."""
+        if self.state is not ConnectionState.CHOOSING:
+            return
+        try:
+            self.client.send(ListRequest())
+        except (OSError, RuntimeError) as exc:
+            self._fail(f"send failed: {exc}")
 
     def poll(self, timeout: float = 0.0) -> None:
         """Drain available server messages without blocking the render loop."""
@@ -147,6 +193,8 @@ class NetworkGame:
         match self.state:
             case ConnectionState.CONNECTING:
                 return "Connecting..."
+            case ConnectionState.CHOOSING:
+                return self._choosing_text()
             case ConnectionState.LOBBY:
                 return self._lobby_text()
             case ConnectionState.PLAYING:
@@ -155,6 +203,11 @@ class NetworkGame:
                 return "Game over"
             case ConnectionState.ERROR:
                 return f"Connection error: {self.error or 'unknown'}"
+
+    def _choosing_text(self) -> str:
+        if self.reject_code is not None:
+            return f"Could not join lobby ({self.reject_code})"
+        return "Choose a lobby"
 
     def _lobby_text(self) -> str:
         match self.lobby_status:
@@ -200,6 +253,11 @@ class NetworkGame:
             case LobbyStatus():
                 self.lobby_status = message.state
                 self.lobby_count = message.count
+                self._awaiting_join = False
+                if self.state is ConnectionState.CONNECTING:
+                    self.state = ConnectionState.LOBBY
+            case Lobbies():
+                self.lobbies = list(message.entries)
 
     def _start(self, message: Start) -> None:
         local_player = _parse_colour(message.color)
@@ -210,6 +268,7 @@ class NetworkGame:
         self.local_player = local_player
         self.controller.local_player = local_player
         self.opponent = message.nick
+        self._awaiting_join = False
         self.game.reset()
         self.pending_move = None
         self.snapshot = None
@@ -237,6 +296,12 @@ class NetworkGame:
 
     def _reject(self, code: str) -> None:
         self.reject_code = code
+        if self._awaiting_join:
+            self._awaiting_join = False
+            self.lobby = None
+            self.state = ConnectionState.CHOOSING
+            self.refresh_lobbies()
+            return
         if self.snapshot is not None:
             self.controller.game = self.snapshot
         self.snapshot = None
@@ -274,6 +339,13 @@ class NetworkGame:
         self.state = ConnectionState.ERROR
         self.error = message
         self.controller.enabled = False
+
+    @staticmethod
+    def _valid_lobby(name: str) -> bool:
+        return (
+            1 <= len(name) <= MAX_LOBBY_LENGTH
+            and _NAME_PATTERN.fullmatch(name) is not None
+        )
 
 
 def _parse_colour(color: str) -> Player | None:
