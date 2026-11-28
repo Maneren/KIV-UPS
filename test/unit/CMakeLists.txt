@@ -40,6 +40,13 @@ create_test_executable(
     CXX_STD 23
 )
 
+create_test_executable(
+    server_tests
+    SOURCES server/lobby_tests.cpp
+    DEPENDS server proto utils
+    CXX_STD 23
+)
+
 add_dependencies(
     all_tests
     proto_tests
@@ -48,4 +55,5 @@ add_dependencies(
     utils_tests
     cli_tests
     hive_tests
+    server_tests
 )
