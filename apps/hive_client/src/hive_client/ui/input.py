@@ -1,5 +1,5 @@
 """
-Translate raylib mouse events into controller intents.
+Translate mouse events into controller intents.
 
 Hit-testing (pixels -> tiles / palette entries) lives here, in the UI layer.
 The controller only ever sees domain coordinates and piece kinds.
@@ -9,92 +9,81 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from pyray import check_collision_point_rec
-
 from hive_client.app.controller import GameController
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.pieces import PieceKind
-from hive_client.ui.geometry import Point, pixel_to_tile
-from hive_client.ui.layout import PALETTE_BOUNDS, PALETTE_PIECES
+from hive_client.ui.geometry import Vec2, contains, pixel_to_tile
+from hive_client.ui.layout import BOARD_HEX_SIZE, PALETTE_BOUNDS, PALETTE_PIECES
 
-__all__ = ["MouseEvent", "MouseRouter"]
+__all__ = ["MouseEvent", "handle_mouse"]
 
 
-@dataclass
+@dataclass(frozen=True)
 class MouseEvent:
     """Mouse state for a single frame."""
 
     pressed: bool
     released: bool
-    position: Point
+    position: Vec2
 
 
-class MouseRouter:
-    """Route mouse input to a :class:`GameController`."""
+def handle_mouse(
+    controller: GameController,
+    event: MouseEvent,
+    board_center: Vec2,
+) -> None:
+    """Process one frame of mouse input and update the hover preview."""
+    if event.pressed:
+        _on_press(controller, event.position, board_center)
+    if event.released:
+        _on_release(controller, event.position, board_center)
 
-    def __init__(self, controller: GameController) -> None:
-        """Route events to ``controller``."""
-        self.controller = controller
-
-    def handle(
-        self,
-        event: MouseEvent,
-        center: Point,
-    ) -> None:
-        """Process one frame of mouse input and update the hover preview."""
-        if event.pressed:
-            self._on_press(event.position, center)
-        if event.released:
-            self._on_release(event.position, center)
-
-        if self.controller.state.drag is None:
-            self._update_hover(event.position, center)
-
-    def _on_press(
-        self,
-        point: Point,
-        center: Point,
-    ) -> None:
-        if (kind := _palette_kind_at(point)) is not None:
-            self.controller.begin_palette_drag(kind)
-            return
-
-        if (tile := self._tile_at(point, center)) is not None:
-            self.controller.begin_board_drag(tile)
-
-    def _on_release(
-        self,
-        point: Point,
-        center: Point,
-    ) -> None:
-        if self.controller.state.drag is None:
-            return
-
-        tile = self._tile_at(point, center)
-        if tile is not None and self.controller.drop_on_tile(tile):
-            return
-
-        self.controller.cancel_drag()
-
-    def _update_hover(self, point: Point, center: Point) -> None:
-        if (kind := _palette_kind_at(point)) is not None:
-            self.controller.hover(kind=kind)
-            return
-
-        self.controller.hover(tile=self._tile_at(point, center))
-
-    def _tile_at(self, point: Point, center: Point) -> TilePointer | None:
-        tile = pixel_to_tile(point, center)
-        view = self.controller.view()
-        return tile if tile in view.clickable_tiles else None
+    if controller.state.drag is None:
+        _update_hover(controller, event.position, board_center)
 
 
-def _palette_kind_at(point: Point) -> PieceKind | None:
-    if not check_collision_point_rec(point, PALETTE_BOUNDS):
+def _on_press(controller: GameController, point: Vec2, board_center: Vec2) -> None:
+    if (kind := _palette_kind_at(point)) is not None:
+        controller.begin_palette_drag(kind)
+        return
+
+    if (tile := _tile_at(controller, point, board_center)) is not None:
+        controller.begin_board_drag(tile)
+
+
+def _on_release(controller: GameController, point: Vec2, board_center: Vec2) -> None:
+    if controller.state.drag is None:
+        return
+
+    tile = _tile_at(controller, point, board_center)
+    if tile is not None and controller.drop_on_tile(tile):
+        return
+
+    controller.cancel_drag()
+
+
+def _update_hover(controller: GameController, point: Vec2, board_center: Vec2) -> None:
+    if (kind := _palette_kind_at(point)) is not None:
+        controller.hover(kind=kind)
+        return
+
+    controller.hover(tile=_tile_at(controller, point, board_center))
+
+
+def _tile_at(
+    controller: GameController,
+    point: Vec2,
+    board_center: Vec2,
+) -> TilePointer | None:
+    tile = pixel_to_tile(point, board_center, BOARD_HEX_SIZE)
+    view = controller.view()
+    return tile if tile in view.clickable_tiles else None
+
+
+def _palette_kind_at(point: Vec2) -> PieceKind | None:
+    if not contains(PALETTE_BOUNDS, point):
         return None
 
-    kinds = (
-        kind for kind, rect in PALETTE_PIECES if check_collision_point_rec(point, rect)
-    )
+    kinds = (kind for kind, rect in PALETTE_PIECES if contains(rect, point))
 
     return next(kinds, None)

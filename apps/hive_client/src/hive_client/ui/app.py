@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pyray import (
     ConfigFlags,
-    KeyboardKey,
     MouseButton,
     close_window,
     get_char_pressed,
@@ -22,12 +21,26 @@ from pyray import (
 
 from hive_client.app.controller import GameController
 from hive_client.app.network import ConnectionState, NetworkGame
-from hive_client.ui.input import MouseEvent, MouseRouter
+from hive_client.ui.geometry import PIXEL_ORIGIN, Rect, Vec2
+from hive_client.ui.input import MouseEvent, handle_mouse
+from hive_client.ui.layout import WINDOW_SIZE
 from hive_client.ui.lobby_picker import LobbyPicker
-from hive_client.ui.renderer import HexRenderer, RenderContext
-from hive_client.ui.theme import TUTORIAL_TOGGLE_KEY
+from hive_client.ui.renderer import RenderContext, draw_frame
+from hive_client.ui.theme import (
+    KEY_LOBBY_BACKSPACE,
+    KEY_LOBBY_CONFIRM,
+    KEY_LOBBY_CONFIRM_KEYPAD,
+    KEY_LOBBY_DOWN,
+    KEY_LOBBY_REFRESH,
+    KEY_LOBBY_UP,
+    KEY_TUTORIAL_TOGGLE,
+)
 
 __all__ = ["HiveGUI", "run"]
+
+WINDOW_TITLE = "Hive Game"
+TARGET_FPS = 60
+MAX_TYPED_CHARS_PER_FRAME = 16
 
 
 class HiveGUI:
@@ -35,19 +48,15 @@ class HiveGUI:
 
     def __init__(
         self,
-        width: int = 800,
-        height: int = 600,
+        size: Vec2 = WINDOW_SIZE,
         network: NetworkGame | None = None,
     ) -> None:
         """Create the window configuration and wire up the MVC pieces."""
-        self.width = width
-        self.height = height
+        self.size = size
         self.network = network
         self.controller = (
             network.controller if network is not None else GameController()
         )
-        self.renderer = HexRenderer()
-        self.mouse_router = MouseRouter(self.controller)
         self.lobby_picker = LobbyPicker()
         self.tutorial_visible = True
 
@@ -56,8 +65,8 @@ class HiveGUI:
         set_config_flags(
             ConfigFlags.FLAG_MSAA_4X_HINT | ConfigFlags.FLAG_WINDOW_RESIZABLE,
         )
-        init_window(self.width, self.height, "Hive Game")
-        set_target_fps(60)
+        init_window(int(self.size.x), int(self.size.y), WINDOW_TITLE)
+        set_target_fps(TARGET_FPS)
 
         while not window_should_close():
             if self.network is not None:
@@ -65,35 +74,38 @@ class HiveGUI:
             else:
                 self.controller.advance()
 
-            width = float(get_screen_width())
-            height = float(get_screen_height())
-            center = (width * 0.5, height * 0.5)
+            size = Vec2(float(get_screen_width()), float(get_screen_height()))
+            board_center = Rect(PIXEL_ORIGIN, size).center
+            mouse = _mouse_position()
 
-            mouse = get_mouse_position()
             if self._choosing_lobby():
-                self._handle_lobby_picker(width, height, (mouse.x, mouse.y))
+                self._handle_lobby_picker(size, mouse)
             else:
-                if is_key_pressed(TUTORIAL_TOGGLE_KEY):
+                if is_key_pressed(KEY_TUTORIAL_TOGGLE):
                     self.tutorial_visible = not self.tutorial_visible
 
-                event = MouseEvent(
-                    pressed=is_mouse_button_pressed(MouseButton.MOUSE_BUTTON_LEFT),
-                    released=is_mouse_button_released(MouseButton.MOUSE_BUTTON_LEFT),
-                    position=(mouse.x, mouse.y),
+                handle_mouse(
+                    self.controller,
+                    MouseEvent(
+                        pressed=is_mouse_button_pressed(MouseButton.MOUSE_BUTTON_LEFT),
+                        released=is_mouse_button_released(
+                            MouseButton.MOUSE_BUTTON_LEFT,
+                        ),
+                        position=mouse,
+                    ),
+                    board_center,
                 )
-                self.mouse_router.handle(event, center)
 
             choosing = self._choosing_lobby()
             if choosing and self.network is not None:
                 self.lobby_picker.notice = self.network.reject_code
 
-            self.renderer.draw(
+            draw_frame(
                 RenderContext(
                     view=self.controller.view(),
-                    width=width,
-                    height=height,
-                    center=center,
-                    mouse=(mouse.x, mouse.y),
+                    size=size,
+                    board_center=board_center,
+                    mouse=mouse,
                     tutorial_visible=self.tutorial_visible,
                     status=(
                         self.network.status_text if self.network is not None else None
@@ -111,48 +123,50 @@ class HiveGUI:
             self.network is not None and self.network.state is ConnectionState.CHOOSING
         )
 
-    def _handle_lobby_picker(
-        self, width: float, height: float, position: tuple[float, float]
-    ) -> None:
+    def _handle_lobby_picker(self, size: Vec2, mouse: Vec2) -> None:
         network = self.network
         if network is None:
             return
 
         self.lobby_picker.update(network.lobbies)
 
-        for _ in range(16):
+        for _ in range(MAX_TYPED_CHARS_PER_FRAME):
             char = get_char_pressed()
             if char == 0:
                 break
             self.lobby_picker.type_char(chr(char))
 
-        if is_key_pressed(KeyboardKey.KEY_BACKSPACE):
+        if is_key_pressed(KEY_LOBBY_BACKSPACE):
             self.lobby_picker.backspace()
-        if is_key_pressed(KeyboardKey.KEY_UP):
+        if is_key_pressed(KEY_LOBBY_UP):
             self.lobby_picker.move(-1)
-        if is_key_pressed(KeyboardKey.KEY_DOWN):
+        if is_key_pressed(KEY_LOBBY_DOWN):
             self.lobby_picker.move(1)
-        if is_key_pressed(KeyboardKey.KEY_R):
+        if is_key_pressed(KEY_LOBBY_REFRESH):
             network.refresh_lobbies()
 
-        chosen = self.lobby_picker.click(position, width, height)
+        chosen = self.lobby_picker.click(mouse, size)
         if chosen is None and (
-            is_key_pressed(KeyboardKey.KEY_ENTER)
-            or is_key_pressed(KeyboardKey.KEY_KP_ENTER)
+            is_key_pressed(KEY_LOBBY_CONFIRM)
+            or is_key_pressed(KEY_LOBBY_CONFIRM_KEYPAD)
         ):
             chosen = self.lobby_picker.chosen()
         if chosen is not None:
             network.select_lobby(chosen)
 
 
+def _mouse_position() -> Vec2:
+    position = get_mouse_position()
+    return Vec2(position.x, position.y)
+
+
 def run(
     network: NetworkGame | None = None,
-    width: int = 800,
-    height: int = 600,
+    size: Vec2 = WINDOW_SIZE,
 ) -> None:
     """
     Open the client window and run the render loop.
 
     Without ``network`` the GUI runs in local hot-seat mode.
     """
-    HiveGUI(width, height, network=network).run()
+    HiveGUI(size, network=network).run()

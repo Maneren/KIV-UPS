@@ -1,17 +1,45 @@
-"""Text layout and drawing helpers for the raylib UI."""
+"""Text measuring, wrapping, and aligned drawing for the raylib UI."""
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from pyray import Color, draw_text, measure_text
 
-from hive_client.ui.geometry import Point
+from hive_client.ui.geometry import Vec2
 
 __all__ = [
-    "draw_text_centered",
-    "draw_text_centered_x",
-    "draw_text_centered_y",
+    "CENTER",
+    "CENTER_LEFT",
+    "CENTER_RIGHT",
+    "TOP_CENTER",
+    "TOP_LEFT",
+    "TOP_RIGHT",
+    "Anchor",
+    "draw_text_at",
+    "text_width",
     "wrap_text",
 ]
+
+
+class Anchor(NamedTuple):
+    """Fraction of the drawn text extent that sits at the given position."""
+
+    x: float
+    y: float
+
+
+TOP_LEFT = Anchor(0.0, 0.0)
+TOP_CENTER = Anchor(0.5, 0.0)
+TOP_RIGHT = Anchor(1.0, 0.0)
+CENTER_LEFT = Anchor(0.0, 0.5)
+CENTER = Anchor(0.5, 0.5)
+CENTER_RIGHT = Anchor(1.0, 0.5)
+
+
+def text_width(text: str, font_size: int) -> float:
+    """Return the rendered width of ``text``."""
+    return float(measure_text(text, font_size))
 
 
 def wrap_text(
@@ -24,8 +52,8 @@ def wrap_text(
     """
     Split ``text`` into lines no wider than ``max_width``.
 
-    Widths are measured with raylib's ``measure_text``. Lines starting with a
-    ``"* "`` bullet indent their continuations to align with the bullet text.
+    Lines starting with a ``"* "`` bullet indent their continuations to align
+    with the bullet text.
     """
     if not text:
         return [""]
@@ -46,45 +74,14 @@ def wrap_text(
     return lines
 
 
-def draw_text_centered(
+def draw_text_at(
     text: str,
-    center: Point,
+    pos: Vec2,
     font_size: int,
     color: Color,
+    anchor: Anchor = TOP_LEFT,
 ) -> None:
-    """Draw ``text`` centred on ``center``."""
-    draw_text(
-        text,
-        int(center[0] - measure_text(text, font_size) / 2.0),
-        int(center[1] - font_size / 2.0),
-        font_size,
-        color,
-    )
-
-
-def draw_text_centered_x(
-    text: str,
-    center_x: float,
-    y: float,
-    font_size: int,
-    color: Color,
-) -> None:
-    """Draw ``text`` horizontally centred on ``center_x``, top-aligned at ``y``."""
-    draw_text(
-        text,
-        int(center_x - measure_text(text, font_size) / 2.0),
-        int(y),
-        font_size,
-        color,
-    )
-
-
-def draw_text_centered_y(
-    text: str,
-    x: float,
-    center_y: float,
-    font_size: int,
-    color: Color,
-) -> None:
-    """Draw ``text`` vertically centred on ``center_y``, left-aligned at ``x``."""
-    draw_text(text, int(x), int(center_y - font_size / 2.0), font_size, color)
+    """Draw ``text`` so that ``anchor`` of its extent lands on ``pos``."""
+    x = pos.x - text_width(text, font_size) * anchor.x
+    y = pos.y - font_size * anchor.y
+    draw_text(text, int(x), int(y), font_size, color)

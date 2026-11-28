@@ -2,44 +2,127 @@
 
 from __future__ import annotations
 
-from pyray import (
-    Color,
-    Rectangle,
-    Vector2,
-    check_collision_point_rec,
-    draw_rectangle,
-    draw_rectangle_lines_ex,
-    draw_text,
-    measure_text,
+from typing import NamedTuple
+
+from hive_client.ui.draw import fill_rect, stroke_rect
+from hive_client.ui.geometry import PIXEL_ORIGIN, Rect, Vec2, contains
+from hive_client.ui.layout import (
+    LOBBY_EMPTY_HINT_Y,
+    LOBBY_FIELD_GAP,
+    LOBBY_FIELD_HEIGHT,
+    LOBBY_HELP_GAP,
+    LOBBY_HELP_HEIGHT,
+    LOBBY_MAX_VISIBLE_ROWS,
+    LOBBY_NOTICE_OFFSET_Y,
+    LOBBY_PADDING,
+    LOBBY_PANEL_MAX_WIDTH,
+    LOBBY_ROW_HEIGHT,
+    LOBBY_TEXT_INSET,
+    LOBBY_TITLE_HEIGHT,
+)
+from hive_client.ui.text import (
+    CENTER_LEFT,
+    CENTER_RIGHT,
+    TOP_RIGHT,
+    draw_text_at,
+    text_width,
+)
+from hive_client.ui.theme import (
+    LOBBY_BORDER_COLOR,
+    LOBBY_BORDER_THICKNESS,
+    LOBBY_DIM_COLOR,
+    LOBBY_ERROR_COLOR,
+    LOBBY_FIELD_BORDER_THICKNESS,
+    LOBBY_FIELD_COLOR,
+    LOBBY_MUTED_TEXT_COLOR,
+    LOBBY_PANEL_COLOR,
+    LOBBY_ROW_FONT_SIZE,
+    LOBBY_SELECTED_COLOR,
+    LOBBY_SELECTED_TEXT_COLOR,
+    LOBBY_SMALL_FONT_SIZE,
+    LOBBY_TEXT_COLOR,
+    LOBBY_TITLE_FONT_SIZE,
 )
 
 __all__ = ["LobbyPicker"]
 
 MAX_LOBBY_LENGTH = 32
 ALLOWED_NAME_CHARS = frozenset(
-    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",
 )
+MAX_OCCUPANTS = 2
 
-PANEL_WIDTH = 520.0
-PADDING = 24.0
-TITLE_HEIGHT = 44.0
-ROW_HEIGHT = 34.0
-FIELD_HEIGHT = 38.0
-HELP_HEIGHT = 24.0
-MAX_VISIBLE_ROWS = 8
+TITLE = "Choose a lobby"
+EMPTY_HINT = "No open lobbies - type a name to create one."
+NEW_LOBBY_LABEL = "New lobby: "
+HELP_TEXT = "Up/Down select, Enter join, R refresh"
 
-TITLE_FONT_SIZE = 28
-ROW_FONT_SIZE = 20
-SMALL_FONT_SIZE = 16
+type Entry = tuple[str, int]
 
-PANEL_COLOR = Color(245, 245, 245, 255)
-DIM_COLOR = Color(20, 20, 28, 190)
-TEXT_COLOR = Color(30, 30, 35, 255)
-MUTED_COLOR = Color(105, 105, 115, 255)
-SELECTED_COLOR = Color(70, 120, 200, 255)
-SELECTED_TEXT_COLOR = Color(255, 255, 255, 255)
-BORDER_COLOR = Color(160, 160, 170, 255)
-ERROR_COLOR = Color(190, 60, 60, 255)
+
+class _Frame(NamedTuple):
+    """Geometry and visible slice of the picker for one frame."""
+
+    panel: Rect
+    start: int
+    visible: tuple[Entry, ...]
+
+    @property
+    def list_top(self) -> float:
+        """Return the y coordinate of the first visible row."""
+        return self.panel.pos.y + LOBBY_PADDING + LOBBY_TITLE_HEIGHT
+
+
+def _window_start(total: int, selected: int) -> int:
+    if total <= LOBBY_MAX_VISIBLE_ROWS:
+        return 0
+    half = LOBBY_MAX_VISIBLE_ROWS // 2
+    return min(max(0, selected - half), total - LOBBY_MAX_VISIBLE_ROWS)
+
+
+def _panel_height(visible_rows: int) -> float:
+    return (
+        2 * LOBBY_PADDING
+        + LOBBY_TITLE_HEIGHT
+        + max(visible_rows, 1) * LOBBY_ROW_HEIGHT
+        + LOBBY_FIELD_GAP
+        + LOBBY_FIELD_HEIGHT
+        + LOBBY_HELP_GAP
+        + LOBBY_HELP_HEIGHT
+    )
+
+
+def _panel_rect(screen: Vec2, visible_rows: int) -> Rect:
+    width = min(LOBBY_PANEL_MAX_WIDTH, screen.x - 2 * LOBBY_PADDING)
+    height = _panel_height(visible_rows)
+    return Rect(
+        Vec2((screen.x - width) / 2, (screen.y - height) / 2),
+        Vec2(width, height),
+    )
+
+
+def _frame(entries: list[Entry], selected: int, screen: Vec2) -> _Frame:
+    start = _window_start(len(entries), selected)
+    visible = tuple(entries[start : start + LOBBY_MAX_VISIBLE_ROWS])
+    return _Frame(_panel_rect(screen, len(visible)), start, visible)
+
+
+def _row_rect(frame: _Frame, offset: int) -> Rect:
+    return Rect(
+        Vec2(
+            frame.panel.pos.x + LOBBY_PADDING,
+            frame.list_top + offset * LOBBY_ROW_HEIGHT,
+        ),
+        Vec2(frame.panel.size.x - 2 * LOBBY_PADDING, LOBBY_ROW_HEIGHT),
+    )
+
+
+def _field_rect(frame: _Frame) -> Rect:
+    top = frame.list_top + max(len(frame.visible), 1) * LOBBY_ROW_HEIGHT
+    return Rect(
+        Vec2(frame.panel.pos.x + LOBBY_PADDING, top + LOBBY_FIELD_GAP),
+        Vec2(frame.panel.size.x - 2 * LOBBY_PADDING, LOBBY_FIELD_HEIGHT),
+    )
 
 
 class LobbyPicker:
@@ -47,12 +130,12 @@ class LobbyPicker:
 
     def __init__(self) -> None:
         """Start with no entries and an empty new-lobby name."""
-        self.entries: list[tuple[str, int]] = []
+        self.entries: list[Entry] = []
         self.selected = 0
         self.typed = ""
         self.notice: str | None = None
 
-    def update(self, entries: list[tuple[str, int]]) -> None:
+    def update(self, entries: list[Entry]) -> None:
         """Replace the visible entries, keeping the selection in range."""
         self.entries = list(entries)
         self.selected = min(self.selected, max(0, len(self.entries) - 1))
@@ -82,174 +165,107 @@ class LobbyPicker:
             return self.entries[self.selected][0]
         return None
 
-    def click(
-        self, position: tuple[float, float], width: float, height: float
-    ) -> str | None:
-        """Join the lobby under ``position`` when a row is clicked."""
-        top, visible = self._list_window(height)
-        x, y = position
-        for offset, (name, _) in enumerate(visible):
-            row = Rectangle(
-                self._panel_x(width) + PADDING,
-                top + offset * ROW_HEIGHT,
-                self._panel_width(width) - 2 * PADDING,
-                ROW_HEIGHT,
-            )
-            if check_collision_point_rec(Vector2(x, y), row):
-                self.selected = self._window_start() + offset
+    def click(self, position: Vec2, screen: Vec2) -> str | None:
+        """Select and return the lobby under ``position`` when a row is clicked."""
+        frame = _frame(self.entries, self.selected, screen)
+        for offset, (name, _) in enumerate(frame.visible):
+            if contains(_row_rect(frame, offset), position):
+                self.selected = frame.start + offset
                 return name
         return None
 
-    def draw(self, width: float, height: float) -> None:
+    def draw(self, screen: Vec2) -> None:
         """Draw the dimmed background, panel, entries, and text field."""
-        draw_rectangle(0, 0, int(width), int(height), DIM_COLOR)
+        frame = _frame(self.entries, self.selected, screen)
+        fill_rect(Rect(PIXEL_ORIGIN, screen), LOBBY_DIM_COLOR)
+        fill_rect(frame.panel, LOBBY_PANEL_COLOR)
+        stroke_rect(frame.panel, LOBBY_BORDER_COLOR, LOBBY_BORDER_THICKNESS)
 
-        panel_x = self._panel_x(width)
-        panel_width = self._panel_width(width)
-        top, visible = self._list_window(height)
-        panel_height = self._panel_height(len(visible))
+        _draw_heading(frame.panel, self.notice)
 
-        draw_rectangle(
-            int(panel_x),
-            int((height - panel_height) / 2),
-            int(panel_width),
-            int(panel_height),
-            PANEL_COLOR,
-        )
-        draw_rectangle_lines_ex(
-            Rectangle(
-                panel_x,
-                (height - panel_height) / 2,
-                panel_width,
-                panel_height,
-            ),
-            2.0,
-            BORDER_COLOR,
-        )
-
-        text_x = int(panel_x + PADDING)
-        title = "Choose a lobby"
-        draw_text(title, text_x, int(top - TITLE_HEIGHT), TITLE_FONT_SIZE, TEXT_COLOR)
-
-        if self.notice:
-            notice_width = measure_text(self.notice, SMALL_FONT_SIZE)
-            draw_text(
-                self.notice,
-                int(panel_x + panel_width - PADDING - notice_width),
-                int(top - TITLE_HEIGHT + 8),
-                SMALL_FONT_SIZE,
-                ERROR_COLOR,
+        content_x = frame.panel.pos.x + LOBBY_PADDING
+        if not frame.visible:
+            draw_text_at(
+                EMPTY_HINT,
+                Vec2(content_x, frame.list_top + LOBBY_EMPTY_HINT_Y),
+                LOBBY_SMALL_FONT_SIZE,
+                LOBBY_MUTED_TEXT_COLOR,
             )
 
-        if not visible:
-            draw_text(
-                "No open lobbies - type a name to create one.",
-                text_x,
-                int(top + ROW_HEIGHT / 3),
-                SMALL_FONT_SIZE,
-                MUTED_COLOR,
-            )
-
-        for offset, (name, occupants) in enumerate(visible):
-            index = self._window_start() + offset
-            row_y = top + offset * ROW_HEIGHT
-            row = Rectangle(
-                panel_x + PADDING,
-                row_y,
-                panel_width - 2 * PADDING,
-                ROW_HEIGHT,
-            )
-            if index == self.selected:
-                draw_rectangle(
-                    int(row.x),
-                    int(row.y),
-                    int(row.width),
-                    int(row.height),
-                    SELECTED_COLOR,
-                )
-
-            colour = SELECTED_TEXT_COLOR if index == self.selected else TEXT_COLOR
-            draw_text(
+        for offset, (name, occupants) in enumerate(frame.visible):
+            _draw_row(
+                _row_rect(frame, offset),
                 name,
-                int(row.x + 10),
-                int(row.y + (ROW_HEIGHT - ROW_FONT_SIZE) / 2),
-                ROW_FONT_SIZE,
-                colour,
-            )
-            count = f"{occupants}/2"
-            count_width = measure_text(count, SMALL_FONT_SIZE)
-            draw_text(
-                count,
-                int(row.x + row.width - 10 - count_width),
-                int(row.y + (ROW_HEIGHT - SMALL_FONT_SIZE) / 2),
-                SMALL_FONT_SIZE,
-                colour,
+                occupants,
+                selected=frame.start + offset == self.selected,
             )
 
-        field_y = top + max(len(visible), 1) * ROW_HEIGHT + 12
-        field = Rectangle(
-            panel_x + PADDING, field_y, panel_width - 2 * PADDING, FIELD_HEIGHT
-        )
-        draw_rectangle(
-            int(field.x),
-            int(field.y),
-            int(field.width),
-            int(field.height),
-            Color(255, 255, 255, 255),
-        )
-        draw_rectangle_lines_ex(field, 1.5, BORDER_COLOR)
-
-        label = "New lobby: "
-        label_width = measure_text(label, ROW_FONT_SIZE)
-        text_y = int(field.y + (FIELD_HEIGHT - ROW_FONT_SIZE) / 2)
-        draw_text(label, int(field.x + 10), text_y, ROW_FONT_SIZE, MUTED_COLOR)
-        draw_text(
-            self.typed + "_",
-            int(field.x + 10 + label_width),
-            text_y,
-            ROW_FONT_SIZE,
-            TEXT_COLOR,
+        field = _field_rect(frame)
+        _draw_field(field, self.typed)
+        draw_text_at(
+            HELP_TEXT,
+            Vec2(content_x, field.bottom + LOBBY_HELP_GAP),
+            LOBBY_SMALL_FONT_SIZE,
+            LOBBY_MUTED_TEXT_COLOR,
         )
 
-        help_text = "Up/Down select, Enter join, R refresh"
-        draw_text(
-            help_text,
-            text_x,
-            int(field.y + FIELD_HEIGHT + 8),
-            SMALL_FONT_SIZE,
-            MUTED_COLOR,
+
+def _draw_heading(panel: Rect, notice: str | None) -> None:
+    heading_y = panel.pos.y + LOBBY_PADDING
+    draw_text_at(
+        TITLE,
+        Vec2(panel.pos.x + LOBBY_PADDING, heading_y),
+        LOBBY_TITLE_FONT_SIZE,
+        LOBBY_TEXT_COLOR,
+    )
+    if notice:
+        draw_text_at(
+            notice,
+            Vec2(panel.right - LOBBY_PADDING, heading_y + LOBBY_NOTICE_OFFSET_Y),
+            LOBBY_SMALL_FONT_SIZE,
+            LOBBY_ERROR_COLOR,
+            anchor=TOP_RIGHT,
         )
 
-    def _panel_width(self, width: float) -> float:
-        return min(PANEL_WIDTH, width - 2 * PADDING)
 
-    def _panel_x(self, width: float) -> float:
-        return (width - self._panel_width(width)) / 2
+def _draw_row(row: Rect, name: str, occupants: int, *, selected: bool) -> None:
+    if selected:
+        fill_rect(row, LOBBY_SELECTED_COLOR)
 
-    def _window_start(self) -> int:
-        if len(self.entries) <= MAX_VISIBLE_ROWS:
-            return 0
-        half = MAX_VISIBLE_ROWS // 2
-        return min(max(0, self.selected - half), len(self.entries) - MAX_VISIBLE_ROWS)
+    color = LOBBY_SELECTED_TEXT_COLOR if selected else LOBBY_TEXT_COLOR
+    draw_text_at(
+        name,
+        Vec2(row.pos.x + LOBBY_TEXT_INSET, row.center.y),
+        LOBBY_ROW_FONT_SIZE,
+        color,
+        anchor=CENTER_LEFT,
+    )
+    draw_text_at(
+        f"{occupants}/{MAX_OCCUPANTS}",
+        Vec2(row.right - LOBBY_TEXT_INSET, row.center.y),
+        LOBBY_SMALL_FONT_SIZE,
+        color,
+        anchor=CENTER_RIGHT,
+    )
 
-    def _visible_entries(self) -> list[tuple[str, int]]:
-        start = self._window_start()
-        return self.entries[start : start + MAX_VISIBLE_ROWS]
 
-    def _list_window(self, height: float) -> tuple[float, list[tuple[str, int]]]:
-        visible = self._visible_entries()
-        panel_height = self._panel_height(len(visible))
-        panel_y = (height - panel_height) / 2
-        top = panel_y + PADDING + TITLE_HEIGHT
-        return top, visible
+def _draw_field(field: Rect, typed: str) -> None:
+    fill_rect(field, LOBBY_FIELD_COLOR)
+    stroke_rect(field, LOBBY_BORDER_COLOR, LOBBY_FIELD_BORDER_THICKNESS)
 
-    def _panel_height(self, visible_rows: int) -> float:
-        return (
-            2 * PADDING
-            + TITLE_HEIGHT
-            + max(visible_rows, 1) * ROW_HEIGHT
-            + 12
-            + FIELD_HEIGHT
-            + 8
-            + HELP_HEIGHT
-        )
+    label_pos = Vec2(field.pos.x + LOBBY_TEXT_INSET, field.center.y)
+    draw_text_at(
+        NEW_LOBBY_LABEL,
+        label_pos,
+        LOBBY_ROW_FONT_SIZE,
+        LOBBY_MUTED_TEXT_COLOR,
+        anchor=CENTER_LEFT,
+    )
+    typed_x = label_pos.x + text_width(NEW_LOBBY_LABEL, LOBBY_ROW_FONT_SIZE)
+    draw_text_at(
+        typed + "_",
+        Vec2(typed_x, label_pos.y),
+        LOBBY_ROW_FONT_SIZE,
+        LOBBY_TEXT_COLOR,
+        anchor=CENTER_LEFT,
+    )

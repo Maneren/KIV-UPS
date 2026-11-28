@@ -1,57 +1,107 @@
-"""Pixel layout for the Hive window (no drawing code)."""
+"""Pixel dimensions and positions for the Hive window (no drawing code)."""
 
 from __future__ import annotations
 
-from pyray import Rectangle
-
-from hive_client.domain.pieces import PIECE_KINDS
+from hive_client.domain.pieces import PIECE_KINDS, PieceKind
+from hive_client.ui.geometry import Rect, Vec2
 
 __all__ = [
-    "AVAILABLE_X_OFFSET",
-    "AVAILABLE_Y_OFFSET",
+    "BOARD_HEX_SIZE",
+    "BOARD_STACK_SHRINK",
+    "DRAG_HEX_SCALE",
+    "HEADER_HINT_Y",
+    "HEADER_STATUS_Y",
+    "HEADER_TURN_Y",
+    "LOBBY_EMPTY_HINT_Y",
+    "LOBBY_FIELD_GAP",
+    "LOBBY_FIELD_HEIGHT",
+    "LOBBY_HELP_GAP",
+    "LOBBY_HELP_HEIGHT",
+    "LOBBY_MAX_VISIBLE_ROWS",
+    "LOBBY_NOTICE_OFFSET_Y",
+    "LOBBY_PADDING",
+    "LOBBY_PANEL_MAX_WIDTH",
+    "LOBBY_ROW_HEIGHT",
+    "LOBBY_TEXT_INSET",
+    "LOBBY_TITLE_HEIGHT",
+    "PALETTE_BOUNDS",
+    "PALETTE_COUNT_GAP",
+    "PALETTE_HEX_SIZE",
+    "PALETTE_ORIGIN",
+    "PALETTE_PIECES",
     "PALETTE_ROW_HEIGHT",
-    "PALETTE_TILE_SIZE",
-    "PALETTE_X_OFFSET",
-    "PALETTE_Y_OFFSET",
+    "PALETTE_TILE",
+    "TUTORIAL_LINE_SPACING",
+    "TUTORIAL_PANEL_TOP",
     "TUTORIAL_PANEL_WIDTH",
-    "TUTORIAL_X_OFFSET",
-    "TUTORIAL_Y_OFFSET",
-    "rect_center",
+    "TUTORIAL_TEXT_OFFSET",
+    "WINDOW_SIZE",
+    "tutorial_panel_rect",
 ]
 
-AVAILABLE_X_OFFSET = 20.0
-AVAILABLE_Y_OFFSET = 20.0
-PALETTE_X_OFFSET = 20.0
-PALETTE_Y_OFFSET = 130.0
-PALETTE_TILE_SIZE = 48.0
+# Window
+WINDOW_SIZE = Vec2(800.0, 600.0)
+
+# Board
+BOARD_HEX_SIZE = 40.0
+BOARD_STACK_SHRINK = 0.85
+DRAG_HEX_SCALE = 0.9
+
+# Header labels stacked above the board, top-aligned at these y values
+HEADER_TURN_Y = 10.0
+HEADER_HINT_Y = 40.0
+HEADER_STATUS_Y = 70.0
+
+# Piece palette on the left edge
+PALETTE_ORIGIN = Vec2(20.0, 130.0)
+PALETTE_TILE = 48.0
+PALETTE_HEX_SIZE = PALETTE_TILE / 2
 PALETTE_ROW_HEIGHT = 56.0
+PALETTE_COUNT_GAP = 6.0
+
+# Tutorial panel on the right edge
 TUTORIAL_PANEL_WIDTH = 400.0
-TUTORIAL_X_OFFSET = 16.0
-TUTORIAL_Y_OFFSET = 100.0
+TUTORIAL_PANEL_TOP = 0.0
+# Offset of the first text line from the panel's top-left corner.
+TUTORIAL_TEXT_OFFSET = Vec2(16.0, 100.0)
+TUTORIAL_LINE_SPACING = 4
+
+# Lobby picker overlay
+LOBBY_PANEL_MAX_WIDTH = 520.0
+LOBBY_PADDING = 24.0
+LOBBY_TITLE_HEIGHT = 44.0
+LOBBY_ROW_HEIGHT = 34.0
+LOBBY_FIELD_HEIGHT = 38.0
+LOBBY_HELP_HEIGHT = 24.0
+LOBBY_MAX_VISIBLE_ROWS = 8
+LOBBY_FIELD_GAP = 12.0
+LOBBY_HELP_GAP = 8.0
+LOBBY_NOTICE_OFFSET_Y = 8.0
+LOBBY_TEXT_INSET = 10.0
+LOBBY_EMPTY_HINT_Y = LOBBY_ROW_HEIGHT / 3
 
 
-PALETTE_BOUNDS = Rectangle(
-    PALETTE_X_OFFSET,
-    PALETTE_Y_OFFSET,
-    PALETTE_TILE_SIZE,
-    PALETTE_ROW_HEIGHT * len(PIECE_KINDS),
-)
-
-
-PALETTE_PIECES = tuple(
-    (
-        kind,
-        Rectangle(
-            PALETTE_X_OFFSET,
-            PALETTE_Y_OFFSET + index * PALETTE_ROW_HEIGHT,
-            PALETTE_TILE_SIZE,
-            PALETTE_TILE_SIZE,
-        ),
+def tutorial_panel_rect(screen: Vec2) -> Rect:
+    """Return the tutorial panel, docked to the right edge of ``screen``."""
+    return Rect(
+        Vec2(screen.x - TUTORIAL_PANEL_WIDTH, TUTORIAL_PANEL_TOP),
+        Vec2(TUTORIAL_PANEL_WIDTH, screen.y - TUTORIAL_PANEL_TOP),
     )
-    for index, kind in enumerate(PIECE_KINDS)
+
+
+PALETTE_BOUNDS = Rect(
+    PALETTE_ORIGIN,
+    Vec2(PALETTE_TILE, PALETTE_ROW_HEIGHT * len(PIECE_KINDS)),
 )
 
 
-def rect_center(rect: Rectangle) -> tuple[float, float]:
-    """Return the centre of ``rect``."""
-    return (rect.x + rect.width / 2, rect.y + rect.height / 2)
+def _palette_slot(index: int) -> Rect:
+    return Rect(
+        Vec2(PALETTE_ORIGIN.x, PALETTE_ORIGIN.y + index * PALETTE_ROW_HEIGHT),
+        Vec2(PALETTE_TILE, PALETTE_TILE),
+    )
+
+
+PALETTE_PIECES: tuple[tuple[PieceKind, Rect], ...] = tuple(
+    (kind, _palette_slot(index)) for index, kind in enumerate(PIECE_KINDS)
+)
