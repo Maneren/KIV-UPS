@@ -69,3 +69,27 @@ planned fix. Items are grouped by the commit that resolves them.
   mapping, or precompute it once per view.
 - **Duplicated read loop.** `HiveClient.poll` and `receive` repeat the buffer
   logic. Resolved by removing `receive` in Group 1.
+
+## Status
+
+All groups are implemented. Each group is one commit:
+
+| Group | Commit    | Summary                                                    |
+|-------|-----------|------------------------------------------------------------|
+| 1     | `c81059a` | Dead wire helpers, `receive()`, duplicate drag types, hash |
+| 2     | `0b202da` | Name rules, piece letters, colour codes, timeouts          |
+| 3     | `e29a8d0` | Wire commands renamed to `PlaceCommand` / `MoveCommand`    |
+| 4a    | `8e5fca3` | Session status formatted in `ui/status.py`                 |
+| 4b    | `2d3a513` | Single input gate, `Hint` enum, `view()` split             |
+| 4c    | `aeb1fc7` | CLI split; CLI owns network close                          |
+| 5     | `afa2b84` | Wire/app re-exports dropped; `remaining` is a mapping      |
+
+Deviations from the plan:
+
+- The controller keeps `enabled` and `local_player` as public fields. The
+  network sets them, but the turn rule now lives in one place,
+  `GameController.accepts_input()`.
+- The `domain` package keeps its re-exports. It is the value-object namespace
+  that most modules and tests import from.
+- The `PLACE` / `MOVE` record codes in `domain/moves.py` stay duplicated with
+  the native engine on purpose, since they are a binary contract.
