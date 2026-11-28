@@ -11,7 +11,6 @@ from pyray import begin_drawing, clear_background, end_drawing
 from hive_client.app.view import GameView
 from hive_client.domain.pieces import Piece, PieceKind
 from hive_client.ui.draw import (
-    Glyph,
     draw_line,
     draw_piece_tile,
     fill_rect,
@@ -51,10 +50,6 @@ from hive_client.ui.theme import (
     TEXT_FONT_SIZE,
     TUTORIAL_FONT_SIZE,
     TUTORIAL_LINES,
-    WHITE_PIECE_TEXT_COLOR,
-    glyph_color,
-    kind_letter,
-    piece_letter,
 )
 
 __all__ = ["RenderContext", "draw_frame"]
@@ -145,11 +140,7 @@ def _draw_tiles(view: GameView, board_center: Vec2) -> None:
                 pos,
                 piece,
                 BOARD_HEX_SIZE * math.pow(BOARD_STACK_SHRINK, index),
-                Glyph(
-                    piece_letter(piece),
-                    BOARD_GLYPH_FONT_SIZE,
-                    glyph_color(piece.owner),
-                ),
+                BOARD_GLYPH_FONT_SIZE,
             )
 
     for ptr in view.hover_targets:
@@ -170,11 +161,7 @@ def _draw_palette(view: GameView) -> None:
             center,
             Piece(kind=kind, owner=view.palette_player),
             PALETTE_HEX_SIZE,
-            Glyph(
-                kind_letter(kind),
-                PALETTE_GLYPH_FONT_SIZE,
-                glyph_color(view.palette_player),
-            ),
+            PALETTE_GLYPH_FONT_SIZE,
         )
         draw_text_at(
             f": {remaining.get(kind, 0)}",
@@ -210,9 +197,5 @@ def _draw_drag(view: GameView, board_center: Vec2, mouse: Vec2) -> None:
         snap_to_pixel(mouse, board_center, BOARD_HEX_SIZE),
         Piece(kind=view.drag.kind, owner=view.drag.owner),
         BOARD_HEX_SIZE * DRAG_HEX_SCALE,
-        Glyph(
-            kind_letter(view.drag.kind),
-            DRAG_GLYPH_FONT_SIZE,
-            WHITE_PIECE_TEXT_COLOR,
-        ),
+        DRAG_GLYPH_FONT_SIZE,
     )

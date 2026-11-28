@@ -10,7 +10,6 @@ from pyray import (
     DARKGRAY,
     DARKGREEN,
     GOLD,
-    GRAY,
     GREEN,
     PURPLE,
     RAYWHITE,
@@ -18,7 +17,6 @@ from pyray import (
     WHITE,
     Color,
     KeyboardKey,
-    color_tint,
 )
 
 from hive_client.domain.pieces import Piece, PieceKind, Player
@@ -35,7 +33,7 @@ HOVER_HINT_COLOR = RED
 PALETTE_DRAG_COLOR = GREEN
 TILE_OUTLINE_COLOR = DARKGRAY
 
-# Piece kind colours; Black pieces are tinted towards BLACK_PIECE_TINT
+# Piece fill colours depend only on kind; owner is shown by the letter.
 PIECE_COLORS: dict[PieceKind, Color] = {
     PieceKind.Queen: GOLD,
     PieceKind.Spider: RED,
@@ -43,7 +41,6 @@ PIECE_COLORS: dict[PieceKind, Color] = {
     PieceKind.Beetle: PURPLE,
     PieceKind.Grasshopper: DARKGREEN,
 }
-BLACK_PIECE_TINT = GRAY
 
 PIECE_LETTERS: dict[PieceKind, str] = {
     PieceKind.Queen: "Q",
@@ -101,25 +98,17 @@ with _TUTORIAL_TEXT_PATH.open() as f:
     TUTORIAL_LINES: list[str] = f.readlines()
 
 
-def kind_letter(kind: PieceKind) -> str:
-    """Return the uppercase display letter for a piece kind."""
-    return PIECE_LETTERS[kind]
+def kind_color(kind: PieceKind) -> Color:
+    """Return the fill colour shared by both players' pieces of this kind."""
+    return PIECE_COLORS[kind]
 
 
 def piece_letter(piece: Piece) -> str:
-    """Return the display letter, lowercase for Black."""
-    letter = kind_letter(piece.kind)
+    """Return the display letter: uppercase for White, lowercase for Black."""
+    letter = PIECE_LETTERS[piece.kind]
     if piece.owner is Player.Black:
         return letter.lower()
     return letter
-
-
-def piece_color(piece: Piece) -> Color:
-    """Return the piece fill: kind colour, tinted towards grey for Black."""
-    base = PIECE_COLORS[piece.kind]
-    if piece.owner is Player.Black:
-        return color_tint(base, BLACK_PIECE_TINT)
-    return base
 
 
 def glyph_color(owner: Player) -> Color:

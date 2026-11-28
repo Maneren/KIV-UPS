@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
-
 from pyray import (
     Color,
     Rectangle,
@@ -24,11 +22,12 @@ from hive_client.ui.theme import (
     OUTLINE_THICKNESS,
     OUTLINE_THICKNESS_SPECIAL,
     TILE_OUTLINE_COLOR,
-    piece_color,
+    glyph_color,
+    kind_color,
+    piece_letter,
 )
 
 __all__ = [
-    "Glyph",
     "draw_line",
     "draw_piece_tile",
     "fill_hex",
@@ -40,14 +39,6 @@ __all__ = [
 ]
 
 HEX_SIDES = 6
-
-
-class Glyph(NamedTuple):
-    """Letter drawn centred on a piece tile."""
-
-    text: str
-    font_size: int
-    color: Color
 
 
 def to_raylib(point: Vec2) -> Vector2:
@@ -100,19 +91,19 @@ def outline_tile(tile: TilePointer, board_center: Vec2, color: Color) -> None:
     )
 
 
-def draw_piece_tile(center: Vec2, piece: Piece, size: float, glyph: Glyph) -> None:
+def draw_piece_tile(center: Vec2, piece: Piece, size: float, font_size: int) -> None:
     """
     Draw one hexagonal piece tile: fill, centred letter, and outline.
 
     Shared by the board stacks, the palette, and the drag preview so all three
     render pieces identically.
     """
-    fill_hex(center, size, piece_color(piece))
+    fill_hex(center, size, kind_color(piece.kind))
     draw_text_at(
-        glyph.text,
+        piece_letter(piece),
         center,
-        glyph.font_size,
-        glyph.color,
+        font_size,
+        glyph_color(piece.owner),
         anchor=CENTER,
     )
     stroke_hex(center, size, TILE_OUTLINE_COLOR, OUTLINE_THICKNESS)
