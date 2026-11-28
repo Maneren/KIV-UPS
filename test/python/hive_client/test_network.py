@@ -15,6 +15,7 @@ from hive_client.domain import (
     Player,
     TilePointer,
 )
+from hive_client.ui.status import status_line
 from hive_client.wire import ListRequest, serialize, to_wire_command
 from mock_server import MockHiveServer
 
@@ -77,7 +78,7 @@ def start_game(
 def test_connect_sends_login(server: MockHiveServer, network: NetworkGame) -> None:
     assert network.state is ConnectionState.LOBBY
     assert server.frames == [server.login_frame("alice", "demo")]
-    assert network.status_text == "Lobby demo: waiting for opponent"
+    assert status_line(network.session_status()) == "Lobby demo: waiting for opponent"
 
 
 @pytest.mark.parametrize(
@@ -181,7 +182,7 @@ def test_reject_restores_snapshot(
 
     assert network.game.is_empty_all()
     assert network.reject_code == "ILLEGAL_MOVE"
-    assert "ILLEGAL_MOVE" in network.status_text
+    assert "ILLEGAL_MOVE" in status_line(network.session_status())
     assert network.controller.enabled
     assert network.controller.game is network.game
 
@@ -216,7 +217,7 @@ def test_over_sets_result_and_finishes(
 
     assert network.game.result is GameResult.WHITE_WINS
     assert not network.controller.enabled
-    assert network.status_text == "Game over"
+    assert status_line(network.session_status()) == "Game over"
 
 
 def test_disconnect_sets_error(
@@ -228,7 +229,7 @@ def test_disconnect_sets_error(
     poll_until(network, lambda: network.state is ConnectionState.ERROR)
 
     assert network.error is not None
-    assert network.status_text.startswith("Connection error")
+    assert status_line(network.session_status()).startswith("Connection error")
 
 
 def test_malformed_frame_sets_error(
@@ -279,7 +280,7 @@ def test_connect_without_lobby_requests_listing(server: MockHiveServer) -> None:
     try:
         server.wait_for_command(serialize(ListRequest()))
         assert network.state is ConnectionState.CHOOSING
-        assert network.status_text == "Choose a lobby"
+        assert status_line(network.session_status()) == "Choose a lobby"
 
         server.send_message("HIVE LOBBIES 02 05alpha 01 04beta 01")
         poll_until(network, lambda: bool(network.lobbies))
@@ -302,7 +303,9 @@ def test_select_lobby_joins_and_enters_lobby(server: MockHiveServer) -> None:
         server.send_message("HIVE LOBBY WAITING")
         poll_until(network, lambda: network.state is ConnectionState.LOBBY)
 
-        assert network.status_text == "Lobby alpha: waiting for opponent"
+        assert (
+            status_line(network.session_status()) == "Lobby alpha: waiting for opponent"
+        )
     finally:
         network.close()
 
@@ -322,7 +325,7 @@ def test_rejected_join_returns_to_picker_and_refreshes(
 
         assert network.lobby is None
         assert network.reject_code == "BAD_STATE"
-        assert "BAD_STATE" in network.status_text
+        assert "BAD_STATE" in status_line(network.session_status())
         server.wait_for_command(serialize(ListRequest()))
     finally:
         network.close()

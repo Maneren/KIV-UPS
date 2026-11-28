@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import Enum, auto
 
 import hive_native
@@ -27,7 +28,7 @@ from hive_client.wire.messages import (
 )
 from hive_client.wire.transport import DEFAULT_CONNECT_TIMEOUT, HiveClient
 
-__all__ = ["ConnectionState", "NetworkGame"]
+__all__ = ["ConnectionState", "NetworkGame", "SessionStatus"]
 
 
 class ConnectionState(Enum):
@@ -39,6 +40,21 @@ class ConnectionState(Enum):
     PLAYING = auto()
     FINISHED = auto()
     ERROR = auto()
+
+
+@dataclass(frozen=True)
+class SessionStatus:
+    """Read-only view of a networked session, formatted by the UI layer."""
+
+    state: ConnectionState
+    lobby: str | None
+    lobby_status: str | None
+    lobby_count: int | None
+    opponent: str | None
+    reject_code: str | None
+    error: str | None
+    awaiting_confirmation: bool
+    your_turn: bool
 
 
 class NetworkGame:
@@ -184,56 +200,22 @@ class NetworkGame:
         self.controller.enabled = False
         self.client.close()
 
-    @property
-    def status_text(self) -> str:
-        """Return a one-line status message for the renderer."""
-        match self.state:
-            case ConnectionState.CONNECTING:
-                return "Connecting..."
-            case ConnectionState.CHOOSING:
-                return self._choosing_text()
-            case ConnectionState.LOBBY:
-                return self._lobby_text()
-            case ConnectionState.PLAYING:
-                return self._playing_text()
-            case ConnectionState.FINISHED:
-                return "Game over"
-            case ConnectionState.ERROR:
-                return f"Connection error: {self.error or 'unknown'}"
-
-    def _choosing_text(self) -> str:
-        if self.reject_code is not None:
-            return f"Could not join lobby ({self.reject_code})"
-        return "Choose a lobby"
-
-    def _lobby_text(self) -> str:
-        match self.lobby_status:
-            case "QUEUED":
-                if self.lobby_count is None:
-                    return f"Lobby {self.lobby}: queued"
-                return f"Lobby {self.lobby}: queued (#{self.lobby_count})"
-            case "PROMOTED":
-                return f"Lobby {self.lobby}: seat available"
-            case "REMATCH_WAIT":
-                return "Waiting for opponent's rematch vote"
-            case _:
-                return f"Lobby {self.lobby}: waiting for opponent"
-
-    def _playing_text(self) -> str:
-        if self.pending_move is not None:
-            turn = "waiting for confirmation"
-        elif self.local_player is not None and (
-            self.game.current_player is self.local_player
-        ):
-            turn = "your move"
-        else:
-            turn = "opponent's move"
-
-        opponent = f"vs {self.opponent}" if self.opponent else "in game"
-        parts = [opponent, turn]
-        if self.reject_code is not None:
-            parts.append(f"move rejected: {self.reject_code}")
-        return " | ".join(parts)
+    def session_status(self) -> SessionStatus:
+        """Return a snapshot of the session for presentation."""
+        return SessionStatus(
+            state=self.state,
+            lobby=self.lobby,
+            lobby_status=self.lobby_status,
+            lobby_count=self.lobby_count,
+            opponent=self.opponent,
+            reject_code=self.reject_code,
+            error=self.error,
+            awaiting_confirmation=self.pending_move is not None,
+            your_turn=(
+                self.local_player is not None
+                and self.game.current_player is self.local_player
+            ),
+        )
 
     def _handle(self, message: IncomingMessage) -> None:
         match message:

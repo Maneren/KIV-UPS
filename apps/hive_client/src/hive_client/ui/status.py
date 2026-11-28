@@ -1,0 +1,59 @@
+"""One-line status messages for a networked session."""
+
+from __future__ import annotations
+
+from hive_client.app.network import ConnectionState, SessionStatus
+
+__all__ = ["status_line"]
+
+
+def status_line(status: SessionStatus) -> str:
+    """Return the one-line status message shown under the board."""
+    match status.state:
+        case ConnectionState.CONNECTING:
+            return "Connecting..."
+        case ConnectionState.CHOOSING:
+            return _choosing_text(status)
+        case ConnectionState.LOBBY:
+            return _lobby_text(status)
+        case ConnectionState.PLAYING:
+            return _playing_text(status)
+        case ConnectionState.FINISHED:
+            return "Game over"
+        case ConnectionState.ERROR:
+            return f"Connection error: {status.error or 'unknown'}"
+
+
+def _choosing_text(status: SessionStatus) -> str:
+    if status.reject_code is not None:
+        return f"Could not join lobby ({status.reject_code})"
+    return "Choose a lobby"
+
+
+def _lobby_text(status: SessionStatus) -> str:
+    match status.lobby_status:
+        case "QUEUED":
+            if status.lobby_count is None:
+                return f"Lobby {status.lobby}: queued"
+            return f"Lobby {status.lobby}: queued (#{status.lobby_count})"
+        case "PROMOTED":
+            return f"Lobby {status.lobby}: seat available"
+        case "REMATCH_WAIT":
+            return "Waiting for opponent's rematch vote"
+        case _:
+            return f"Lobby {status.lobby}: waiting for opponent"
+
+
+def _playing_text(status: SessionStatus) -> str:
+    if status.awaiting_confirmation:
+        turn = "waiting for confirmation"
+    elif status.your_turn:
+        turn = "your move"
+    else:
+        turn = "opponent's move"
+
+    opponent = f"vs {status.opponent}" if status.opponent else "in game"
+    parts = [opponent, turn]
+    if status.reject_code is not None:
+        parts.append(f"move rejected: {status.reject_code}")
+    return " | ".join(parts)

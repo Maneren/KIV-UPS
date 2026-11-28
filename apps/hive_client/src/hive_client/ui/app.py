@@ -26,6 +26,7 @@ from hive_client.ui.input import MouseEvent, handle_mouse
 from hive_client.ui.layout import WINDOW_SIZE
 from hive_client.ui.lobby_picker import LobbyPicker
 from hive_client.ui.renderer import RenderContext, draw_frame
+from hive_client.ui.status import status_line
 from hive_client.ui.theme import (
     KEY_LOBBY_BACKSPACE,
     KEY_LOBBY_CONFIRM,
@@ -108,7 +109,9 @@ class HiveGUI:
                     mouse=mouse,
                     tutorial_visible=self.tutorial_visible,
                     status=(
-                        self.network.status_text if self.network is not None else None
+                        status_line(self.network.session_status())
+                        if self.network is not None
+                        else None
                     ),
                     overlay=self.lobby_picker.draw if choosing else None,
                 ),
