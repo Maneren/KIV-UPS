@@ -1,4 +1,3 @@
-#include <generator>
 #include <gtest/gtest.h>
 #include <hive/board.h>
 #include <hive/errors.h>
@@ -32,7 +31,7 @@ Move move(
 
 using Coordinates = std::pair<Coordinate, Coordinate>;
 
-std::set<Coordinates> destinations(std::generator<Move> moves) {
+std::set<Coordinates> destinations(const std::vector<Move> &moves) {
   std::set<Coordinates> result;
   for (const auto &entry : moves) {
     if (const auto *movement = std::get_if<MovePiece>(&entry)) {
@@ -77,7 +76,7 @@ TEST(BoardTest, CanPlayerPlaceTracksSupply) {
 
 TEST(BoardTest, EmptyBoardOnlyPlacesViaGame) {
   const Board board;
-  EXPECT_TRUE(board.is_empty_all());
+  EXPECT_TRUE(board.is_empty());
   EXPECT_FALSE(board.can_player_place_at(Player::White, tile(0, 0)));
   EXPECT_FALSE(board.can_player_place_at(Player::White, tile(3, 3)));
 }
@@ -197,7 +196,7 @@ TEST(BoardTest, StackingRevealsCoveredPiece) {
   board.apply_move(place(0, 0, PieceKind::Queen), Player::White);
   board.apply_move(place(0, 0, PieceKind::Beetle), Player::Black);
 
-  ASSERT_EQ(board.get(tile(0, 0)).size(), 2);
+  ASSERT_EQ(board.stacks().at(0).pieces.size(), 2);
   EXPECT_EQ(
       board.get_top(tile(0, 0)),
       (Piece{.kind = PieceKind::Beetle, .owner = Player::Black})
@@ -252,7 +251,7 @@ TEST(BoardTest, MovingWrongKindDoesNotMutateBoard) {
       board.apply_move(move(0, 0, 1, 0, PieceKind::Ant), Player::White),
       IllegalMoveError
   );
-  EXPECT_EQ(board.get(tile(0, 0)).size(), 1);
+  EXPECT_EQ(board.stacks().at(0).pieces.size(), 1);
   EXPECT_TRUE(board.is_empty(tile(1, 0)));
 }
 
@@ -277,7 +276,6 @@ TEST(BoardTest, PlacementWithExhaustedSupplyThrows) {
 TEST(BoardTest, GetTopOnEmptyTileThrows) {
   const Board board;
   EXPECT_THROW((void)board.get_top(tile(0, 0)), EmptyTileError);
-  EXPECT_THROW((void)board.get(tile(0, 0)), EmptyTileError);
 }
 
 TEST(BoardTest, RemovingFromEmptyTileThrows) {

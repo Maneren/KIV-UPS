@@ -29,13 +29,13 @@ def test_opening_placement() -> None:
 
     assert game.current_player is Player.White
     assert game.result is GameResult.ONGOING
-    assert game.is_empty_all()
+    assert game.stacks() == []
     assert game.placement_targets() == [ORIGIN]
 
     assert game.submit(Move.place(ORIGIN, PieceKind.Queen))
 
     assert game.current_player is Player.Black
-    assert not game.is_empty_all()
+    assert game.stacks()
     assert game.stacks() == [(ORIGIN, [WHITE_QUEEN])]
     assert game.top(ORIGIN) == WHITE_QUEEN
     assert game.remaining(Player.White)[PieceKind.Queen] == 0
@@ -69,8 +69,7 @@ def test_invalid_records_raise_value_error() -> None:
 def test_board_errors_propagate() -> None:
     game = hive_native.Game()
 
-    with pytest.raises(hive_native.EmptyTileError):
-        game.top(TilePointer(4, 4))
+    assert game.top(TilePointer(4, 4)) is None
 
     with pytest.raises(hive_native.IllegalMoveError):
         game.apply(Move.move(TilePointer(5, 5), ORIGIN, PieceKind.Queen))
@@ -98,10 +97,10 @@ def test_board_queries() -> None:
     game = hive_native.Game()
     assert game.submit(Move.place(ORIGIN, PieceKind.Queen))
 
-    assert game.occupied_tiles() == {ORIGIN}
-    assert len(game.tiles_around_hive()) == 6
-    assert not game.is_empty(ORIGIN)
-    assert game.is_empty(TilePointer(1, 0))
+    assert [tile for tile, _ in game.stacks()] == [ORIGIN]
+    assert len(game.clickable_tiles()) == 7
+    assert game.top(ORIGIN) == WHITE_QUEEN
+    assert game.top(TilePointer(1, 0)) is None
     assert game.remaining(Player.White) == {
         PieceKind.Queen: 0,
         PieceKind.Spider: 2,
@@ -111,6 +110,19 @@ def test_board_queries() -> None:
     }
     assert game.can_place(PieceKind.Ant)
     assert game.can_place(PieceKind.Queen)
+
+
+def test_clickable_and_movable_tiles() -> None:
+    game = hive_native.Game()
+    assert game.clickable_tiles() == [ORIGIN]
+    assert game.movable_tiles() == []
+
+    assert game.submit(Move.place(ORIGIN, PieceKind.Queen))
+    assert TilePointer(1, 0) in game.clickable_tiles()
+    assert game.movable_tiles() == []
+
+    assert game.submit(Move.place(TilePointer(1, 0), PieceKind.Queen))
+    assert game.movable_tiles() == [ORIGIN]
 
 
 def test_moves_from_returns_moves() -> None:
@@ -141,8 +153,8 @@ def test_clone_is_independent() -> None:
     assert copy.submit(Move.place(TilePointer(1, 0), PieceKind.Ant))
 
     assert game.current_player is Player.Black
-    assert game.is_empty(TilePointer(1, 0))
-    assert not copy.is_empty(TilePointer(1, 0))
+    assert game.top(TilePointer(1, 0)) is None
+    assert copy.top(TilePointer(1, 0)) is not None
 
 
 def test_reset_restores_opening_state() -> None:
@@ -154,7 +166,7 @@ def test_reset_restores_opening_state() -> None:
 
     assert game.result is GameResult.ONGOING
     assert game.current_player is Player.White
-    assert game.is_empty_all()
+    assert game.stacks() == []
     assert game.placement_targets() == [ORIGIN]
 
 

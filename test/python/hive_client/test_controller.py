@@ -27,7 +27,9 @@ _PIECES = (
 
 
 def _top(game: hive_native.Game, tile: TilePointer) -> Piece:
-    return game.top(tile)
+    piece = game.top(tile)
+    assert piece is not None
+    return piece
 
 
 def _game_with_white_queen_and_black_ant() -> hive_native.Game:
@@ -54,7 +56,7 @@ def test_opening_placement_only_at_origin() -> None:
 
     assert controller.begin_palette_drag(PieceKind.Queen)
     assert not controller.drop_on_tile(TilePointer(1, 0))
-    assert controller.game.is_empty_all()
+    assert controller.game.stacks() == []
 
     assert controller.begin_palette_drag(PieceKind.Queen)
     assert controller.drop_on_tile(ORIGIN)
@@ -135,7 +137,7 @@ def test_palette_drag_ignores_illegal_drop() -> None:
     assert controller.begin_palette_drag(PieceKind.Queen)
 
     assert not controller.drop_on_tile(TilePointer(4, -2))
-    assert controller.game.is_empty_all()
+    assert controller.game.stacks() == []
 
 
 def test_board_drag_moves_piece() -> None:
@@ -183,7 +185,7 @@ def test_injected_submit_replaces_native_submit() -> None:
     assert controller.drop_on_tile(ORIGIN)
 
     assert submitted == [Move.place(ORIGIN, PieceKind.Queen)]
-    assert controller.game.is_empty_all()
+    assert controller.game.stacks() == []
 
 
 def test_disabled_controller_ignores_input() -> None:
@@ -198,7 +200,7 @@ def test_disabled_controller_ignores_input() -> None:
     assert dragged.begin_palette_drag(PieceKind.Queen)
     dragged.enabled = False
     assert not dragged.drop_on_tile(ORIGIN)
-    assert dragged.game.is_empty_all()
+    assert dragged.game.stacks() == []
 
 
 def test_view_palette_uses_local_player() -> None:

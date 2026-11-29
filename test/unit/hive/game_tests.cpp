@@ -59,7 +59,7 @@ TEST(GameTest, InitialState) {
 
   EXPECT_EQ(game.result(), GameResult::Ongoing);
   EXPECT_EQ(game.current_player(), Player::White);
-  EXPECT_TRUE(game.board().is_empty_all());
+  EXPECT_TRUE(game.board().is_empty());
   EXPECT_FALSE(game.is_over());
   EXPECT_FALSE(game.winner().has_value());
 }
@@ -80,7 +80,7 @@ TEST(GameTest, SubmitRejectsPlacementAwayFromOrigin) {
 
   EXPECT_FALSE(game.submit(place(1, 0, PieceKind::Queen)));
   EXPECT_EQ(game.current_player(), Player::White);
-  EXPECT_TRUE(game.board().is_empty_all());
+  EXPECT_TRUE(game.board().is_empty());
 
   EXPECT_TRUE(game.submit(place(0, 0, PieceKind::Queen)));
   EXPECT_EQ(game.current_player(), Player::Black);
@@ -199,7 +199,7 @@ TEST(GameTest, ResetRestoresOpeningState) {
 
   EXPECT_EQ(game.result(), GameResult::Ongoing);
   EXPECT_EQ(game.current_player(), Player::White);
-  EXPECT_TRUE(game.board().is_empty_all());
+  EXPECT_TRUE(game.board().is_empty());
   EXPECT_EQ(game.placement_targets(), (std::vector{tile(0, 0)}));
 }
 

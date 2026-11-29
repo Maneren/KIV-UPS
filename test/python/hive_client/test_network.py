@@ -108,7 +108,7 @@ def test_remote_place_is_applied_to_native_game(
     start_game(server, network, "B")
 
     server.send_message("HIVE PLACE 0 0 Q")
-    poll_until(network, lambda: not network.game.is_empty_all())
+    poll_until(network, lambda: bool(network.game.stacks()))
 
     assert network.game.top(ORIGIN) == Piece(PieceKind.Queen, Player.White)
     assert network.controller.enabled
@@ -120,10 +120,10 @@ def test_remote_move_is_applied_to_native_game(
 ) -> None:
     start_game(server, network, "B")
     server.send_message("HIVE PLACE 0 0 Q")
-    poll_until(network, lambda: not network.game.is_empty_all())
+    poll_until(network, lambda: bool(network.game.stacks()))
 
     server.send_message("HIVE MOVE 0 0 0 1 Q")
-    poll_until(network, lambda: network.game.is_empty(ORIGIN))
+    poll_until(network, lambda: network.game.top(ORIGIN) is None)
 
     assert network.game.top(TilePointer(0, 1)) == Piece(PieceKind.Queen, Player.White)
 
@@ -182,7 +182,7 @@ def test_reject_restores_snapshot(
     server.send_message("HIVE REJECT ILLEGAL_MOVE")
     poll_until(network, lambda: network.pending_move is None)
 
-    assert network.game.is_empty_all()
+    assert network.game.stacks() == []
     assert network.reject_code == "ILLEGAL_MOVE"
     assert "ILLEGAL_MOVE" in status_line(network.session_status())
     assert network.controller.enabled
@@ -199,7 +199,7 @@ def test_remote_move_while_pending_is_deferred(
     remote = Move.place(TilePointer(1, 0), PieceKind.Queen)
     server.send_message(serialize(to_wire_command(remote)))
     poll_until(network, lambda: bool(network.deferred))
-    assert network.game.is_empty(TilePointer(1, 0))
+    assert network.game.top(TilePointer(1, 0)) is None
 
     server.send_message("HIVE ACK")
     poll_until(network, lambda: network.pending_move is None)
@@ -292,7 +292,7 @@ def test_scripted_game_reaches_white_win(
             )
 
     assert network.game.result is GameResult.ONGOING
-    assert len(network.game.occupied_tiles()) == len(SCRIPTED_GAME)
+    assert len(network.game.stacks()) == len(SCRIPTED_GAME)
 
     server.send_message("HIVE OVER W SURROUND")
     poll_until(network, lambda: network.state is ConnectionState.FINISHED)

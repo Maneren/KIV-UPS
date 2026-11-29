@@ -14,7 +14,9 @@ CENTER = Vec2(400.0, 300.0)
 
 
 def _top(game: hive_native.Game, tile: TilePointer) -> Piece:
-    return game.top(tile)
+    piece = game.top(tile)
+    assert piece is not None
+    return piece
 
 
 def _game_with_white_queen_and_black_ant() -> hive_native.Game:
@@ -75,7 +77,7 @@ def test_click_without_drag_does_not_place_piece() -> None:
         hex_to_pixel(ORIGIN, CENTER, BOARD_HEX_SIZE),
     )
 
-    assert controller.game.is_empty_all()
+    assert controller.game.stacks() == []
     assert controller.state.drag is None
 
 
