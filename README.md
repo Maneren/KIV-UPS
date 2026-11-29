@@ -32,6 +32,11 @@ opponent's Queen Bee.
 See the [Wikipedia article](<https://en.wikipedia.org/wiki/Hive_(game)>) for the
 full rules.
 
+> [!NOTE]
+> Only the basic set of pieces is implemented. There have been a few more
+> "expansion" pieces added to the official game rules, but they are not
+> implemented here.
+
 ## How to run
 
 ### Prerequisites
