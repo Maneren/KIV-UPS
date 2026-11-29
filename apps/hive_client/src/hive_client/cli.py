@@ -46,12 +46,14 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="hive_client",
         description="Hive game client (Python)",
     )
-    _ = parser.add_argument("--host", default=DEFAULT_HOST, help="Server host")
+    _ = parser.add_argument(
+        "--host", default=DEFAULT_HOST, help=f"Server host (default: {DEFAULT_HOST})"
+    )
     _ = parser.add_argument(
         "--port",
         type=int,
         default=DEFAULT_PORT,
-        help="Server port",
+        help=f"Server port (default: {DEFAULT_PORT})",
     )
     _ = parser.add_argument(
         "--local",
