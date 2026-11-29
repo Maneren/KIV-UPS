@@ -1,8 +1,10 @@
 #pragma once
 
-#include <net/socket.h>
-#include <net/socket_addr.h>
-#include <net/stream.h>
+#include <cstdint>
+#include <net/error.hpp>
+#include <net/socket.hpp>
+#include <net/socket_addr.hpp>
+#include <net/stream.hpp>
 #include <optional>
 #include <ranges>
 #include <span>

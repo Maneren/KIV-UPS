@@ -1,6 +1,20 @@
+#include <chrono>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
-#include <net/stream.h>
+#include <expected>
+#include <net/error.hpp>
+#include <net/socket.hpp>
+#include <net/socket_addr.hpp>
+#include <net/stream.hpp>
+#include <optional>
+#include <ranges>
 #include <span>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <utils/functional.hpp>
 
 namespace net {
 

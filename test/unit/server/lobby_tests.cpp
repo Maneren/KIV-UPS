@@ -1,9 +1,12 @@
+#include <array>
+#include <cstddef>
 #include <gtest/gtest.h>
-#include <hive/types.h>
+#include <hive/board.hpp>
+#include <hive/types.hpp>
 #include <memory>
 #include <optional>
-#include <proto/message.h>
-#include <server/lobby.h>
+#include <proto/message.hpp>
+#include <server/lobby.hpp>
 #include <string>
 #include <utility>
 #include <vector>
@@ -369,7 +372,9 @@ hive::Game white_stuck_game() {
   };
   hive::Board board;
   for (std::size_t i = 0; i < kinds.size(); ++i) {
-    const hive::TilePointer tile{static_cast<hive::Coordinate>(i * 2), 0};
+    const hive::TilePointer tile{
+        .p = static_cast<hive::Coordinate>(i * 2), .q = 0
+    };
     board.apply_move(
         hive::make_placement(tile, kinds.at(i)), hive::Player::White
     );

@@ -1,12 +1,18 @@
+#include <cstddef>
+#include <exception>
 #include <iostream>
-#include <net/listener.h>
-#include <net/tcp_iostream.h>
+#include <net/listener.hpp>
+#include <net/socket_addr.hpp>
+#include <net/stream.hpp>
+#include <net/tcp_iostream.hpp>
 #include <print>
 #include <random>
+#include <span>
 #include <string>
 #include <string_view>
-#include <threadpool/threadpool.h>
-#include <utils/parse.h>
+#include <threadpool/threadpool.hpp>
+#include <utility>
+#include <utils/parse.hpp>
 
 namespace {
 
@@ -66,7 +72,7 @@ void handle_client(net::TcpStream stream, net::SocketAddr address) {
 } // namespace
 
 int main(const int argc, const char *const *argv) {
-  const std::span args{argv, static_cast<size_t>(argc)};
+  const std::span args{argv, static_cast<std::size_t>(argc)};
 
   if (argc > 2) {
     std::println("Usage: {} [address]", args.front());

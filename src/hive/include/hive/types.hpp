@@ -2,12 +2,16 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <functional>
 #include <map>
-#include <utils/format.h>
-#include <utils/match.h>
+#include <string_view>
+#include <utils/format.hpp>
+#include <utils/match.hpp>
 #include <variant>
 
 namespace hive {

@@ -2,13 +2,14 @@
 
 #include <chrono>
 #include <cstddef>
-#include <net/error.h>
-#include <net/file_descriptor.h>
-#include <net/socket_addr.h>
+#include <cstdint>
+#include <net/error.hpp>
+#include <net/file_descriptor.hpp>
+#include <net/socket_addr.hpp>
 #include <optional>
 #include <sys/socket.h>
 #include <type_traits>
-#include <utils/functional.h>
+#include <utils/functional.hpp>
 
 namespace net {
 

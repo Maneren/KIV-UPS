@@ -2,9 +2,9 @@
 #include <array>
 #include <cstddef>
 #include <gtest/gtest.h>
-#include <hive/board.h>
-#include <hive/game.h>
-#include <hive/types.h>
+#include <hive/board.hpp>
+#include <hive/game.hpp>
+#include <hive/types.hpp>
 #include <utility>
 #include <variant>
 #include <vector>

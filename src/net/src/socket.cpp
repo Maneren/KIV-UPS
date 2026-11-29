@@ -1,19 +1,23 @@
 #include <cerrno>
+#include <chrono>
+#include <cstdint>
 #include <ctime>
+#include <expected>
 #include <fcntl.h>
-#include <net/error.h>
-#include <net/socket.h>
-#include <net/socket_addr.h>
+#include <net/error.hpp>
+#include <net/file_descriptor.hpp>
+#include <net/socket.hpp>
+#include <net/socket_addr.hpp>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
-#include <poll.h>
+#include <optional>
+#include <sys/poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
-#include <sys/types.h>
 #include <type_traits>
 #include <unistd.h>
 #include <utility>
-#include <utils/functional.h>
+#include <utils/functional.hpp>
 
 namespace net {
 
@@ -23,7 +27,7 @@ template <typename F>
   requires std::is_integral_v<std::invoke_result_t<F>>
 auto retry_on_eintr(F &&fn) -> error::result<std::invoke_result_t<F>> {
   while (true) {
-    if (auto ret = std::forward<F>(fn)(); ret >= 0) {
+    if (const auto ret = fn(); ret >= 0) {
       return static_cast<std::make_unsigned_t<std::invoke_result_t<F>>>(ret);
     }
     if (errno == EINTR) {

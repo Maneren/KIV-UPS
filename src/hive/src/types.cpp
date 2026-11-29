@@ -1,4 +1,4 @@
-#include <hive/types.h>
+#include <hive/types.hpp>
 
 namespace hive {
 

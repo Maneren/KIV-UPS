@@ -2,7 +2,10 @@
 
 #include <chrono>
 #include <cstddef>
-#include <net/socket.h>
+#include <cstdint>
+#include <net/error.hpp>
+#include <net/socket.hpp>
+#include <net/socket_addr.hpp>
 #include <optional>
 #include <span>
 #include <string>

@@ -1,11 +1,11 @@
 #include <cstddef>
 #include <format>
-#include <hive/board.h>
-#include <hive/errors.h>
-#include <hive/game.h>
-#include <hive/types.h>
+#include <hive/board.hpp>
+#include <hive/errors.hpp>
+#include <hive/game.hpp>
+#include <hive/types.hpp>
 #include <nanobind/nanobind.h>
-#include <utils/match.h>
+#include <utils/match.hpp>
 #include <vector>
 
 namespace nb = nanobind;

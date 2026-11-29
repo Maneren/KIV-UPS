@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
-#include <hive/board.h>
-#include <hive/errors.h>
-#include <hive/types.h>
+#include <hive/board.hpp>
+#include <hive/errors.hpp>
+#include <hive/types.hpp>
 #include <set>
 #include <utility>
 #include <variant>

@@ -1,4 +1,7 @@
-#include <threadpool/threadpool.h>
+#include <cstddef>
+#include <mutex>
+#include <thread>
+#include <threadpool/threadpool.hpp>
 #include <utility>
 
 namespace threadpool {
@@ -39,7 +42,7 @@ Threadpool::~Threadpool() noexcept { join(); }
 
 void Threadpool::spawn(task_type &&task) {
   {
-    std::unique_lock<std::mutex> lock(mMutex);
+    const std::unique_lock<std::mutex> lock(mMutex);
     mTasks.emplace(std::move(task));
   }
   mCondition.notify_one();
@@ -47,7 +50,7 @@ void Threadpool::spawn(task_type &&task) {
 
 void Threadpool::join() {
   {
-    std::unique_lock<std::mutex> lock(mMutex);
+    const std::unique_lock<std::mutex> lock(mMutex);
     mRunning = false;
   }
   mCondition.notify_all();

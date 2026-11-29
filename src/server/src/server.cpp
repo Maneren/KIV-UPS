@@ -1,22 +1,27 @@
-#include <generator>
-#include <server/server.h>
+#include <exception>
+#include <format>
+#include <server/server.hpp>
+#include <utils/match.hpp>
 
 #include <array>
 #include <cstddef>
 #include <iostream>
 #include <memory>
 #include <mutex>
-#include <net/listener.h>
-#include <net/socket_addr.h>
-#include <net/stream.h>
+#include <net/listener.hpp>
+#include <net/socket_addr.hpp>
+#include <net/stream.hpp>
 #include <optional>
 #include <print>
-#include <proto/message.h>
-#include <server/lobby.h>
+#include <proto/message.hpp>
+#include <server/lobby.hpp>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
-#include <utils/serde.h>
+#include <utils/serde.hpp>
+#include <variant>
+#include <vector>
 
 namespace server {
 namespace {

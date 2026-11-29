@@ -1,4 +1,10 @@
-#include <net/tcp_iostream.h>
+#include <cstddef>
+#include <istream>
+#include <memory>
+#include <net/stream.hpp>
+#include <net/tcp_iostream.hpp>
+#include <span>
+#include <streambuf>
 
 namespace net {
 
@@ -14,7 +20,7 @@ TcpStreambuf::TcpStreambuf(TcpStream *stream)
 
 TcpStreambuf::~TcpStreambuf() {
   // Destructor cannot propagate errors; best effort flush.
-  (void)sync();
+  (void)flush_output();
 }
 
 std::streambuf::int_type TcpStreambuf::underflow() {
@@ -42,10 +48,8 @@ std::streambuf::int_type TcpStreambuf::underflow() {
 
 std::streambuf::int_type TcpStreambuf::overflow(int_type ch) {
   if (ch != traits_type::eof()) {
-    if (pptr() == epptr()) {
-      if (!flush_output()) {
-        return traits_type::eof();
-      }
+    if (pptr() == epptr() && !flush_output()) {
+      return traits_type::eof();
     }
     *pptr() = traits_type::to_char_type(ch);
     pbump(1);

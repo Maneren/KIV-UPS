@@ -1,6 +1,9 @@
+#include <cstdint>
 #include <gtest/gtest.h>
-#include <proto/message.h>
-#include <utils/serde.h>
+#include <hive/types.hpp>
+#include <optional>
+#include <proto/message.hpp>
+#include <utils/serde.hpp>
 #include <variant>
 
 namespace {
@@ -98,7 +101,7 @@ TEST(ProtoTest, BareCommandsRoundTrip) {
 }
 
 TEST(ProtoTest, AllRejectCodesRoundTrip) {
-  for (auto code : {
+  for (const auto code : {
            proto::RejectCode::BadSyntax,
            proto::RejectCode::BadNick,
            proto::RejectCode::NotYourTurn,

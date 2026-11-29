@@ -1,18 +1,18 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <format>
-#include <hive/types.h>
+#include <hive/types.hpp>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <utils/functional.h>
-#include <utils/match.h>
-#include <utils/parse.h>
-#include <utils/serde.h>
+#include <utils/functional.hpp>
+#include <utils/parse.hpp>
+#include <utils/serde.hpp>
 #include <variant>
 #include <vector>
 
@@ -666,7 +666,7 @@ template <> struct serde::deserializer<proto::LobbyStatus> {
         return std::nullopt;
       }
       tx.commit();
-      return proto::LobbyStatus{.state = *state, .position = *pos};
+      return proto::LobbyStatus{.state = *state, .position = pos};
     }
     tx.commit();
     return proto::LobbyStatus{.state = *state, .position = std::nullopt};
@@ -727,7 +727,7 @@ template <> struct serde::deserializer<proto::LobbyList> {
       return std::nullopt;
     }
     proto::LobbyList out;
-    for (auto _ : std::views::iota(0U, *count)) {
+    for (const auto _ : std::views::iota(0U, *count)) {
       if (!proto::wire::read_sep(ctx)) {
         return std::nullopt;
       }
@@ -779,7 +779,7 @@ template <> struct serde::deserializer<proto::Message> {
   }
 
   static std::optional<proto::Message> deserialize(auto &ctx) {
-    serde::DeserializationTransaction tx(ctx);
+    const serde::DeserializationTransaction tx(ctx);
     if (!ctx.assert_prefix(proto::MAGIC)) {
       return std::nullopt;
     }

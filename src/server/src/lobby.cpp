@@ -1,12 +1,12 @@
-#include <server/lobby.h>
+#include <server/lobby.hpp>
 
 #include <algorithm>
-#include <hive/game.h>
-#include <hive/types.h>
+#include <hive/game.hpp>
+#include <hive/types.hpp>
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <proto/message.h>
+#include <proto/message.hpp>
 #include <utility>
 #include <vector>
 

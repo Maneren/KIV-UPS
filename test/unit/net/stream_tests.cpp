@@ -1,9 +1,15 @@
+#include <array>
+#include <cstddef>
+#include <cstring>
 #include <gtest/gtest.h>
 #include <latch>
-#include <net/listener.h>
-#include <net/stream.h>
+#include <net/ip_addr.hpp>
+#include <net/listener.hpp>
+#include <net/socket_addr.hpp>
+#include <net/stream.hpp>
 #include <optional>
 #include <print>
+#include <span>
 #include <string_view>
 #include <thread>
 
@@ -13,6 +19,8 @@ const static SocketAddr address =
     SocketAddr::from_string("127.0.0.1:8080").value();
 
 constexpr std::string_view message = "Hello, world!";
+
+namespace {
 
 class StreamTest : public ::testing::Test {
   std::optional<std::jthread> server_thread = std::nullopt;
@@ -58,6 +66,8 @@ protected:
   void TearDown() override {};
 };
 
+} // namespace
+
 TEST_F(StreamTest, ClientConnectsToServer) {
   wait_for_server();
 
@@ -90,14 +100,14 @@ TEST(StreamEphemeralTest, LocalAddrAndExactTransfer) {
   const auto server_addr = listener.local_addr().value();
   ASSERT_NE(server_addr.port(), 0);
 
-  std::jthread server([&] {
+  const std::jthread server([&] {
     auto [stream, peer] = listener.accept().value();
     std::array<std::byte, 4> buf{};
     ASSERT_TRUE(stream.read_exact(buf).has_value());
     ASSERT_TRUE(stream.write_all(buf).has_value());
   });
 
-  auto client = TcpStream::connect(server_addr).value();
+  const auto client = TcpStream::connect(server_addr).value();
   ASSERT_TRUE(client.peer_addr().has_value());
   ASSERT_TRUE(client.set_nodelay(true).has_value());
   ASSERT_TRUE(client.nodelay().value());

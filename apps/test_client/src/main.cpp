@@ -1,10 +1,13 @@
 #include <algorithm>
 #include <cli/cli.hpp>
+#include <exception>
 #include <iostream>
-#include <net/listener.h>
-#include <net/tcp_iostream.h>
+#include <net/stream.hpp>
+#include <net/tcp_iostream.hpp>
 #include <print>
-#include <utils/parse.h>
+#include <ranges>
+#include <string>
+#include <utils/parse.hpp>
 
 constexpr auto ECHO_PORT = 2001;
 constexpr auto REVERSE_PORT = 2002;
@@ -130,7 +133,7 @@ int main(const int argc, const char *const *argv) {
 
     test_echo(address);
     test_reverse(address);
-    if (auto res = test_calculate(address, argc, argv); res != 0) {
+    if (const auto res = test_calculate(address, argc, argv); res != 0) {
       return res;
     }
   } catch (const std::exception &e) {

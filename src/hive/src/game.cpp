@@ -1,13 +1,13 @@
-#include <hive/game.h>
+#include <hive/game.hpp>
 
 #include <algorithm>
 #include <cstddef>
-#include <hive/board.h>
-#include <hive/types.h>
+#include <hive/board.hpp>
+#include <hive/types.hpp>
 #include <optional>
 #include <ranges>
 #include <utility>
-#include <utils/match.h>
+#include <utils/match.hpp>
 #include <vector>
 
 namespace hive {

@@ -1,10 +1,12 @@
 #pragma once
 
+#include <cstddef>
 #include <format>
 #include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace serde {
@@ -14,9 +16,9 @@ class BaseDeserializationContext : public std::basic_string_view<C> {
 public:
   using std::basic_string_view<C>::basic_string_view;
 
-  BaseDeserializationContext(std::basic_string_view<C> str)
+  explicit BaseDeserializationContext(std::basic_string_view<C> str)
       : std::basic_string_view<C>(str) {}
-  BaseDeserializationContext(const std::basic_string<C> &str)
+  explicit BaseDeserializationContext(const std::basic_string<C> &str)
       : std::basic_string_view<C>(str) {}
   // Prevent accidental use-after-scope-end from pr-values since the context
   // stores only reference, not the string itself.
@@ -91,7 +93,7 @@ class BaseSerializationContext {
   O _out;
 
 public:
-  BaseSerializationContext(O out) : _out(std::move(out)) {}
+  explicit BaseSerializationContext(O out) : _out(std::move(out)) {}
   BaseSerializationContext(BaseSerializationContext &) = delete;
   BaseSerializationContext &operator=(BaseSerializationContext &) = delete;
   BaseSerializationContext &
@@ -129,11 +131,11 @@ template <typename T, typename C = char> struct deserializer {
 
 template <typename O = std::string> O serialize(const auto &obj) {
   O str;
-  auto it = std::back_inserter(str);
+  const auto it = std::back_inserter(str);
   BaseSerializationContext ctx(it);
-  serializer<std::remove_cvref_t<decltype(obj)>, decltype(it)>::serialize_to(
-      obj, ctx
-  );
+  serializer<
+      std::remove_cvref_t<decltype(obj)>,
+      std::remove_cvref_t<decltype(it)>>::serialize_to(obj, ctx);
   return str;
 }
 
@@ -151,7 +153,7 @@ std::optional<T> deserialize(std::basic_string_view<C> data) {
 }
 
 template <typename T, typename C = char>
-std::optional<T> deserialize(std::basic_string<C> data) {
+std::optional<T> deserialize(const std::basic_string<C> &data) {
   BaseDeserializationContext<C> ctx(data);
   return deserializer<T, C>::deserialize(ctx);
 }

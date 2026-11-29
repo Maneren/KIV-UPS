@@ -1,7 +1,7 @@
 #pragma once
 
 /**
- * @file threadpool.h
+ * @file threadpool.hpp
  * @brief Contains the Threadpool class for managing and executing tasks
  * concurrently.
  *
@@ -9,10 +9,14 @@
  */
 
 #include <chrono>
+#include <condition_variable>
+#include <cstddef>
 #include <functional>
 #include <future>
+#include <mutex>
 #include <queue>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -44,7 +48,7 @@ public:
    * @param thread_count The number of worker threads to create. Defaults to the
    * number of CPU threads.
    */
-  Threadpool(
+  explicit Threadpool(
       size_t thread_count = std::thread::hardware_concurrency()
   ) noexcept;
 
@@ -100,25 +104,24 @@ public:
     requires(std::is_invocable_v<Functor, Args...>)
   {
     // Helper to package and enqueue a bound callable.
-    auto spawn_packaged = [this](auto &&bound) {
+    const auto spawn_packaged = [this](auto &&bound) {
       std::packaged_task<Result()> task(std::forward<decltype(bound)>(bound));
       pool_future<Result> fut(task.get_future(), *this);
-      spawn(task_type([task = std::move(task)]() mutable { task(); }));
+      spawn(task_type([task = std::move(task)] mutable { task(); }));
       return fut;
     };
 
     if constexpr (std::is_lvalue_reference_v<Functor>) {
       // Referenced task: no copy/move of the functor. Caller must keep
       // `f` alive until the future is ready.
-      auto bound = [&f,
-                    ... args = std::forward<Args>(args)]() mutable -> Result {
+      auto bound = [&f, ... args = std::forward<Args>(args)] mutable -> Result {
         return f(std::forward<Args>(args)...);
       };
       return spawn_packaged(std::move(bound));
     } else {
       // Owned task: move the functor into the queue.
       auto bound = [f = std::forward<Functor>(f),
-                    ... args = std::forward<Args>(args)]() mutable -> Result {
+                    ... args = std::forward<Args>(args)] mutable -> Result {
         return f(std::forward<Args>(args)...);
       };
       return spawn_packaged(std::move(bound));
@@ -149,7 +152,7 @@ public:
     spawn(
         task_type{
             [f = std::forward<Functor>(f),
-             ... args = std::forward<Args>(args)]() mutable {
+             ... args = std::forward<Args>(args)] mutable {
               f(std::forward<Args>(args)...);
             },
         }

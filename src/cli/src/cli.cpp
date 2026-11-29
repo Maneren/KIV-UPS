@@ -1,7 +1,9 @@
 #include "cli/cli.hpp"
 #include <algorithm>
+#include <cstddef>
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,7 +15,7 @@ bool Args::has_flag(std::string_view name) const {
 }
 
 std::optional<std::string_view> Args::get_value(std::string_view name) const {
-  if (auto it = _values.find(name); it != _values.end()) {
+  if (const auto it = _values.find(name); it != _values.end()) {
     return it->second;
   }
   return std::nullopt;
@@ -102,7 +104,7 @@ Parser::parse_long_option(detail::ParsingContext &context, Args &args) const {
   auto name = context.current().substr(2);
   std::optional<std::string_view> inline_value;
 
-  if (auto eq_pos = name.find('='); eq_pos != std::string_view::npos) {
+  if (const auto eq_pos = name.find('='); eq_pos != std::string_view::npos) {
     inline_value = name.substr(eq_pos + 1);
     name = name.substr(0, eq_pos);
   }
@@ -132,8 +134,8 @@ Parser::parse_long_option(detail::ParsingContext &context, Args &args) const {
 
 std::expected<void, ParseError>
 Parser::parse_short_option(detail::ParsingContext &context, Args &args) const {
-  auto name = context.current().substr(1);
-  auto short_name = name.substr(0, 1);
+  const auto name = context.current().substr(1);
+  const auto short_name = name.substr(0, 1);
 
   if (is_flag(short_name, "")) {
     set_flag(args, short_name);
@@ -153,10 +155,10 @@ Parser::parse_short_option(detail::ParsingContext &context, Args &args) const {
 std::expected<void, ParseError> Parser::parse_combined_option(
     detail::ParsingContext &context, Args &args
 ) const {
-  auto arg = context.current().substr(1);
+  const auto arg = context.current().substr(1);
 
   for (char c : arg) {
-    auto name = std::string_view(&c, 1);
+    const auto name = std::string_view(&c, 1);
     if (!is_flag(name, "")) {
       return std::unexpected(ParseError{"Unrecognized option '-{}'", c});
     }

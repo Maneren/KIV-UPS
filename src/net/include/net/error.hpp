@@ -9,8 +9,8 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <utils/format.h>
-#include <utils/match.h>
+#include <utils/format.hpp>
+#include <utils/match.hpp>
 #include <variant>
 
 namespace net::error {

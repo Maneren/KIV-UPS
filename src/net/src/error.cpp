@@ -1,5 +1,8 @@
 #include <cerrno>
-#include <net/error.h>
+#include <net/error.hpp>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace net::error {

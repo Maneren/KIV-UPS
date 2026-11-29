@@ -1,13 +1,21 @@
 #include <concepts>
+#include <cstdint>
 #include <cstring>
+#include <expected>
 #include <memory>
-#include <net/socket_addr.h>
+#include <net/error.hpp>
+#include <net/ip_addr.hpp>
+#include <net/socket_addr.hpp>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <string>
 #include <string_view>
-#include <utils/functional.h>
-#include <utils/parse.h>
+#include <sys/socket.h>
+#include <tuple>
+#include <utility>
+#include <utils/functional.hpp>
+#include <utils/parse.hpp>
+#include <vector>
 
 namespace net {
 

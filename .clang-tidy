@@ -14,4 +14,5 @@ Checks: >-
   -cppcoreguidelines-pro-type-union-access,
   -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
   -misc-no-recursion,
+  -bugprone-std-namespace-modification,
 FormatStyle: file

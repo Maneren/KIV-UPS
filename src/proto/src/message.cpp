@@ -1,4 +1,6 @@
-#include <proto/message.h>
+#include <proto/message.hpp>
+#include <string>
+#include <utility>
 
 namespace proto {
 

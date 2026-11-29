@@ -50,8 +50,8 @@ template <typename T, typename... Args>
 constexpr decltype(auto) match(T &&t, Args &&...args) noexcept(
     detail::match_nothrow<T &&, Overloaded<std::decay_t<Args>...>>()
 ) {
-  Overloaded overload{std::forward<Args>(args)...};
-  return std::visit(std::move(overload), std::forward<T>(t));
+  const Overloaded overload{std::forward<Args>(args)...};
+  return std::visit(overload, std::forward<T>(t));
 }
 
 } // namespace match

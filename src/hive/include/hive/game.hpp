@@ -3,8 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <hive/board.h>
-#include <hive/types.h>
+#include <hive/board.hpp>
+#include <hive/types.hpp>
 #include <optional>
 #include <vector>
 

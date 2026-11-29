@@ -1,7 +1,13 @@
 #include <arpa/inet.h>
+#include <array>
+#include <cstdint>
 #include <cstring>
-#include <net/ip_addr.h>
+#include <expected>
+#include <net/error.hpp>
+#include <net/ip_addr.hpp>
 #include <netinet/in.h>
+#include <string_view>
+#include <sys/socket.h>
 
 namespace net {
 

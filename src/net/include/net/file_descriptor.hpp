@@ -1,6 +1,6 @@
 #pragma once
 
-#include <net/error.h>
+#include <net/error.hpp>
 
 namespace net {
 

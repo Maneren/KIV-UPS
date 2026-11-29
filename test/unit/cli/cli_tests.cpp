@@ -1,5 +1,6 @@
 #include <cli/cli.hpp>
 #include <gtest/gtest.h>
+#include <initializer_list>
 #include <vector>
 
 using namespace cli;
@@ -9,7 +10,7 @@ namespace {
 // Helper to create argv-style array from vector of strings
 class ArgvHelper {
 public:
-  explicit ArgvHelper(std::initializer_list<const char *> args)
+  ArgvHelper(std::initializer_list<const char *> args)
       : args_(args), argv_(args_.data()) {}
 
   [[nodiscard]] int argc() const { return static_cast<int>(args_.size()); }
@@ -181,7 +182,7 @@ TEST_F(CliParserTest, SinglePositionalArgument) {
   auto result = parser.parse(args.argc(), args.argv());
 
   ASSERT_TRUE(result.has_value());
-  auto positional = result->positional();
+  const auto positional = result->positional();
   ASSERT_EQ(positional.size(), 1);
   EXPECT_EQ(positional[0], "input.txt");
 }
@@ -192,7 +193,7 @@ TEST_F(CliParserTest, MultiplePositionalArguments) {
   auto result = parser.parse(args.argc(), args.argv());
 
   ASSERT_TRUE(result.has_value());
-  auto positional = result->positional();
+  const auto positional = result->positional();
   ASSERT_EQ(positional.size(), 3);
   EXPECT_EQ(positional[0], "input1.txt");
   EXPECT_EQ(positional[1], "input2.txt");
@@ -207,7 +208,7 @@ TEST_F(CliParserTest, PositionalWithFlags) {
 
   ASSERT_TRUE(result.has_value());
   EXPECT_TRUE(result->has_flag("debug"));
-  auto positional = result->positional();
+  const auto positional = result->positional();
   ASSERT_EQ(positional.size(), 2);
   EXPECT_EQ(positional[0], "input.txt");
   EXPECT_EQ(positional[1], "output.txt");
@@ -221,7 +222,7 @@ TEST_F(CliParserTest, DoubleDashSeparator) {
 
   ASSERT_TRUE(result.has_value());
   EXPECT_TRUE(result->has_flag("debug"));
-  auto positional = result->positional();
+  const auto positional = result->positional();
   ASSERT_EQ(positional.size(), 2);
   EXPECT_EQ(positional[0], "--not-a-flag");
   EXPECT_EQ(positional[1], "-x");
@@ -233,7 +234,7 @@ TEST_F(CliParserTest, SingleDashAsPositional) {
   auto result = parser.parse(args.argc(), args.argv());
 
   ASSERT_TRUE(result.has_value());
-  auto positional = result->positional();
+  const auto positional = result->positional();
   ASSERT_EQ(positional.size(), 1);
   EXPECT_EQ(positional[0], "-");
 }
@@ -276,7 +277,7 @@ TEST_F(CliParserTest, ShortOptionMissingValue) {
   parser.short_option("o");
   ArgvHelper args{"prog", "-o"};
 
-  auto result = parser.parse(args.argc(), args.argv());
+  const auto result = parser.parse(args.argc(), args.argv());
 
   ASSERT_FALSE(result.has_value());
 }
@@ -285,7 +286,7 @@ TEST_F(CliParserTest, LongOptionMissingValue) {
   parser.long_option("output");
   ArgvHelper args{"prog", "--output"};
 
-  auto result = parser.parse(args.argc(), args.argv());
+  const auto result = parser.parse(args.argc(), args.argv());
 
   ASSERT_FALSE(result.has_value());
 }
@@ -328,7 +329,7 @@ TEST_F(CliParserTest, RealWorldUsageScenario) {
   EXPECT_FALSE(result->has_flag("debug-ast"));
   EXPECT_FALSE(result->has_flag("debug-vm"));
 
-  auto positional = result->positional();
+  const auto positional = result->positional();
   ASSERT_EQ(positional.size(), 1);
   EXPECT_EQ(positional[0], "input.lang");
 }
@@ -357,7 +358,7 @@ TEST_F(CliParserTest, MixedFlagsAndOptions) {
   ASSERT_TRUE(config.has_value());
   EXPECT_EQ(*config, "settings.ini");
 
-  auto positional = result->positional();
+  const auto positional = result->positional();
   ASSERT_EQ(positional.size(), 1);
   EXPECT_EQ(positional[0], "input.txt");
 }

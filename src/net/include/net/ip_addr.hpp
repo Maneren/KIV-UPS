@@ -5,12 +5,14 @@
 #include <cstdint>
 #include <cstring>
 #include <format>
-#include <net/error.h>
+#include <net/error.hpp>
 #include <netinet/in.h>
+#include <stdexcept>
+#include <string_view>
 #include <sys/socket.h>
 #include <utility>
-#include <utils/format.h>
-#include <utils/match.h>
+#include <utils/format.hpp>
+#include <utils/match.hpp>
 #include <variant>
 
 namespace net {

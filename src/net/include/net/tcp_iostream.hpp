@@ -2,7 +2,7 @@
 
 #include <cstddef>
 #include <iostream>
-#include <net/stream.h>
+#include <net/stream.hpp>
 #include <streambuf>
 #include <vector>
 

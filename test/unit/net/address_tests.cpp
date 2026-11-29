@@ -1,8 +1,14 @@
+#include <array>
+#include <cerrno>
+#include <cstdint>
 #include <cstring>
 #include <format>
 #include <gtest/gtest.h>
-#include <net/ip_addr.h>
-#include <net/socket_addr.h>
+#include <net/error.hpp>
+#include <net/ip_addr.hpp>
+#include <net/socket_addr.hpp>
+#include <netinet/in.h>
+#include <sys/socket.h>
 
 namespace {
 class AddressTest : public ::testing::Test {};
@@ -61,7 +67,7 @@ TEST_F(AddressTest, SocketAddrV4FromSockaddrWrongFamily) {
 }
 
 TEST_F(AddressTest, SocketAddrV4FromSockaddrWrongLen) {
-  auto sockaddr = addr4.to_sockaddr();
+  const auto sockaddr = addr4.to_sockaddr();
   const sockaddr_union addr4_storage = {.ipv4 = sockaddr};
 
   const auto addr =

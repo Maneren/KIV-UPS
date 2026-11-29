@@ -2,16 +2,16 @@
 #include <array>
 #include <cstddef>
 #include <format>
-#include <hive/board.h>
-#include <hive/errors.h>
-#include <hive/types.h>
+#include <hive/board.hpp>
+#include <hive/errors.hpp>
+#include <hive/types.hpp>
 #include <iterator>
 #include <optional>
 #include <ranges>
 #include <set>
 #include <unordered_set>
 #include <utility>
-#include <utils/match.h>
+#include <utils/match.hpp>
 #include <vector>
 
 namespace ranges = std::ranges;

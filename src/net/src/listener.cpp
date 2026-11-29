@@ -1,7 +1,16 @@
+#include <cstdint>
 #include <expected>
-#include <net/listener.h>
+#include <net/error.hpp>
+#include <net/listener.hpp>
+#include <net/socket.hpp>
+#include <net/socket_addr.hpp>
+#include <net/stream.hpp>
+#include <optional>
+#include <span>
 #include <sys/socket.h>
+#include <tuple>
 #include <utility>
+#include <utils/functional.hpp>
 
 namespace net {
 
@@ -40,8 +49,8 @@ TcpListener::bind_with_backlog(const SocketAddr &addr, int backlog) {
   return Socket::create(addr, SOCK_STREAM)
       .and_then([&addr, backlog](Socket sock) -> error::result<TcpListener> {
         return sock.setopt(SOL_SOCKET, SO_REUSEPORT, 1)
-            .and_then([&sock, &addr]() { return sock.bind_to(addr); })
-            .and_then([&sock, backlog]() {
+            .and_then([&sock, &addr] { return sock.bind_to(addr); })
+            .and_then([&sock, backlog] {
               return error::from_os(listen(sock.raw_fd(), backlog));
             })
             .transform([&sock](int) { return TcpListener(std::move(sock)); });

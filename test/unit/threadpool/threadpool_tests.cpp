@@ -1,12 +1,15 @@
 
 #include <chrono>
+#include <cstddef>
 #include <functional>
 #include <future>
 #include <gtest/gtest.h>
 #include <print>
 #include <ranges>
-#include <threadpool/threadpool.h>
+#include <threadpool/threadpool.hpp>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -17,7 +20,7 @@ struct CopyAndMoveTester {
   static size_t copy_count;
   static size_t move_count;
 
-  CopyAndMoveTester(size_t n) : n(n) {
+  explicit CopyAndMoveTester(size_t n) : n(n) {
     constructor_count++;
     std::println("Constructor with n = {}", n);
   }
@@ -68,7 +71,7 @@ private:
 struct CountingArg {
   static inline size_t copy_count = 0;
   static inline size_t move_count = 0;
-  static inline void reset() {
+  static void reset() {
     copy_count = 0;
     move_count = 0;
   }
@@ -97,7 +100,7 @@ struct CountingArg {
 struct CountingTask {
   static inline size_t copy_count = 0;
   static inline size_t move_count = 0;
-  static inline void reset() {
+  static void reset() {
     copy_count = 0;
     move_count = 0;
   }
@@ -130,7 +133,7 @@ struct CountingTask {
 struct VoidTask {
   static inline size_t copy_count = 0;
   static inline size_t move_count = 0;
-  static inline void reset() {
+  static void reset() {
     copy_count = 0;
     move_count = 0;
   }
@@ -186,7 +189,7 @@ TEST_F(ThreadPoolTest, ThreadPoolTest) {
   constexpr size_t N = 10;
   std::vector<std::future<size_t>> futures;
   futures.reserve(N);
-  for (size_t i : std::views::iota(size_t{0}, N)) {
+  for (const size_t i : std::views::iota(size_t{0}, N)) {
     futures.push_back(pool.spawn_with_future(CopyAndMoveTester(i)));
   }
 
@@ -203,7 +206,7 @@ TEST_F(ThreadPoolTest, ThreadPoolTest) {
 
   std::vector<CopyAndMoveTester> tasks;
   tasks.reserve(N);
-  for (size_t i : std::views::iota(size_t{0}, N)) {
+  for (const size_t i : std::views::iota(size_t{0}, N)) {
     tasks.emplace_back(i);
   }
   CopyAndMoveTester::reset_counters();
@@ -235,7 +238,7 @@ TEST_F(ThreadPoolTest, RecursiveSpawnDoesNotDeadlock) {
   constexpr size_t N = 10;
   std::vector<threadpool::pool_future<size_t>> outers;
   outers.reserve(N);
-  for (size_t i : std::views::iota(size_t{0}, N)) {
+  for (const size_t i : std::views::iota(size_t{0}, N)) {
     outers.push_back(pool.spawn_with_future([&pool, i] {
       auto inner = pool.spawn_with_future([i] { return i * 2; });
       return inner.get();
@@ -288,7 +291,7 @@ TEST_F(ThreadPoolTest, SpawnValueCategories) {
     // lvalue arg: copied into the task exactly once.
     CountingTask::reset();
     CountingArg::reset();
-    CountingArg arg(5);
+    const CountingArg arg(5);
     auto fut = pool.spawn_with_future(CountingTask(100), arg);
     EXPECT_EQ(fut.get(), 105);
     EXPECT_EQ(CountingTask::copy_count, 0);
@@ -321,7 +324,7 @@ TEST_F(ThreadPoolTest, SpawnValueCategories) {
     VoidTask::reset();
     std::promise<int> done;
     auto fut = done.get_future();
-    VoidTask task(7, done);
+    const VoidTask task(7, done);
     pool.spawn(task);
     expect_result(fut, 7);
     EXPECT_EQ(VoidTask::copy_count, 1);
@@ -355,8 +358,8 @@ TEST_F(ThreadPoolTest, SpawnValueCategories) {
     CountingArg::reset();
     std::promise<int> done;
     auto fut = done.get_future();
-    VoidTask task(100, done);
-    CountingArg arg(5);
+    const VoidTask task(100, done);
+    const CountingArg arg(5);
     pool.spawn(task, arg);
     expect_result(fut, 105);
     EXPECT_EQ(VoidTask::copy_count, 1);
@@ -368,7 +371,7 @@ TEST_F(ThreadPoolTest, SpawnValueCategories) {
     CountingArg::reset();
     std::promise<int> done;
     auto fut = done.get_future();
-    VoidTask task(100, done);
+    const VoidTask task(100, done);
     pool.spawn(task, CountingArg(5));
     expect_result(fut, 105);
     EXPECT_EQ(CountingArg::copy_count, 0);
@@ -380,7 +383,7 @@ TEST_F(ThreadPoolTest, SpawnValueCategories) {
     CountingArg::reset();
     std::promise<int> done;
     auto fut = done.get_future();
-    VoidTask task(100, done);
+    const VoidTask task(100, done);
     CountingArg arg(5);
     pool.spawn(task, std::move(arg));
     expect_result(fut, 105);

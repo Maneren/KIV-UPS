@@ -1,10 +1,10 @@
 #pragma once
 
-#include <net/listener.h>
-#include <net/socket_addr.h>
-#include <net/stream.h>
-#include <server/lobby.h>
-#include <threadpool/threadpool.h>
+#include <net/listener.hpp>
+#include <net/socket_addr.hpp>
+#include <net/stream.hpp>
+#include <server/lobby.hpp>
+#include <threadpool/threadpool.hpp>
 
 namespace server {
 

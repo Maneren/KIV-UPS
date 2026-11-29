@@ -2,11 +2,12 @@
 
 #include <cstddef>
 #include <format>
-#include <hive/types.h>
+#include <hive/types.hpp>
+#include <map>
 #include <optional>
 #include <set>
 #include <unordered_map>
-#include <utils/format.h>
+#include <utils/format.hpp>
 #include <vector>
 
 namespace hive {

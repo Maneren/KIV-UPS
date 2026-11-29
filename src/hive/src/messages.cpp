@@ -1,4 +1,5 @@
-#include <hive/messages.h>
+#include <hive/messages.hpp>
+#include <hive/types.hpp>
 
 namespace hive {
 

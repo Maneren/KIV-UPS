@@ -3,11 +3,14 @@
 #include <cstddef>
 #include <expected>
 #include <format>
+#include <functional>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace cli {
@@ -33,7 +36,8 @@ class ParsingContext {
   using argument = std::string_view;
 
 public:
-  ParsingContext(std::span<raw_argument> arguments) : arguments(arguments) {}
+  explicit ParsingContext(std::span<raw_argument> arguments)
+      : arguments(arguments) {}
 
   [[nodiscard]] argument current() const { return arguments[i]; }
   [[nodiscard]] std::optional<argument> peek_next() const {
@@ -70,10 +74,13 @@ private:
 
 class ParseError : public std::runtime_error {
 public:
-  ParseError(const std::string &message) : std::runtime_error(message) {}
+  explicit ParseError(const std::string &message)
+      : std::runtime_error(message) {}
 
   template <typename... Args>
-  ParseError(const std::format_string<Args...> &message, Args &&...args)
+  explicit ParseError(
+      const std::format_string<Args...> &message, Args &&...args
+  )
       : std::runtime_error(std::format(message, std::forward<Args>(args)...)) {}
 
   static ParseError unknown(std::string_view arg);
