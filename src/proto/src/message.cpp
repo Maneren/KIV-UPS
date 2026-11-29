@@ -20,7 +20,7 @@ TakeResult take_frame(std::string &buffer) {
 
   auto frame = buffer.substr(0, total);
   buffer.erase(0, total);
-  return Frame{.frame = std::move(frame)};
+  return Frame{.data = std::move(frame)};
 }
 
 } // namespace proto

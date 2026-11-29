@@ -11,8 +11,11 @@
 #include <set>
 #include <unordered_set>
 #include <utility>
-#include <variant>
+#include <utils/match.h>
 #include <vector>
+
+namespace ranges = std::ranges;
+namespace views = std::views;
 
 namespace hive {
 
@@ -21,8 +24,9 @@ namespace {
 constexpr std::size_t SPIDER_STEPS = 3;
 
 auto around(TilePointer ptr) {
-  return DIRECTIONS |
-         std::views::transform([ptr](Direction dir) { return ptr + dir; });
+  return views::transform(DIRECTIONS, [ptr](Direction dir) {
+    return ptr + dir;
+  });
 }
 
 } // namespace
@@ -42,24 +46,24 @@ bool Board::is_empty(TilePointer ptr, Lifted lifted) const {
 }
 
 std::vector<StackView> Board::stacks() const {
-  auto result = data | std::views::transform([](const auto &entry) {
+  auto result = data | views::transform([](const auto &entry) {
                   return StackView{.ptr = entry.first, .pieces = entry.second};
                 }) |
-                std::ranges::to<std::vector>();
+                ranges::to<std::vector>();
 
-  std::ranges::sort(result, {}, &StackView::ptr);
+  ranges::sort(result, {}, &StackView::ptr);
   return result;
 }
 
 std::vector<TilePointer> Board::occupied_tiles() const {
-  auto tiles = data | std::views::keys | std::ranges::to<std::vector>();
-  std::ranges::sort(tiles);
+  auto tiles = data | views::keys | ranges::to<std::vector>();
+  ranges::sort(tiles);
   return tiles;
 }
 
 std::set<TilePointer> Board::tiles_around_hive() const {
   std::set<TilePointer> tiles;
-  for (const auto ptr : data | std::views::keys) {
+  for (const auto ptr : data | views::keys) {
     tiles.insert(ptr);
     tiles.insert_range(around(ptr));
   }
@@ -67,7 +71,7 @@ std::set<TilePointer> Board::tiles_around_hive() const {
 }
 
 std::optional<TilePointer> Board::find_top(Piece piece) const {
-  const auto it = std::ranges::find_if(data, [piece](const auto &entry) {
+  const auto it = ranges::find_if(data, [piece](const auto &entry) {
     return entry.second.back() == piece;
   });
   if (it == data.end()) {
@@ -89,12 +93,11 @@ bool Board::can_player_place(Player player, PieceKind kind) const {
 }
 
 bool Board::can_player_place_at(Player player, TilePointer ptr) const {
-  const auto touches_hive =
-      std::ranges::any_of(around(ptr), [this](TilePointer n) {
-        return !is_empty(n);
-      });
+  const auto touches_hive = ranges::any_of(around(ptr), [this](TilePointer n) {
+    return !is_empty(n);
+  });
   const auto only_friends =
-      std::ranges::all_of(around(ptr), [this, player](TilePointer n) {
+      ranges::all_of(around(ptr), [this, player](TilePointer n) {
         return is_empty(n) || get_top(n).owner == player;
       });
   const auto unplaced = player_pieces.at(player) == DEFAULT_PLAYER_PIECES;
@@ -104,10 +107,10 @@ bool Board::can_player_place_at(Player player, TilePointer ptr) const {
 
 std::vector<TilePointer> Board::valid_placements(Player player) const {
   const auto tiles = tiles_around_hive();
-  return tiles | std::views::filter([this, player](TilePointer ptr) {
+  return tiles | views::filter([this, player](TilePointer ptr) {
            return can_player_place_at(player, ptr);
          }) |
-         std::ranges::to<std::vector>();
+         ranges::to<std::vector>();
 }
 
 bool Board::can_player_move(Player player, TilePointer ptr) const {
@@ -116,17 +119,17 @@ bool Board::can_player_move(Player player, TilePointer ptr) const {
 }
 
 std::size_t Board::surrounding_count(TilePointer ptr) const {
-  return static_cast<std::size_t>(std::ranges::count_if(
+  return static_cast<std::size_t>(ranges::count_if(
       around(ptr), [this](TilePointer n) { return !is_empty(n); }
   ));
 }
 
 std::vector<Move> Board::moves_for_piece(TilePointer pos, Piece piece) const {
   const auto targets = destinations(pos, piece.kind);
-  return targets | std::views::transform([pos, piece](TilePointer to) {
+  return targets | views::transform([pos, piece](TilePointer to) {
            return make_move(pos, to, piece.kind);
          }) |
-         std::ranges::to<std::vector>();
+         ranges::to<std::vector>();
 }
 
 std::vector<Move>
@@ -158,28 +161,32 @@ Board::moves_for_player(Player player, const PlayerPiecesMap &supply) const {
 }
 
 void Board::apply_move(Move move, Player player) {
-  if (const auto *placement = std::get_if<PlacePiece>(&move)) {
-    auto &available = player_pieces.at(player).at(placement->piece_kind);
-    if (available == 0) {
-      throw IllegalMoveError("Attempted to add piece when no pieces left");
-    }
+  match::match(
+      move,
+      [this, player](const PlacePiece &placement) {
+        auto &available = player_pieces.at(player).at(placement.piece_kind);
+        if (available == 0) {
+          throw IllegalMoveError("Attempted to add piece when no pieces left");
+        }
 
-    --available;
-    add_piece(placement->pos, {.kind = placement->piece_kind, .owner = player});
-    return;
-  }
+        --available;
+        add_piece(
+            placement.pos, {.kind = placement.piece_kind, .owner = player}
+        );
+      },
+      [this](const MovePiece &movement) {
+        if (is_empty(movement.from)) {
+          throw IllegalMoveError(
+              std::format("No piece to move at {}", movement.from)
+          );
+        }
+        if (get_top(movement.from).kind != movement.piece_kind) {
+          throw IllegalMoveError("Tried to move piece of different kind");
+        }
 
-  const auto &movement = std::get<MovePiece>(move);
-  if (is_empty(movement.from)) {
-    throw IllegalMoveError(
-        std::format("No piece to move at {}", movement.from)
-    );
-  }
-  if (get_top(movement.from).kind != movement.piece_kind) {
-    throw IllegalMoveError("Tried to move piece of different kind");
-  }
-
-  add_piece(movement.to, remove_piece(movement.from));
+        add_piece(movement.to, remove_piece(movement.from));
+      }
+  );
 }
 
 void Board::add_piece(TilePointer ptr, Piece piece) {
@@ -240,14 +247,14 @@ bool Board::moving_breaks_hive(TilePointer ptr) const {
     }
   }
 
-  return std::ranges::any_of(data | std::views::keys, [&](TilePointer other) {
+  return ranges::any_of(data | views::keys, [&](TilePointer other) {
     return other != ptr && !visited.contains(other);
   });
 }
 
 bool Board::has_neighbor(TilePointer cell, Lifted lifted) const {
   return data.size() == MAX_STACK_IGNORE ||
-         std::ranges::any_of(around(cell), [this, lifted](TilePointer n) {
+         ranges::any_of(around(cell), [this, lifted](TilePointer n) {
            return !is_empty(n, lifted);
          });
 }
@@ -260,7 +267,7 @@ bool Board::has_neighbor_in_direction(
       direction.rotate_right(),
       direction,
   };
-  return std::ranges::any_of(sides, [this, cell, lifted](Direction side) {
+  return ranges::any_of(sides, [this, cell, lifted](Direction side) {
     return !is_empty(cell + side, lifted);
   });
 }
@@ -285,10 +292,10 @@ bool Board::can_move_to(
 std::vector<TilePointer>
 Board::valid_steps(TilePointer ptr, Lifted lifted, bool can_leave) const {
   return around(ptr) |
-         std::views::filter([this, ptr, lifted, can_leave](TilePointer n) {
+         views::filter([this, ptr, lifted, can_leave](TilePointer n) {
            return is_empty(n, lifted) && can_move_to(ptr, n, can_leave, lifted);
          }) |
-         std::ranges::to<std::vector>();
+         ranges::to<std::vector>();
 }
 
 std::vector<TilePointer>
@@ -313,10 +320,10 @@ std::vector<TilePointer> Board::queen_steps(TilePointer queen) const {
 }
 
 std::vector<TilePointer> Board::beetle_steps(TilePointer beetle) const {
-  return around(beetle) | std::views::filter([this, beetle](TilePointer n) {
+  return around(beetle) | views::filter([this, beetle](TilePointer n) {
            return has_neighbor(n, beetle);
          }) |
-         std::ranges::to<std::vector>();
+         ranges::to<std::vector>();
 }
 
 std::vector<TilePointer>
@@ -370,7 +377,7 @@ std::vector<TilePointer> Board::ant_steps(TilePointer ant) const {
       continue;
     }
     targets.push_back(current);
-    std::ranges::copy(valid_steps(current, ant), std::back_inserter(pending));
+    ranges::copy(valid_steps(current, ant), std::back_inserter(pending));
   }
 
   return targets;

@@ -1,5 +1,4 @@
 #include <cli/cli.hpp>
-#include <cstdio>
 #include <exception>
 #include <iostream>
 #include <net/listener.h>
@@ -58,9 +57,7 @@ int main(const int argc, const char *const *argv) {
   try {
     return run(argc, argv);
   } catch (const std::exception &e) {
-    std::fputs("Unexpected error: ", stderr);
-    std::fputs(e.what(), stderr);
-    std::fputc('\n', stderr);
+    std::cerr << "Unexpected error: " << e.what() << "\n";
     return EXIT_FAILURE;
   }
 }

@@ -73,6 +73,8 @@ private:
       const proto::Message &echo
   );
   static Member *find_member(Lobby &lobby, const Client *client);
+  void
+  handle_leave_before_end(const Client &client, LobbyMap::iterator lobby_it);
   void close_lobby(LobbyMap::iterator lobby_it);
 
   static void

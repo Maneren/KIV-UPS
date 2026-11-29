@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <utils/format.h>
+#include <utils/match.h>
 #include <variant>
 
 namespace hive {
@@ -181,11 +182,8 @@ template <> struct std::formatter<hive::PlacePiece> : utils::formatter_base {
 
 template <> struct std::formatter<hive::Move> : utils::formatter_base {
   static auto format(const hive::Move &obj, auto &ctx) {
-    return std::visit(
-        [&ctx](const auto &move) {
-          return std::format_to(ctx.out(), "{}", move);
-        },
-        obj
-    );
+    return match::match(obj, [&ctx](const auto &move) {
+      return std::format_to(ctx.out(), "{}", move);
+    });
   }
 };

@@ -33,22 +33,22 @@ proto::Login login(const std::string &nick, const std::string &lobby = "demo") {
 }
 
 proto::Message waiting() {
-  return proto::Message{proto::LobbyStatus{
+  return proto::LobbyStatus{
       .state = proto::LobbyState::Waiting,
       .position = std::nullopt,
-  }};
+  };
 }
 
 proto::Message start(hive::Player color, const std::string &opponent) {
-  return proto::Message{proto::GameStart{.color = color, .opponent = opponent}};
+  return proto::GameStart{.color = color, .opponent = opponent};
 }
 
 proto::Message rejection(proto::RejectCode code) {
-  return proto::Message{proto::Reject{.code = code}};
+  return proto::Reject{.code = code};
 }
 
 proto::Message listing(std::vector<proto::LobbyEntry> entries) {
-  return proto::Message{proto::LobbyList{.entries = std::move(entries)}};
+  return proto::LobbyList{.entries = std::move(entries)};
 }
 
 } // namespace
@@ -202,11 +202,11 @@ TEST(LobbyManagerTest, DuplicateLoginIsRejected) {
 namespace {
 
 proto::Message place_message(hive::TilePointer pos, hive::PieceKind piece) {
-  return proto::Message{proto::Place{.pos = pos, .piece = piece}};
+  return proto::Place{.pos = pos, .piece = piece};
 }
 
 proto::Message game_over(hive::Player winner, proto::EndReason reason) {
-  return proto::Message{proto::GameOver{.winner = winner, .reason = reason}};
+  return proto::GameOver{.winner = winner, .reason = reason};
 }
 
 struct Table {

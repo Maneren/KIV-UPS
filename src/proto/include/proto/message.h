@@ -163,7 +163,7 @@ using Message = std::variant<
     LobbyList>;
 
 struct Frame {
-  std::string frame;
+  std::string data;
 
   bool operator==(const Frame &) const = default;
 };

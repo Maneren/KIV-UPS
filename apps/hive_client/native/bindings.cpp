@@ -5,7 +5,7 @@
 #include <hive/game.h>
 #include <hive/types.h>
 #include <nanobind/nanobind.h>
-#include <variant>
+#include <utils/match.h>
 #include <vector>
 
 namespace nb = nanobind;
@@ -126,25 +126,28 @@ public:
   }
 
   [[nodiscard]] nb::object make_move(const Move &value) const {
-    if (const auto *placement = std::get_if<hive::PlacePiece>(&value)) {
-      return move(
-          PLACE,
-          0,
-          0,
-          placement->pos.p,
-          placement->pos.q,
-          static_cast<int>(placement->piece_kind)
-      );
-    }
-
-    const auto &movement = std::get<hive::MovePiece>(value);
-    return move(
-        MOVE,
-        movement.from.p,
-        movement.from.q,
-        movement.to.p,
-        movement.to.q,
-        static_cast<int>(movement.piece_kind)
+    return match::match(
+        value,
+        [this](const hive::PlacePiece &placement) {
+          return move(
+              PLACE,
+              0,
+              0,
+              placement.pos.p,
+              placement.pos.q,
+              static_cast<int>(placement.piece_kind)
+          );
+        },
+        [this](const hive::MovePiece &movement) {
+          return move(
+              MOVE,
+              movement.from.p,
+              movement.from.q,
+              movement.to.p,
+              movement.to.q,
+              static_cast<int>(movement.piece_kind)
+          );
+        }
     );
   }
 

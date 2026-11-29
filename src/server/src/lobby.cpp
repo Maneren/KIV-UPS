@@ -30,20 +30,14 @@ void LobbyManager::handle_login(
   if (existing == lobbies_.end()) {
     auto &lobby = lobbies_.try_emplace(login.lobby).first->second;
     lobby.name = login.lobby;
-    lobby.members.push_back(
-        Member{
-            .client = client,
-            .nick = login.nick,
-            .color = hive::Player::White,
-        }
-    );
+    lobby.members.emplace_back(client, login.nick, hive::Player::White);
     membership_.emplace(client.get(), login.lobby);
 
     client->send(
-        proto::Message{proto::LobbyStatus{
+        proto::LobbyStatus{
             .state = proto::LobbyState::Waiting,
             .position = std::nullopt,
-        }}
+        }
     );
     return;
   }
@@ -55,13 +49,7 @@ void LobbyManager::handle_login(
     return;
   }
 
-  lobby.members.push_back(
-      Member{
-          .client = client,
-          .nick = login.nick,
-          .color = hive::Player::Black,
-      }
-  );
+  lobby.members.emplace_back(client, login.nick, hive::Player::Black);
   membership_.emplace(client.get(), login.lobby);
   lobby.in_game = true;
   lobby.game = make_game_();
@@ -70,35 +58,23 @@ void LobbyManager::handle_login(
   const auto &guest = lobby.members.at(1);
 
   host.client->send(
-      proto::Message{
-          proto::GameStart{.color = host.color, .opponent = guest.nick}
-      }
+      proto::GameStart{.color = host.color, .opponent = guest.nick}
   );
   guest.client->send(
-      proto::Message{
-          proto::GameStart{.color = guest.color, .opponent = host.nick}
-      }
+      proto::GameStart{.color = guest.color, .opponent = host.nick}
   );
 }
 
 void LobbyManager::handle_place(
     const std::shared_ptr<Client> &client, const proto::Place &place
 ) {
-  play(
-      client,
-      hive::make_placement(place.pos, place.piece),
-      proto::Message{place}
-  );
+  play(client, hive::make_placement(place.pos, place.piece), place);
 }
 
 void LobbyManager::handle_move(
     const std::shared_ptr<Client> &client, const proto::Move &move
 ) {
-  play(
-      client,
-      hive::make_move(move.from, move.to, move.piece),
-      proto::Message{move}
-  );
+  play(client, hive::make_move(move.from, move.to, move.piece), move);
 }
 
 void LobbyManager::play(
@@ -143,10 +119,10 @@ void LobbyManager::play(
   }
 
   if (const auto winner = lobby.game.winner()) {
-    const proto::Message over{proto::GameOver{
+    const proto::GameOver over{
         .winner = *winner,
         .reason = proto::EndReason::Surround,
-    }};
+    };
     for (const auto &member : lobby.members) {
       member.client->send(over);
     }
@@ -190,7 +166,28 @@ void LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
   }
 
   std::ranges::sort(entries, {}, &proto::LobbyEntry::name);
-  client->send(proto::Message{proto::LobbyList{.entries = std::move(entries)}});
+  client->send(proto::LobbyList{.entries = std::move(entries)});
+}
+
+void LobbyManager::handle_leave_before_end(
+    const Client &client, LobbyMap::iterator lobby_it
+) {
+  const auto &lobby = lobby_it->second;
+  const auto opponent =
+      std::ranges::find_if(lobby.members, [&client](auto &entry) {
+        return entry.client.get() != &client;
+      });
+
+  if (!lobby.game.is_over() && opponent != lobby.members.end()) {
+    opponent->client->send(
+        proto::GameOver{
+            .winner = opponent->color,
+            .reason = proto::EndReason::Forfeit,
+        }
+    );
+  }
+
+  close_lobby(lobby_it);
 }
 
 void LobbyManager::handle_leave(Client &client) {
@@ -217,21 +214,7 @@ void LobbyManager::handle_leave(Client &client) {
   }
 
   if (lobby.in_game) {
-    const auto opponent =
-        std::ranges::find_if(lobby.members, [&client](auto &entry) {
-          return entry.client.get() != &client;
-        });
-
-    if (!lobby.game.is_over() && opponent != lobby.members.end()) {
-      opponent->client->send(
-          proto::Message{proto::GameOver{
-              .winner = opponent->color,
-              .reason = proto::EndReason::Forfeit,
-          }}
-      );
-    }
-
-    close_lobby(lobby_it);
+    handle_leave_before_end(client, lobby_it);
     return;
   }
 
@@ -244,7 +227,7 @@ void LobbyManager::handle_leave(Client &client) {
 void LobbyManager::reject(
     const std::shared_ptr<Client> &client, proto::RejectCode code
 ) {
-  client->send(proto::Message{proto::Reject{.code = code}});
+  client->send(proto::Reject{.code = code});
 }
 
 } // namespace server

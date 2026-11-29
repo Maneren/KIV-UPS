@@ -7,7 +7,7 @@
 #include <optional>
 #include <ranges>
 #include <utility>
-#include <variant>
+#include <utils/match.h>
 #include <vector>
 
 namespace hive {
@@ -147,12 +147,15 @@ bool Game::is_legal(const Move &move) const {
     return false;
   }
 
-  if (const auto *placement = std::get_if<PlacePiece>(&move)) {
-    return can_place(placement->piece_kind) && can_place_at(placement->pos);
-  }
-
-  const auto candidates = moves_from(std::get<MovePiece>(move).from);
-  return std::ranges::contains(candidates, move);
+  return match::match(
+      move,
+      [&](const PlacePiece &placement) {
+        return can_place(placement.piece_kind) && can_place_at(placement.pos);
+      },
+      [&](const MovePiece &movement) {
+        return std::ranges::contains(moves_from(movement.from), move);
+      }
+  );
 }
 
 bool Game::submit(const Move &move) {

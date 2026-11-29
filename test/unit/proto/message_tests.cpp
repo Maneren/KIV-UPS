@@ -90,10 +90,10 @@ TEST(ProtoTest, LobbyListEmptyWireFormat) {
 }
 
 TEST(ProtoTest, BareCommandsRoundTrip) {
-  expect_round_trip(proto::Message{proto::RematchVote{}});
-  expect_round_trip(proto::Message{proto::Leave{}});
-  expect_round_trip(proto::Message{proto::ListLobbies{}});
-  expect_round_trip(proto::Message{proto::Ack{}});
+  expect_round_trip(proto::RematchVote{});
+  expect_round_trip(proto::Leave{});
+  expect_round_trip(proto::ListLobbies{});
+  expect_round_trip(proto::Ack{});
   EXPECT_EQ(serde::serialize(proto::Message{proto::Ack{}}), "HIVE ACK\n");
 }
 
@@ -105,42 +105,40 @@ TEST(ProtoTest, AllRejectCodesRoundTrip) {
            proto::RejectCode::IllegalMove,
            proto::RejectCode::BadState,
        }) {
-    expect_round_trip(proto::Message{proto::Reject{.code = code}});
+    expect_round_trip(proto::Reject{.code = code});
   }
 }
 
 TEST(ProtoTest, AllLobbyStatesRoundTrip) {
   expect_round_trip(
-      proto::Message{proto::LobbyStatus{
+      proto::LobbyStatus{
           .state = proto::LobbyState::Waiting,
           .position = std::nullopt,
-      }}
-  );
-  expect_round_trip(
-      proto::Message{
-          proto::LobbyStatus{.state = proto::LobbyState::Queued, .position = 99}
       }
   );
   expect_round_trip(
-      proto::Message{proto::LobbyStatus{
-          .state = proto::LobbyState::Promoted,
-          .position = std::nullopt,
-      }}
+      proto::LobbyStatus{.state = proto::LobbyState::Queued, .position = 99}
   );
   expect_round_trip(
-      proto::Message{proto::LobbyStatus{
+      proto::LobbyStatus{
+          .state = proto::LobbyState::Promoted,
+          .position = std::nullopt,
+      }
+  );
+  expect_round_trip(
+      proto::LobbyStatus{
           .state = proto::LobbyState::RematchWait,
           .position = std::nullopt,
-      }}
+      }
   );
 }
 
 TEST(ProtoTest, NegativeCoordinatesRoundTrip) {
   expect_round_trip(
-      proto::Message{proto::Place{
+      proto::Place{
           .pos = {.p = INT32_MIN, .q = INT32_MAX},
           .piece = hive::PieceKind::Ant,
-      }}
+      }
   );
 }
 
@@ -219,11 +217,11 @@ TEST(ProtoTest, TakeFramePartialAndCoalesced) {
   buffer += "ACE 0 0 Q\nHIVE ACK\n";
   auto first = proto::take_frame(buffer);
   ASSERT_TRUE(std::holds_alternative<proto::Frame>(first));
-  EXPECT_EQ(std::get<proto::Frame>(first).frame, "HIVE PLACE 0 0 Q\n");
+  EXPECT_EQ(std::get<proto::Frame>(first).data, "HIVE PLACE 0 0 Q\n");
 
   auto second = proto::take_frame(buffer);
   ASSERT_TRUE(std::holds_alternative<proto::Frame>(second));
-  EXPECT_EQ(std::get<proto::Frame>(second).frame, "HIVE ACK\n");
+  EXPECT_EQ(std::get<proto::Frame>(second).data, "HIVE ACK\n");
   EXPECT_TRUE(buffer.empty());
 
   EXPECT_TRUE(
@@ -236,38 +234,38 @@ TEST(ProtoTest, TakeFrameIsPureFraming) {
   std::string buffer = "GARBAGE\nHIVE ACK\n";
   auto first = proto::take_frame(buffer);
   ASSERT_TRUE(std::holds_alternative<proto::Frame>(first));
-  EXPECT_EQ(std::get<proto::Frame>(first).frame, "GARBAGE\n");
+  EXPECT_EQ(std::get<proto::Frame>(first).data, "GARBAGE\n");
   EXPECT_FALSE(
-      serde::deserialize<proto::Message>(std::get<proto::Frame>(first).frame)
+      serde::deserialize<proto::Message>(std::get<proto::Frame>(first).data)
           .has_value()
   );
   auto next = proto::take_frame(buffer);
   ASSERT_TRUE(std::holds_alternative<proto::Frame>(next));
-  EXPECT_EQ(std::get<proto::Frame>(next).frame, "HIVE ACK\n");
+  EXPECT_EQ(std::get<proto::Frame>(next).data, "HIVE ACK\n");
   EXPECT_TRUE(buffer.empty());
 
   std::string no_space = "HIVEACK\nHIVE ACK\n";
   first = proto::take_frame(no_space);
   ASSERT_TRUE(std::holds_alternative<proto::Frame>(first));
   EXPECT_FALSE(
-      serde::deserialize<proto::Message>(std::get<proto::Frame>(first).frame)
+      serde::deserialize<proto::Message>(std::get<proto::Frame>(first).data)
           .has_value()
   );
   next = proto::take_frame(no_space);
   ASSERT_TRUE(std::holds_alternative<proto::Frame>(next));
-  EXPECT_EQ(std::get<proto::Frame>(next).frame, "HIVE ACK\n");
+  EXPECT_EQ(std::get<proto::Frame>(next).data, "HIVE ACK\n");
 
   std::string blank = "\nHIVE ACK\n";
   first = proto::take_frame(blank);
   ASSERT_TRUE(std::holds_alternative<proto::Frame>(first));
-  EXPECT_EQ(std::get<proto::Frame>(first).frame, "\n");
+  EXPECT_EQ(std::get<proto::Frame>(first).data, "\n");
   EXPECT_FALSE(
-      serde::deserialize<proto::Message>(std::get<proto::Frame>(first).frame)
+      serde::deserialize<proto::Message>(std::get<proto::Frame>(first).data)
           .has_value()
   );
   next = proto::take_frame(blank);
   ASSERT_TRUE(std::holds_alternative<proto::Frame>(next));
-  EXPECT_EQ(std::get<proto::Frame>(next).frame, "HIVE ACK\n");
+  EXPECT_EQ(std::get<proto::Frame>(next).data, "HIVE ACK\n");
 }
 
 TEST(ProtoTest, TakeFrameEnforcesLineCap) {
@@ -283,5 +281,5 @@ TEST(ProtoTest, TakeFrameEnforcesLineCap) {
   );
   auto next = proto::take_frame(capped);
   ASSERT_TRUE(std::holds_alternative<proto::Frame>(next));
-  EXPECT_EQ(std::get<proto::Frame>(next).frame, "HIVE ACK\n");
+  EXPECT_EQ(std::get<proto::Frame>(next).data, "HIVE ACK\n");
 }
