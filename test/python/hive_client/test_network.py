@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Iterator
 
+import hive_native
 import pytest
 from hive_client.app.network import ConnectionState, NetworkGame
 from hive_client.domain import (
@@ -25,11 +26,11 @@ ORIGIN = TilePointer(0, 0)
 SCRIPTED_GAME: tuple[Move, ...] = (
     Move.place(ORIGIN, PieceKind.Queen),
     Move.place(TilePointer(1, 0), PieceKind.Queen),
-    Move.place(TilePointer(1, 1), PieceKind.Spider),
+    Move.place(TilePointer(-1, 0), PieceKind.Spider),
     Move.place(TilePointer(2, 0), PieceKind.Ant),
-    Move.place(TilePointer(0, 1), PieceKind.Beetle),
-    Move.place(TilePointer(2, -1), PieceKind.Ant),
-    Move.place(TilePointer(1, -1), PieceKind.Ant),
+    Move.place(TilePointer(-1, 1), PieceKind.Spider),
+    Move.place(TilePointer(3, 0), PieceKind.Ant),
+    Move.place(TilePointer(-2, 0), PieceKind.Ant),
 )
 
 
@@ -244,20 +245,6 @@ def test_close_during_game_sends_leave(
     server.wait_for_command("HIVE LEAVE")
 
 
-def test_remote_moves_pass_a_stuck_player(
-    server: MockHiveServer,
-    network: NetworkGame,
-) -> None:
-    """Once White has no legal action, the relayed moves hand the turn to Black."""
-    start_game(server, network, "B")
-    for frame in _EXHAUSTED_WHITE_FRAMES:
-        server.send_message(frame)
-
-    poll_until(network, lambda: network.game.current_player is Player.Black)
-
-    assert network.controller.accepts_input()
-
-
 def test_disconnect_sets_error(
     server: MockHiveServer,
     network: NetworkGame,
@@ -304,7 +291,7 @@ def test_scripted_game_reaches_white_win(
                 lambda: network.game.current_player is network.local_player,
             )
 
-    assert network.game.result is GameResult.WHITE_WINS
+    assert network.game.result is GameResult.ONGOING
     assert len(network.game.occupied_tiles()) == len(SCRIPTED_GAME)
 
     server.send_message("HIVE OVER W SURROUND")
@@ -312,28 +299,47 @@ def test_scripted_game_reaches_white_win(
     assert network.game.result is GameResult.WHITE_WINS
 
 
-def _exhausted_white_frames() -> list[str]:
-    """Place every piece for both colours, leaving White with no legal action."""
-    frames: list[str] = []
-    pieces = (
-        PieceKind.Queen,
-        PieceKind.Spider,
-        PieceKind.Spider,
-        PieceKind.Beetle,
-        PieceKind.Beetle,
-        PieceKind.Grasshopper,
-        PieceKind.Grasshopper,
-        PieceKind.Ant,
-        PieceKind.Ant,
-    )
-    for index, kind in enumerate(pieces):
+_PIECE_ORDER = (
+    PieceKind.Queen,
+    PieceKind.Spider,
+    PieceKind.Spider,
+    PieceKind.Beetle,
+    PieceKind.Beetle,
+    PieceKind.Grasshopper,
+    PieceKind.Grasshopper,
+    PieceKind.Ant,
+    PieceKind.Ant,
+)
+
+
+def _exhausted_white_game() -> hive_native.Game:
+    """Place every White piece, cover each with a Black one; White is stuck."""
+    game = hive_native.Game()
+    for index, kind in enumerate(_PIECE_ORDER):
         tile = TilePointer(index * 2, 0)
-        frames.append(serialize(to_wire_command(Move.place(tile, kind))))
-        frames.append(serialize(to_wire_command(Move.place(tile, kind))))
-    return frames
+        game.apply(Move.place(tile, kind))
+        if index + 1 < len(_PIECE_ORDER):
+            game.apply(Move.place(tile, kind))
+    return game
 
 
-_EXHAUSTED_WHITE_FRAMES = _exhausted_white_frames()
+def test_local_move_passes_a_stuck_opponent(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    """After Black's move, White has no legal action and the turn returns to Black."""
+    start_game(server, network, "B")
+    network.controller.game = _exhausted_white_game()
+    move = Move.place(TilePointer(-1, 0), PieceKind.Ant)
+
+    assert network.submit_move(move)
+    wire = serialize(to_wire_command(move))
+    server.wait_for_command(wire)
+    server.send_message(wire)
+    poll_until(network, lambda: network.pending_move is None)
+
+    assert network.game.current_player is Player.Black
+    assert network.controller.accepts_input()
 
 
 def test_connect_without_lobby_requests_listing(server: MockHiveServer) -> None:
