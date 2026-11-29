@@ -35,10 +35,11 @@ public:
   [[nodiscard]] std::vector<Move> legal_moves() const;
   [[nodiscard]] bool has_legal_move() const;
   [[nodiscard]] bool queen_required() const;
-  [[nodiscard]] PlayerPiecesMap placeable_pieces() const;
   [[nodiscard]] bool can_place(PieceKind kind) const;
   [[nodiscard]] bool can_place_at(TilePointer ptr) const;
   [[nodiscard]] std::vector<TilePointer> placement_targets() const;
+  [[nodiscard]] std::vector<TilePointer> clickable_tiles() const;
+  [[nodiscard]] std::vector<TilePointer> movable_tiles() const;
   [[nodiscard]] bool can_move_from(TilePointer ptr) const;
   [[nodiscard]] std::vector<Move> moves_from(TilePointer ptr) const;
   [[nodiscard]] bool is_legal(const Move &move) const;
@@ -55,6 +56,7 @@ private:
 
   void check_win();
 
+  [[nodiscard]] PlayerPiecesMap placeable_pieces() const;
   [[nodiscard]] std::size_t turns_taken(Player player) const noexcept;
 
   Board _board;

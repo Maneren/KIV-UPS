@@ -1,13 +1,11 @@
 #include <hive/game.h>
 
 #include <algorithm>
-#include <cstdint>
+#include <cstddef>
 #include <hive/board.h>
 #include <hive/types.h>
 #include <optional>
 #include <ranges>
-#include <tuple>
-#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -18,42 +16,6 @@ namespace {
 
 Player other(Player player) {
   return player == Player::White ? Player::Black : Player::White;
-}
-
-auto move_key(const Move &move) {
-  return std::visit(
-      [](const auto &value) {
-        using T = std::decay_t<decltype(value)>;
-        const auto kind = static_cast<std::uint8_t>(value.piece_kind);
-
-        if constexpr (std::is_same_v<T, MovePiece>) {
-          return std::tuple{
-              0,
-              value.from.p,
-              value.from.q,
-              value.to.p,
-              value.to.q,
-              kind,
-          };
-        } else {
-          return std::tuple{
-              1,
-              value.pos.p,
-              value.pos.q,
-              value.pos.p,
-              value.pos.q,
-              kind,
-          };
-        }
-      },
-      move
-  );
-}
-
-void sort_moves(std::vector<Move> &moves) {
-  std::ranges::sort(moves, [](const Move &lhs, const Move &rhs) {
-    return move_key(lhs) < move_key(rhs);
-  });
 }
 
 } // namespace
@@ -95,17 +57,13 @@ void Game::reset() {
 void Game::set_result(GameResult result) noexcept { _result = result; }
 
 std::vector<Move> Game::legal_moves() const {
-  auto moves = _board.moves_for_player(_current_player, placeable_pieces()) |
-               std::ranges::to<std::vector>();
-  sort_moves(moves);
+  auto moves = _board.moves_for_player(_current_player, placeable_pieces());
+  std::ranges::sort(moves);
   return moves;
 }
 
 bool Game::has_legal_move() const {
-  return std::ranges::any_of(
-      _board.moves_for_player(_current_player, placeable_pieces()),
-      [](const Move & /*move*/) { return true; }
-  );
+  return !_board.moves_for_player(_current_player, placeable_pieces()).empty();
 }
 
 bool Game::queen_required() const {
@@ -115,13 +73,11 @@ bool Game::queen_required() const {
 
 PlayerPiecesMap Game::placeable_pieces() const {
   auto pieces = _board.remaining(_current_player);
-  if (!queen_required()) {
-    return pieces;
-  }
-
-  for (auto &[kind, count] : pieces) {
-    if (kind != PieceKind::Queen) {
-      count = 0;
+  if (queen_required()) {
+    for (auto &[kind, count] : pieces) {
+      if (kind != PieceKind::Queen) {
+        count = 0;
+      }
     }
   }
   return pieces;
@@ -136,8 +92,8 @@ bool Game::can_place_at(TilePointer ptr) const {
   if (is_over()) {
     return false;
   }
-  if (_board.is_empty_all()) {
-    return ptr == TilePointer{.p = 0, .q = 0};
+  if (_board.is_empty()) {
+    return ptr == ORIGIN;
   }
   return _board.can_player_place_at(_current_player, ptr);
 }
@@ -146,30 +102,34 @@ std::vector<TilePointer> Game::placement_targets() const {
   if (is_over()) {
     return {};
   }
-  if (_board.is_empty_all()) {
-    const auto remaining = _board.remaining(_current_player);
-    const bool has_pieces =
-        std::ranges::any_of(remaining, [](const auto &entry) {
-          return entry.second > 0;
-        });
-    if (!has_pieces) {
-      return {};
-    }
-    return {TilePointer{.p = 0, .q = 0}};
+  if (!_board.is_empty()) {
+    return _board.valid_placements(_current_player);
   }
 
-  auto targets =
-      _board.valid_placements(_current_player) | std::ranges::to<std::vector>();
-  std::ranges::sort(targets, [](TilePointer lhs, TilePointer rhs) {
-    return std::pair{lhs.p, lhs.q} < std::pair{rhs.p, rhs.q};
+  const auto supply = _board.remaining(_current_player);
+  const bool has_pieces = std::ranges::any_of(supply, [](const auto &entry) {
+    return entry.second > 0;
   });
-  return targets;
+  return has_pieces ? std::vector{ORIGIN} : std::vector<TilePointer>{};
+}
+
+std::vector<TilePointer> Game::clickable_tiles() const {
+  if (_board.is_empty()) {
+    return {ORIGIN};
+  }
+  return std::ranges::to<std::vector>(_board.tiles_around_hive());
+}
+
+std::vector<TilePointer> Game::movable_tiles() const {
+  const auto tiles = _board.occupied_tiles();
+  return tiles | std::views::filter([this](TilePointer ptr) {
+           return can_move_from(ptr);
+         }) |
+         std::ranges::to<std::vector>();
 }
 
 bool Game::can_move_from(TilePointer ptr) const {
-  return !is_over() && !_board.is_empty(ptr) &&
-         _board.get_top(ptr).owner == _current_player &&
-         _board.can_player_move(_current_player, ptr);
+  return !is_over() && _board.can_player_move(_current_player, ptr);
 }
 
 std::vector<Move> Game::moves_from(TilePointer ptr) const {
@@ -177,9 +137,8 @@ std::vector<Move> Game::moves_from(TilePointer ptr) const {
     return {};
   }
 
-  auto moves = _board.moves_for_piece(ptr, _board.get_top(ptr)) |
-               std::ranges::to<std::vector>();
-  sort_moves(moves);
+  auto moves = _board.moves_for_piece(ptr, _board.get_top(ptr));
+  std::ranges::sort(moves);
   return moves;
 }
 
@@ -192,9 +151,8 @@ bool Game::is_legal(const Move &move) const {
     return can_place(placement->piece_kind) && can_place_at(placement->pos);
   }
 
-  const auto &movement = std::get<MovePiece>(move);
-  const auto candidates = moves_from(movement.from);
-  return std::ranges::find(candidates, move) != candidates.end();
+  const auto candidates = moves_from(std::get<MovePiece>(move).from);
+  return std::ranges::contains(candidates, move);
 }
 
 bool Game::submit(const Move &move) {
@@ -217,7 +175,7 @@ std::size_t Game::turns_taken(Player player) const noexcept {
 }
 
 bool Game::pass_if_stuck() {
-  if (is_over() || _board.is_empty_all() || has_legal_move()) {
+  if (is_over() || _board.is_empty() || has_legal_move()) {
     return false;
   }
   _current_player = other(_current_player);
@@ -225,21 +183,13 @@ bool Game::pass_if_stuck() {
 }
 
 std::optional<TilePointer> Game::queen_position(Player player) const {
-  for (const auto &[ptr, piece] : _board.pieces()) {
-    if (piece.owner == player && piece.kind == PieceKind::Queen) {
-      return ptr;
-    }
-  }
-  return std::nullopt;
+  return _board.find_top(Piece{.kind = PieceKind::Queen, .owner = player});
 }
 
 void Game::check_win() {
   for (const auto player : {Player::White, Player::Black}) {
-    const auto queen_pos = queen_position(player);
-    if (!queen_pos.has_value()) {
-      continue;
-    }
-    if (_board.surrounding_count(*queen_pos) == DIRECTIONS.size()) {
+    const auto queen = queen_position(player);
+    if (queen && _board.surrounding_count(*queen) == DIRECTIONS.size()) {
       _result = player == Player::White ? GameResult::BlackWins
                                         : GameResult::WhiteWins;
       return;

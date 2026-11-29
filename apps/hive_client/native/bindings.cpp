@@ -1,12 +1,10 @@
-#include <algorithm>
 #include <cstddef>
 #include <format>
+#include <hive/board.h>
 #include <hive/errors.h>
 #include <hive/game.h>
 #include <hive/types.h>
-#include <limits>
 #include <nanobind/nanobind.h>
-#include <utility>
 #include <variant>
 #include <vector>
 
@@ -26,103 +24,74 @@ using hive::TilePointer;
 constexpr std::size_t MOVE_RECORD_SIZE = 6;
 constexpr int PLACE = 0;
 constexpr int MOVE = 1;
+constexpr int MAX_PLAYER = 1;
+constexpr int MAX_PIECE_KIND = static_cast<int>(hive::NUMBER_OF_PIECES) - 1;
+constexpr int MAX_RESULT = static_cast<int>(GameResult::Draw);
 
-int read_int(const nb::tuple &record, std::size_t index, const char *what) {
+template <typename T> T read_int(const nb::object &value, const char *what) {
   try {
-    return nb::cast<int>(record[index]);
-  } catch (const nb::cast_error &) {
-    throw nb::value_error(std::format("{} must be an integer", what).c_str());
-  }
-}
-
-Coordinate read_coordinate(const nb::object &value, const char *what) {
-  long long coordinate = 0;
-  try {
-    coordinate = nb::cast<long long>(value);
-  } catch (const nb::cast_error &) {
-    throw nb::type_error(std::format("{} must be an integer", what).c_str());
-  }
-
-  if (coordinate < std::numeric_limits<Coordinate>::min() ||
-      coordinate > std::numeric_limits<Coordinate>::max()) {
-    throw nb::value_error(std::format("{} is out of range", what).c_str());
-  }
-
-  return static_cast<Coordinate>(coordinate);
-}
-
-int read_enum_value(const nb::object &value, const char *what) {
-  try {
-    return nb::cast<int>(value);
+    return nb::cast<T>(value);
   } catch (const nb::cast_error &) {
     throw nb::type_error(std::format("{} must be an integer", what).c_str());
   }
 }
 
-void check_range(int value, int min, int max, const char *what) {
-  if (value < min || value > max) {
+template <typename Enum>
+Enum read_enum(const nb::object &value, int max, const char *what) {
+  const auto raw = read_int<int>(value, what);
+  if (raw < 0 || raw > max) {
     throw nb::value_error(
-        std::format("{} must be between {} and {}", what, min, max).c_str()
+        std::format("{} must be between 0 and {}", what, max).c_str()
     );
   }
-}
-
-Player read_player(const nb::object &value) {
-  const int player = read_enum_value(value, "player");
-  check_range(player, 0, 1, "player");
-  return static_cast<Player>(player);
-}
-
-PieceKind read_piece_kind(const nb::object &value) {
-  const int kind = read_enum_value(value, "piece_kind");
-  check_range(
-      kind, 0, static_cast<int>(hive::NUMBER_OF_PIECES) - 1, "piece_kind"
-  );
-  return static_cast<PieceKind>(kind);
+  return static_cast<Enum>(raw);
 }
 
 TilePointer read_tile(const nb::object &value) {
   return {
-      .p = read_coordinate(value.attr("p"), "p"),
-      .q = read_coordinate(value.attr("q"), "q"),
+      .p = read_int<Coordinate>(value.attr("p"), "p"),
+      .q = read_int<Coordinate>(value.attr("q"), "q"),
   };
 }
 
 Move read_move(const nb::tuple &record) {
-  if (nb::len(record) != MOVE_RECORD_SIZE) {
+  if (record.size() != MOVE_RECORD_SIZE) {
     throw nb::value_error("move record must have 6 elements");
   }
 
-  const int type = read_int(record, 0, "move type");
-  const auto from_p = read_coordinate(record[1], "from_p");
-  const auto from_q = read_coordinate(record[2], "from_q");
-  const auto to_p = read_coordinate(record[3], "to_p");
-  const auto to_q = read_coordinate(record[4], "to_q");
-  const auto kind = read_piece_kind(record[5]);
-
-  const auto to = TilePointer{.p = to_p, .q = to_q};
+  const auto type = read_int<int>(record[0], "move type");
+  const auto from = TilePointer{
+      .p = read_int<Coordinate>(record[1], "from_p"),
+      .q = read_int<Coordinate>(record[2], "from_q"),
+  };
+  const auto to = TilePointer{
+      .p = read_int<Coordinate>(record[3], "to_p"),
+      .q = read_int<Coordinate>(record[4], "to_q"),
+  };
+  const auto kind =
+      read_enum<PieceKind>(record[5], MAX_PIECE_KIND, "piece_kind");
 
   if (type == PLACE) {
     return hive::make_placement(to, kind);
   }
   if (type == MOVE) {
-    return hive::make_move(TilePointer{.p = from_p, .q = from_q}, to, kind);
+    return hive::make_move(from, to, kind);
   }
 
   throw nb::value_error("move type must be 0 (place) or 1 (move)");
 }
-template <typename Projection = std::identity>
-nb::list make_list(
-    const std::ranges::input_range auto &rng, const Projection &projection = {}
-) {
+
+template <typename Range, typename Convert>
+nb::list to_list(const Range &range, const Convert &convert) {
   nb::list result;
-  for (const auto &value : rng) {
-    result.append(projection(value));
+  for (const auto &value : range) {
+    result.append(convert(value));
   }
   return result;
 }
 
-struct PyTypes {
+class PyTypes {
+public:
   PyTypes()
       : tile_pointer(import_attr("hive_client.domain.geometry", "TilePointer")),
         move(import_attr("hive_client.domain.moves", "Move")),
@@ -131,12 +100,13 @@ struct PyTypes {
         player(import_attr("hive_client.domain.pieces", "Player")),
         game_result(import_attr("hive_client.domain.game", "GameResult")) {}
 
-  static nb::object import_attr(const char *module, const char *name) {
-    return nb::module_::import_(module).attr(name);
-  }
-
   [[nodiscard]] nb::object make_tile(TilePointer ptr) const {
     return tile_pointer(ptr.p, ptr.q);
+  }
+
+  [[nodiscard]] nb::list
+  make_tiles(const std::vector<TilePointer> &tiles) const {
+    return to_list(tiles, [this](TilePointer ptr) { return make_tile(ptr); });
   }
 
   [[nodiscard]] nb::object make_player(Player value) const {
@@ -178,26 +148,11 @@ struct PyTypes {
     );
   }
 
-  template <typename Range>
-  [[nodiscard]] nb::set make_tile_set(const Range &tiles) const {
-    nb::set result;
-    for (const auto tile : tiles) {
-      result.add(make_tile(tile));
-    }
-    return result;
-  }
-
-  [[nodiscard]] nb::list make_tile_list(std::vector<TilePointer> tiles) const {
-    std::ranges::sort(tiles);
-
-    return make_list(tiles, [this](auto tile) { return make_tile(tile); });
-  }
-
-  [[nodiscard]] nb::list make_moves(const std::vector<Move> &moves) const {
-    return make_list(moves, [this](auto tile) { return make_move(tile); });
-  }
-
 private:
+  static nb::object import_attr(const char *module, const char *name) {
+    return nb::module_::import_(module).attr(name);
+  }
+
   nb::object tile_pointer;
   nb::object move;
   nb::object piece;
@@ -218,9 +173,6 @@ NB_MODULE(hive_native, m) {
   [[maybe_unused]] const auto illegal_move_error =
       // NOLINTNEXTLINE(bugprone-unused-raii, bugprone-throw-keyword-missing)
       nb::exception<hive::IllegalMoveError>(m, "IllegalMoveError", hive_error);
-  [[maybe_unused]] const auto empty_tile_error =
-      // NOLINTNEXTLINE(bugprone-unused-raii, bugprone-throw-keyword-missing)
-      nb::exception<hive::EmptyTileError>(m, "EmptyTileError", hive_error);
 
   nb::class_<Game>(m, "Game")
       .def(nb::init<>())
@@ -235,54 +187,39 @@ NB_MODULE(hive_native, m) {
           [types](const Game &game) { return types.make_result(game.result()); }
       )
       .def(
-          "is_empty_all",
-          [](const Game &game) { return game.board().is_empty_all(); }
-      )
-      .def(
           "stacks",
           [types](const Game &game) {
-            return make_list(game.board().stacks(), [types](const auto &stack) {
-              auto pieces = make_list(stack.pieces, [types](const auto &piece) {
-                return types.make_piece(piece);
-              });
-              return nb::make_tuple(types.make_tile(stack.ptr), pieces);
-            });
-          }
-      )
-      .def(
-          "occupied_tiles",
-          [types](const Game &game) {
-            return types.make_tile_set(game.board().occupied_tiles());
-          }
-      )
-      .def(
-          "tiles_around_hive",
-          [types](const Game &game) {
-            return types.make_tile_set(game.board().tiles_around_hive());
+            return to_list(
+                game.board().stacks(), [types](const hive::StackView &stack) {
+                  return nb::make_tuple(
+                      types.make_tile(stack.ptr),
+                      to_list(stack.pieces, [types](const Piece &piece) {
+                        return types.make_piece(piece);
+                      })
+                  );
+                }
+            );
           }
       )
       .def(
           "top",
-          [types](const Game &game, const nb::object &tile) {
-            return types.make_piece(game.board().get_top(read_tile(tile)));
-          }
-      )
-      .def(
-          "is_empty",
-          [](const Game &game, const nb::object &tile) {
-            return game.board().is_empty(read_tile(tile));
+          [types](const Game &game, const nb::object &tile) -> nb::object {
+            const auto ptr = read_tile(tile);
+            if (game.board().is_empty(ptr)) {
+              return nb::none();
+            }
+            return types.make_piece(game.board().get_top(ptr));
           }
       )
       .def(
           "remaining",
           [types](const Game &game, const nb::object &player) {
-            const auto remaining = game.board().remaining(read_player(player));
-
             nb::dict result;
-            for (std::size_t kind = 0; kind < hive::NUMBER_OF_PIECES; ++kind) {
-              const auto it = remaining.find(static_cast<PieceKind>(kind));
-              result[types.make_piece_kind(static_cast<PieceKind>(kind))] =
-                  it == remaining.end() ? 0 : static_cast<int>(it->second);
+            const auto supply = game.board().remaining(
+                read_enum<Player>(player, MAX_PLAYER, "player")
+            );
+            for (const auto &[kind, count] : supply) {
+              result[types.make_piece_kind(kind)] = count;
             }
             return result;
           }
@@ -290,31 +227,44 @@ NB_MODULE(hive_native, m) {
       .def(
           "has_placed_queen",
           [](const Game &game, const nb::object &player) {
-            return game.board().has_placed_queen(read_player(player));
+            return game.board().has_placed_queen(
+                read_enum<Player>(player, MAX_PLAYER, "player")
+            );
           }
       )
       .def(
           "can_place",
           [](const Game &game, const nb::object &kind) {
-            return game.can_place(read_piece_kind(kind));
-          }
-      )
-      .def(
-          "can_move_from",
-          [](const Game &game, const nb::object &tile) {
-            return game.can_move_from(read_tile(tile));
+            return game.can_place(
+                read_enum<PieceKind>(kind, MAX_PIECE_KIND, "piece_kind")
+            );
           }
       )
       .def(
           "placement_targets",
           [types](const Game &game) {
-            return types.make_tile_list(game.placement_targets());
+            return types.make_tiles(game.placement_targets());
+          }
+      )
+      .def(
+          "clickable_tiles",
+          [types](const Game &game) {
+            return types.make_tiles(game.clickable_tiles());
+          }
+      )
+      .def(
+          "movable_tiles",
+          [types](const Game &game) {
+            return types.make_tiles(game.movable_tiles());
           }
       )
       .def(
           "moves_from",
           [types](const Game &game, const nb::object &tile) {
-            return types.make_moves(game.moves_from(read_tile(tile)));
+            return to_list(
+                game.moves_from(read_tile(tile)),
+                [types](const Move &move) { return types.make_move(move); }
+            );
           }
       )
       .def(
@@ -333,8 +283,6 @@ NB_MODULE(hive_native, m) {
       .def("clone", &Game::clone)
       .def("reset", &Game::reset)
       .def("set_result", [](Game &game, const nb::object &result) {
-        const int value = read_enum_value(result, "result");
-        check_range(value, 0, static_cast<int>(GameResult::Draw), "result");
-        game.set_result(static_cast<GameResult>(value));
+        game.set_result(read_enum<GameResult>(result, MAX_RESULT, "result"));
       });
 }

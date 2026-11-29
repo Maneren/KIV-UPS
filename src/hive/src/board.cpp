@@ -1,252 +1,113 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <format>
-#include <generator>
 #include <hive/board.h>
 #include <hive/errors.h>
 #include <hive/types.h>
 #include <iterator>
-#include <map>
 #include <optional>
-#include <queue>
 #include <ranges>
-#include <stack>
+#include <set>
 #include <unordered_set>
 #include <utility>
-#include <utils/match.h>
+#include <variant>
 #include <vector>
 
 namespace hive {
 
 namespace {
-std::generator<TilePointer> neighboring_cells(TilePointer ptr) {
-  for (const auto &[p, q] : DIRECTIONS) {
-    co_yield {.p = ptr.p + p, .q = ptr.q + q};
-  }
+
+constexpr std::size_t SPIDER_STEPS = 3;
+
+auto around(TilePointer ptr) {
+  return DIRECTIONS |
+         std::views::transform([ptr](Direction dir) { return ptr + dir; });
 }
+
 } // namespace
 
-std::generator<TilePointer> Board::empty_neighbors(
-    TilePointer ptr, std::optional<TilePointer> ignored
-) const {
-  for (const auto neighbor : neighboring_cells(ptr)) {
-    if (is_empty(neighbor, ignored)) {
-      co_yield neighbor;
-    }
-  }
-}
-
-std::generator<TilePointer>
-Board::neighbors(TilePointer ptr, std::optional<TilePointer> ignored) const {
-  for (const auto neighbor : neighboring_cells(ptr)) {
-    if (!is_empty(neighbor, ignored)) {
-      co_yield neighbor;
-    }
-  }
-}
-
-bool Board::tile_belongs_to_player(
-    TilePointer ptr, Player player, std::optional<TilePointer> ignored
-) const {
-  return get_top(ptr, ignored).owner == player;
-}
-
-bool Board::neighbors_only_players(
-    TilePointer ptr, Player player, std::optional<TilePointer> ignored
-) const {
-  return std::ranges::all_of(
-      neighbors(ptr, ignored), [player, ignored, this](TilePointer neighbor) {
-        return tile_belongs_to_player(neighbor, player, ignored);
-      }
-  );
-}
-
-std::unordered_set<TilePointer>
-Board::tiles_around_hive(std::optional<TilePointer> ignored) const {
-  std::unordered_set<TilePointer> tiles;
-
-  for (const auto &entry : data) {
-    if (is_empty(entry.first, ignored)) {
-      continue;
-    }
-
-    for (const auto neighbor_ptr : empty_neighbors(entry.first, ignored)) {
-      tiles.insert(neighbor_ptr);
-    }
-  }
-
-  return tiles;
-}
-
-bool Board::can_player_place_at(Player player, TilePointer ptr) const {
-  const auto adjacent_to_hive =
-      std::ranges::any_of(neighboring_cells(ptr), [this](TilePointer neighbor) {
-        return !is_empty(neighbor);
-      });
-
-  return is_empty(ptr) && adjacent_to_hive &&
-         (!has_placed(player) || neighbors_only_players(ptr, player));
-}
-
-std::generator<TilePointer> Board::valid_placements(Player player) const {
-  for (const auto &ptr : tiles_around_hive()) {
-    if (can_player_place_at(player, ptr)) {
-      co_yield ptr;
-    }
-  }
-}
-
-std::generator<Move>
-Board::moves_for_piece(TilePointer pos, Piece piece) const {
-  constexpr std::array<
-      std::generator<Move> (hive::Board::*)(TilePointer) const,
-      NUMBER_OF_PIECES>
-      PIECE_HANDLERS{
-          &Board::queens_moves,
-          &Board::spider_moves,
-          &Board::beetle_moves,
-          &Board::grasshopper_moves,
-          &Board::ant_moves,
-  };
-
-  const auto &handler =
-      PIECE_HANDLERS.at(static_cast<std::uint8_t>(piece.kind));
-
-  for (const auto piece_move : (this->*handler)(pos)) {
-    co_yield piece_move;
-  }
-}
-
-std::generator<Move>
-Board::moves_for_player(Player player, PlayerPiecesMap pieces) const {
-  for (const auto placement_ptr : valid_placements(player)) {
-    for (const auto [piece_kind, count] : pieces) {
-      if (count == 0) {
-        continue;
-      }
-
-      co_yield Move{PlacePiece{.pos = placement_ptr, .piece_kind = piece_kind}};
-    }
-  }
-
-  if (has_placed_queen(player)) {
-    for (const auto [pos, piece] : moveable_pieces_for(player)) {
-      for (const auto piece_move : moves_for_piece(pos, piece)) {
-        co_yield piece_move;
-      }
-    }
-  }
-}
-
-std::generator<std::pair<TilePointer, Piece>>
-Board::pieces(std::optional<TilePointer> ignored) const {
-  for (const auto &entry : data) {
-    if (is_empty(entry.first, ignored)) {
-      continue;
-    }
-
-    co_yield {entry.first, get_top(entry.first, ignored)};
-  }
-}
-
-std::generator<std::pair<TilePointer, Piece>>
-Board::players_tiles(Player player, std::optional<TilePointer> ignored) const {
-  for (const auto &entry : data) {
-    if (is_empty(entry.first, ignored)) {
-      continue;
-    }
-
-    const auto top = get_top(entry.first, ignored);
-    if (top.owner != player) {
-      continue;
-    }
-
-    co_yield {entry.first, top};
-  }
-}
-
-Direction rotate_left(Direction dir) {
-  return {dir.first + dir.second, -dir.first};
-}
-
-Direction rotate_right(Direction dir) {
-  return {-dir.second, dir.first + dir.second};
-}
-
-const std::vector<Piece> &Board::get(TilePointer ptr) const {
-  const auto it = data.find(ptr);
-  if (it == data.end()) {
+Piece Board::get_top(TilePointer ptr, Lifted lifted) const {
+  const auto count = height(ptr, lifted);
+  if (count == 0) {
     throw EmptyTileError(std::format("No pieces at position {}", ptr));
   }
-  return it->second;
-}
-
-Piece Board::get_top(
-    TilePointer ptr, std::optional<TilePointer> ignored
-) const {
-  const auto &stack = get(ptr);
-  if (ignored == ptr) {
-    // Top piece is treated as absent; reveal the covered one.
-    if (stack.size() <= 1) {
-      throw EmptyTileError(std::format("No pieces below top at {}", ptr));
-    }
-    return stack.at(stack.size() - 2);
-  }
-  if (stack.empty()) {
-    throw EmptyTileError(std::format("No pieces at position {}", ptr));
-  }
-  return stack.back();
+  return data.at(ptr)[count - 1];
 }
 
 bool Board::is_empty() const { return data.empty(); }
 
-bool Board::is_empty_all() const { return is_empty(); }
+bool Board::is_empty(TilePointer ptr, Lifted lifted) const {
+  return height(ptr, lifted) == 0;
+}
 
 std::vector<StackView> Board::stacks() const {
-  std::vector<StackView> result;
-  result.reserve(data.size());
+  auto result = data | std::views::transform([](const auto &entry) {
+                  return StackView{.ptr = entry.first, .pieces = entry.second};
+                }) |
+                std::ranges::to<std::vector>();
 
-  for (const auto &[ptr, pieces] : data) {
-    result.push_back({.ptr = ptr, .pieces = pieces});
-  }
-
-  std::ranges::sort(result, {}, [](const StackView &stack) {
-    return std::pair{stack.ptr.p, stack.ptr.q};
-  });
-
+  std::ranges::sort(result, {}, &StackView::ptr);
   return result;
 }
 
 std::vector<TilePointer> Board::occupied_tiles() const {
   auto tiles = data | std::views::keys | std::ranges::to<std::vector>();
-  std::ranges::sort(tiles, [](TilePointer lhs, TilePointer rhs) {
-    return std::pair{lhs.p, lhs.q} < std::pair{rhs.p, rhs.q};
-  });
+  std::ranges::sort(tiles);
   return tiles;
+}
+
+std::set<TilePointer> Board::tiles_around_hive() const {
+  std::set<TilePointer> tiles;
+  for (const auto ptr : data | std::views::keys) {
+    tiles.insert(ptr);
+    tiles.insert_range(around(ptr));
+  }
+  return tiles;
+}
+
+std::optional<TilePointer> Board::find_top(Piece piece) const {
+  const auto it = std::ranges::find_if(data, [piece](const auto &entry) {
+    return entry.second.back() == piece;
+  });
+  if (it == data.end()) {
+    return std::nullopt;
+  }
+  return it->first;
 }
 
 PlayerPiecesMap Board::remaining(Player player) const {
   return player_pieces.at(player);
 }
 
-std::size_t Board::surrounding_count(TilePointer ptr) const {
-  return static_cast<std::size_t>(std::ranges::distance(neighbors(ptr)));
+bool Board::has_placed_queen(Player player) const {
+  return remaining(player).at(PieceKind::Queen) == 0;
 }
 
-bool Board::is_empty(
-    TilePointer ptr, std::optional<TilePointer> ignored
-) const {
-  const auto it = data.find(ptr);
-  if (it == data.end() || it->second.empty()) {
-    return true;
-  }
-  // An ignored top piece is treated as absent; covered pieces stay.
-  if (ignored == ptr) {
-    return it->second.size() <= 1;
-  }
-  return false;
+bool Board::can_player_place(Player player, PieceKind kind) const {
+  return remaining(player).at(kind) > 0;
+}
+
+bool Board::can_player_place_at(Player player, TilePointer ptr) const {
+  const auto touches_hive =
+      std::ranges::any_of(around(ptr), [this](TilePointer n) {
+        return !is_empty(n);
+      });
+  const auto only_friends =
+      std::ranges::all_of(around(ptr), [this, player](TilePointer n) {
+        return is_empty(n) || get_top(n).owner == player;
+      });
+  const auto unplaced = player_pieces.at(player) == DEFAULT_PLAYER_PIECES;
+
+  return is_empty(ptr) && touches_hive && (unplaced || only_friends);
+}
+
+std::vector<TilePointer> Board::valid_placements(Player player) const {
+  const auto tiles = tiles_around_hive();
+  return tiles | std::views::filter([this, player](TilePointer ptr) {
+           return can_player_place_at(player, ptr);
+         }) |
+         std::ranges::to<std::vector>();
 }
 
 bool Board::can_player_move(Player player, TilePointer ptr) const {
@@ -254,292 +115,265 @@ bool Board::can_player_move(Player player, TilePointer ptr) const {
          get_top(ptr).owner == player && !moving_breaks_hive(ptr);
 }
 
-void Board::apply_move(Move move, Player player) {
-  match::match(
-      move,
-      [this](MovePiece movement) {
-        const auto stack = data.find(movement.from);
-        if (stack == data.end() || stack->second.empty()) {
-          throw IllegalMoveError(
-              std::format("No piece to move at {}", movement.from)
-          );
-        }
-
-        if (stack->second.back().kind != movement.piece_kind) {
-          throw IllegalMoveError("Tried to move piece of different kind");
-        }
-
-        add_piece(movement.to, remove_piece(movement.from));
-      },
-      [this, player](PlacePiece placement) {
-        const auto [pos, kind] = placement;
-
-        auto &available = player_pieces.at(player).at(kind);
-
-        if (available == 0) {
-          throw IllegalMoveError("Attempted to add piece when no pieces left");
-        }
-
-        const auto piece = Piece{.kind = kind, .owner = player};
-        add_piece(pos, piece);
-        --available;
-      }
-  );
+std::size_t Board::surrounding_count(TilePointer ptr) const {
+  return static_cast<std::size_t>(std::ranges::count_if(
+      around(ptr), [this](TilePointer n) { return !is_empty(n); }
+  ));
 }
 
-const std::map<Player, PlayerPiecesMap> &Board::get_player_pieces() const {
-  return player_pieces;
+std::vector<Move> Board::moves_for_piece(TilePointer pos, Piece piece) const {
+  const auto targets = destinations(pos, piece.kind);
+  return targets | std::views::transform([pos, piece](TilePointer to) {
+           return make_move(pos, to, piece.kind);
+         }) |
+         std::ranges::to<std::vector>();
+}
+
+std::vector<Move>
+Board::moves_for_player(Player player, const PlayerPiecesMap &supply) const {
+  std::vector<Move> moves;
+
+  for (const auto ptr : valid_placements(player)) {
+    for (const auto [kind, count] : supply) {
+      if (count > 0) {
+        moves.push_back(make_placement(ptr, kind));
+      }
+    }
+  }
+
+  if (!has_placed_queen(player)) {
+    return moves;
+  }
+
+  for (const auto &[pos, stack] : data) {
+    const auto piece = stack.back();
+    if (piece.owner != player || moving_breaks_hive(pos)) {
+      continue;
+    }
+    const auto piece_moves = moves_for_piece(pos, piece);
+    moves.insert_range(moves.end(), piece_moves);
+  }
+
+  return moves;
+}
+
+void Board::apply_move(Move move, Player player) {
+  if (const auto *placement = std::get_if<PlacePiece>(&move)) {
+    auto &available = player_pieces.at(player).at(placement->piece_kind);
+    if (available == 0) {
+      throw IllegalMoveError("Attempted to add piece when no pieces left");
+    }
+
+    --available;
+    add_piece(placement->pos, {.kind = placement->piece_kind, .owner = player});
+    return;
+  }
+
+  const auto &movement = std::get<MovePiece>(move);
+  if (is_empty(movement.from)) {
+    throw IllegalMoveError(
+        std::format("No piece to move at {}", movement.from)
+    );
+  }
+  if (get_top(movement.from).kind != movement.piece_kind) {
+    throw IllegalMoveError("Tried to move piece of different kind");
+  }
+
+  add_piece(movement.to, remove_piece(movement.from));
 }
 
 void Board::add_piece(TilePointer ptr, Piece piece) {
-  const auto [it, _] = data.emplace(ptr, std::vector<Piece>{});
-  it->second.push_back(piece);
+  data[ptr].push_back(piece);
 }
 
 Piece Board::remove_piece(TilePointer ptr) {
-  const auto it = data.find(ptr);
-  if (it == data.end() || it->second.empty()) {
+  if (is_empty(ptr)) {
     throw EmptyTileError("Tried to remove piece from empty tile");
   }
 
-  auto &[_, pieces] = *it;
-  const auto piece = pieces.back();
-  pieces.pop_back();
+  auto &stack = data.at(ptr);
+  const auto piece = stack.back();
+  stack.pop_back();
 
-  if (pieces.empty()) {
-    data.erase(it);
+  if (stack.empty()) {
+    data.erase(ptr);
   }
 
   return piece;
 }
 
-bool Board::moving_breaks_hive(TilePointer ptr) const {
-  if (data.size() <= MAX_STACK_IGNORE) {
-    return false;
+std::size_t Board::height(TilePointer ptr, Lifted lifted) const {
+  const auto it = data.find(ptr);
+  if (it == data.end()) {
+    return 0;
   }
-
-  const auto &tile = get(ptr);
-
-  if (tile.size() > 1) {
-    return false;
-  }
-
-  std::unordered_set<TilePointer> visited{};
-  std::stack<TilePointer> stack{};
-
-  // start from one of the neighbors (ignoring the lifted piece)
-  for (const auto neighbor_ptr : neighbors(ptr, ptr)) {
-    stack.push(neighbor_ptr);
-    break;
-  }
-
-  while (!stack.empty()) {
-    const auto current = stack.top();
-    stack.pop();
-
-    if (visited.contains(current)) {
-      continue;
-    }
-    visited.insert(current);
-
-    for (const auto neighbor_ptr : neighbors(current, ptr)) {
-      stack.push(neighbor_ptr);
-    }
-  }
-
-  return std::ranges::any_of(
-      pieces(ptr) | std::ranges::views::keys,
-      [&visited](const auto ptr) { return !visited.contains(ptr); }
-  );
+  return it->second.size() - std::size_t{lifted == ptr};
 }
 
-std::generator<std::pair<TilePointer, Piece>>
-Board::moveable_pieces_for(Player player) const {
-  // Lift-free: the ignore is an explicit parameter now, so iterating
-  // players_tiles() while can_player_move() checks connectivity is safe.
-  for (const auto [pos, piece] : players_tiles(player)) {
-    if (!can_player_move(player, pos)) {
+bool Board::moving_breaks_hive(TilePointer ptr) const {
+  if (data.size() <= MAX_STACK_IGNORE || data.at(ptr).size() > 1) {
+    return false;
+  }
+
+  std::unordered_set<TilePointer> visited;
+  std::vector<TilePointer> pending;
+
+  // Flood from a single neighbour: any other piece left unreached is cut off.
+  for (const auto neighbor : around(ptr)) {
+    if (!is_empty(neighbor, ptr)) {
+      pending.push_back(neighbor);
+      break;
+    }
+  }
+
+  while (!pending.empty()) {
+    const auto current = pending.back();
+    pending.pop_back();
+
+    if (!visited.insert(current).second) {
       continue;
     }
-
-    co_yield {pos, piece};
+    for (const auto neighbor : around(current)) {
+      if (!is_empty(neighbor, ptr)) {
+        pending.push_back(neighbor);
+      }
+    }
   }
+
+  return std::ranges::any_of(data | std::views::keys, [&](TilePointer other) {
+    return other != ptr && !visited.contains(other);
+  });
+}
+
+bool Board::has_neighbor(TilePointer cell, Lifted lifted) const {
+  return data.size() == MAX_STACK_IGNORE ||
+         std::ranges::any_of(around(cell), [this, lifted](TilePointer n) {
+           return !is_empty(n, lifted);
+         });
+}
+
+bool Board::has_neighbor_in_direction(
+    TilePointer cell, Direction direction, Lifted lifted
+) const {
+  const std::array sides{
+      direction.rotate_left(),
+      direction.rotate_right(),
+      direction,
+  };
+  return std::ranges::any_of(sides, [this, cell, lifted](Direction side) {
+    return !is_empty(cell + side, lifted);
+  });
 }
 
 bool Board::can_move_to(
     TilePointer from, // NOLINT(bugprone-easily-swappable-parameters)
     TilePointer to,
     bool can_leave,
-    std::optional<TilePointer> ignored
+    Lifted lifted
 ) const {
-  const auto [p, q] = from;
-  const auto [np, nq] = to;
-
-  const auto dir = std::make_pair(np - p, nq - q);
-
-  const auto [lp, lq] = rotate_left(dir);
-  const auto [rp, rq] = rotate_right(dir);
-
-  const TilePointer left{.p = p + lp, .q = q + lq};
-  const TilePointer right{.p = p + rp, .q = q + rq};
-
-  const auto left_empty = is_empty(left, ignored);
-  const auto right_empty = is_empty(right, ignored);
+  const auto dir = to - from;
+  const auto left_empty = is_empty(from + dir.rotate_left(), lifted);
+  const auto right_empty = is_empty(from + dir.rotate_right(), lifted);
 
   const bool has_gap = left_empty != right_empty;
   const bool both_empty_and_can_leave = left_empty && right_empty && can_leave;
-  const bool has_neighbor_in_to_dir =
-      has_neighbor_in_direction(to, dir, ignored);
 
-  return has_gap || (both_empty_and_can_leave && has_neighbor_in_to_dir);
+  return has_gap || (both_empty_and_can_leave &&
+                     has_neighbor_in_direction(to, dir, lifted));
 }
 
-std::generator<TilePointer> Board::valid_steps(
-    TilePointer ptr, std::optional<TilePointer> ignored, bool can_leave
-) const {
-  for (const auto neighbor : empty_neighbors(ptr, ignored)) {
-    if (can_move_to(ptr, neighbor, can_leave, ignored)) {
-      co_yield neighbor;
-    }
+std::vector<TilePointer>
+Board::valid_steps(TilePointer ptr, Lifted lifted, bool can_leave) const {
+  return around(ptr) |
+         std::views::filter([this, ptr, lifted, can_leave](TilePointer n) {
+           return is_empty(n, lifted) && can_move_to(ptr, n, can_leave, lifted);
+         }) |
+         std::ranges::to<std::vector>();
+}
+
+std::vector<TilePointer>
+Board::destinations(TilePointer pos, PieceKind kind) const {
+  switch (kind) {
+  case PieceKind::Queen:
+    return queen_steps(pos);
+  case PieceKind::Spider:
+    return spider_steps(pos);
+  case PieceKind::Beetle:
+    return beetle_steps(pos);
+  case PieceKind::Grasshopper:
+    return grasshopper_steps(pos);
+  case PieceKind::Ant:
+    return ant_steps(pos);
   }
+  std::unreachable();
 }
 
-bool Board::has_neighbor_in_direction(
-    TilePointer cell, Direction direction, std::optional<TilePointer> ignored
-) const {
-  const auto [p, q] = cell;
-  const auto [dp, dq] = direction;
-
-  const auto [lp, lq] = rotate_left(direction);
-  const auto [rp, rq] = rotate_right(direction);
-
-  const TilePointer left{.p = p + lp, .q = q + lq};
-  const TilePointer right{.p = p + rp, .q = q + rq};
-  const TilePointer center{.p = p + dp, .q = q + dq};
-
-  return !is_empty(left, ignored) || !is_empty(right, ignored) ||
-         !is_empty(center, ignored);
+std::vector<TilePointer> Board::queen_steps(TilePointer queen) const {
+  return valid_steps(queen, queen, true);
 }
 
-bool Board::has_neighbor(
-    TilePointer cell, std::optional<TilePointer> ignored
-) const {
-  return data.size() == MAX_STACK_IGNORE ||
-         std::ranges::any_of(
-             neighboring_cells(cell), [ignored, this](TilePointer ptr) {
-               return !is_empty(ptr, ignored);
-             }
-         );
+std::vector<TilePointer> Board::beetle_steps(TilePointer beetle) const {
+  return around(beetle) | std::views::filter([this, beetle](TilePointer n) {
+           return has_neighbor(n, beetle);
+         }) |
+         std::ranges::to<std::vector>();
 }
 
-std::generator<Move> Board::grasshopper_moves(TilePointer grasshopper) const {
-  // for each direction
-  for (const auto &[dp, dq] : DIRECTIONS) {
-    // start at grasshopper's position
-    auto current = grasshopper;
-    bool skipped = false;
+std::vector<TilePointer>
+Board::grasshopper_steps(TilePointer grasshopper) const {
+  std::vector<TilePointer> targets;
 
-    // move in that direction until edge of board
-    while (true) {
-      current = {.p = current.p + dp, .q = current.q + dq};
-
-      // if tile is empty and
-      // if something was skipped, yield move
-      // else try different direction
-      if (is_empty(current, grasshopper)) {
-        if (skipped) {
-          co_yield Move{MovePiece{
-              .from = grasshopper,
-              .to = current,
-              .piece_kind = PieceKind::Grasshopper,
-          }};
-        }
-        break;
-      }
-
-      skipped = true;
-    }
-  }
-}
-
-std::generator<Move> Board::queens_moves(TilePointer queen) const {
-  for (const auto step_ptr : valid_steps(queen, queen, true)) {
-    co_yield Move{
-        MovePiece{.from = queen, .to = step_ptr, .piece_kind = PieceKind::Queen}
-    };
-  }
-}
-
-std::generator<Move> Board::beetle_moves(TilePointer beetle) const {
-  for (const auto ptr : neighboring_cells(beetle)) {
-    if (has_neighbor(ptr, beetle)) {
-      co_yield Move{
-          MovePiece{.from = beetle, .to = ptr, .piece_kind = PieceKind::Beetle}
-      };
-    }
-  }
-}
-
-std::generator<Move> Board::spider_moves(TilePointer spider) const {
-  std::unordered_set<TilePointer> visited;
-  std::vector<TilePointer> stack;
-  stack.push_back(spider);
-
-  // do 3 steps
-  for (size_t i = 0; i < 3; ++i) {
-    std::vector<TilePointer> new_stack;
-
-    for (const auto ptr : stack) {
-      visited.insert(ptr);
-
-      for (const auto step_ptr : valid_steps(ptr, spider)) {
-        if (!visited.contains(step_ptr)) {
-          new_stack.push_back(step_ptr);
-        }
-      }
-    }
-
-    if (new_stack.empty()) {
-      break;
-    }
-
-    stack = std::move(new_stack);
-  }
-
-  for (const auto ptr : stack) {
-    co_yield Move{
-        MovePiece{.from = spider, .to = ptr, .piece_kind = PieceKind::Spider}
-    };
-  }
-}
-
-std::generator<Move> Board::ant_moves(TilePointer ant) const {
-  std::unordered_set<TilePointer> visited{ant};
-  std::queue<TilePointer> queue;
-
-  // Add initial neighbors to queue
-  for (const auto neighbor : valid_steps(ant, ant)) {
-    queue.push(neighbor);
-  }
-
-  while (!queue.empty()) {
-    const auto current = queue.front();
-    queue.pop();
-
-    if (visited.contains(current)) {
+  for (const auto dir : DIRECTIONS) {
+    auto current = grasshopper + dir;
+    if (is_empty(current, grasshopper)) {
       continue;
     }
-    visited.insert(current);
-
-    co_yield Move{
-        MovePiece{.from = ant, .to = current, .piece_kind = PieceKind::Ant}
-    };
-
-    // Add next level neighbors
-    for (const auto neighbor : valid_steps(current, ant)) {
-      queue.push(neighbor);
+    while (!is_empty(current, grasshopper)) {
+      current += dir;
     }
+    targets.push_back(current);
   }
+
+  return targets;
+}
+
+std::vector<TilePointer> Board::spider_steps(TilePointer spider) const {
+  std::unordered_set<TilePointer> visited{spider};
+  std::unordered_set<TilePointer> frontier{spider};
+
+  for (std::size_t step = 0; step < SPIDER_STEPS && !frontier.empty(); ++step) {
+    std::unordered_set<TilePointer> next;
+    for (const auto ptr : frontier) {
+      for (const auto target : valid_steps(ptr, spider)) {
+        if (!visited.contains(target)) {
+          next.insert(target);
+        }
+      }
+    }
+    visited.insert_range(next);
+    frontier = std::move(next);
+  }
+
+  return {frontier.begin(), frontier.end()};
+}
+
+std::vector<TilePointer> Board::ant_steps(TilePointer ant) const {
+  std::unordered_set<TilePointer> visited{ant};
+  std::vector<TilePointer> pending = valid_steps(ant, ant);
+  std::vector<TilePointer> targets;
+
+  while (!pending.empty()) {
+    const auto current = pending.back();
+    pending.pop_back();
+
+    if (!visited.insert(current).second) {
+      continue;
+    }
+    targets.push_back(current);
+    std::ranges::copy(valid_steps(current, ant), std::back_inserter(pending));
+  }
+
+  return targets;
 }
 
 // NOLINTNEXTLINE(bugprone-throwing-static-initialization)
@@ -550,17 +384,5 @@ const PlayerPiecesMap Board::DEFAULT_PLAYER_PIECES = {
     {PieceKind::Spider, 2},
     {PieceKind::Ant, 2},
 };
-
-bool Board::can_player_place(Player player, PieceKind kind) const {
-  return player_pieces.at(player).at(kind) > 0;
-};
-
-bool Board::has_placed_queen(Player player) const {
-  return player_pieces.at(player).at(PieceKind::Queen) == 0;
-}
-
-bool Board::has_placed(Player player) const {
-  return player_pieces.at(player) != DEFAULT_PLAYER_PIECES;
-}
 
 } // namespace hive

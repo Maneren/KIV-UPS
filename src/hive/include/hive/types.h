@@ -33,12 +33,56 @@ struct Piece {
 
 using Coordinate = std::int32_t;
 
+struct Direction {
+  Coordinate p;
+  Coordinate q;
+
+  bool operator==(const Direction &other) const = default;
+
+  constexpr Direction operator+(Direction other) const {
+    return {.p = p + other.p, .q = q + other.q};
+  }
+  constexpr Direction operator-(Direction other) const {
+    return {.p = p - other.p, .q = q - other.q};
+  }
+  constexpr Direction operator-() const { return {.p = -p, .q = -q}; }
+
+  [[nodiscard]] constexpr Direction rotate_left() const {
+    return {.p = p + q, .q = -p};
+  }
+  [[nodiscard]] constexpr Direction rotate_right() const {
+    return {.p = -q, .q = p + q};
+  }
+};
+
+constexpr std::array<Direction, 6> DIRECTIONS{
+    Direction{.p = 1, .q = 0},
+    Direction{.p = 0, .q = 1},
+    Direction{.p = -1, .q = 1},
+    Direction{.p = -1, .q = 0},
+    Direction{.p = 0, .q = -1},
+    Direction{.p = 1, .q = -1},
+};
+
 struct TilePointer {
   Coordinate p;
   Coordinate q;
 
   std::strong_ordering operator<=>(const TilePointer &other) const = default;
+
+  constexpr TilePointer operator+(Direction dir) const {
+    return {.p = p + dir.p, .q = q + dir.q};
+  }
+  constexpr TilePointer operator-(Direction dir) const { return *this + -dir; }
+  constexpr TilePointer &operator+=(Direction dir) {
+    return *this = *this + dir;
+  }
+  constexpr Direction operator-(TilePointer other) const {
+    return {.p = p - other.p, .q = q - other.q};
+  }
 };
+
+constexpr TilePointer ORIGIN{};
 
 struct MovePiece {
   TilePointer from;
@@ -46,6 +90,7 @@ struct MovePiece {
   PieceKind piece_kind;
 
   bool operator==(const MovePiece &other) const = default;
+  auto operator<=>(const MovePiece &other) const = default;
 };
 
 struct PlacePiece {
@@ -53,6 +98,7 @@ struct PlacePiece {
   PieceKind piece_kind;
 
   bool operator==(const PlacePiece &other) const = default;
+  auto operator<=>(const PlacePiece &other) const = default;
 };
 
 using Move = std::variant<MovePiece, PlacePiece>;
@@ -62,17 +108,6 @@ Move make_move(TilePointer from, TilePointer to, PieceKind piece_kind);
 Move make_placement(TilePointer pos, PieceKind piece_kind);
 
 using PlayerPiecesMap = std::map<PieceKind, size_t>;
-
-using Direction = std::pair<Coordinate, Coordinate>;
-
-constexpr std::array<Direction, 6> DIRECTIONS{
-    std::make_pair(1, 0),
-    std::make_pair(0, 1),
-    std::make_pair(-1, 1),
-    std::make_pair(-1, 0),
-    std::make_pair(0, -1),
-    std::make_pair(1, -1),
-};
 
 } // namespace hive
 
