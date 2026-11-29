@@ -12,6 +12,9 @@
 
 namespace server {
 
+LobbyManager::LobbyManager(GameFactory make_game)
+    : make_game_(std::move(make_game)) {}
+
 void LobbyManager::handle_login(
     const std::shared_ptr<Client> &client, const proto::Login &login
 ) {
@@ -61,6 +64,7 @@ void LobbyManager::handle_login(
   );
   membership_.emplace(client.get(), login.lobby);
   lobby.in_game = true;
+  lobby.game = make_game_();
 
   const auto &host = lobby.members.at(0);
   const auto &guest = lobby.members.at(1);

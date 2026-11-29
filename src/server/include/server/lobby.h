@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <hive/game.h>
 #include <hive/types.h>
 #include <memory>
@@ -33,7 +34,11 @@ public:
 // it and relayed to both players.
 class LobbyManager {
 public:
+  using GameFactory = std::function<hive::Game()>;
+
   static constexpr std::size_t MAX_PLAYERS = 2;
+
+  explicit LobbyManager(GameFactory make_game = [] { return hive::Game{}; });
 
   void handle_login(
       const std::shared_ptr<Client> &client, const proto::Login &login
@@ -73,6 +78,7 @@ private:
   static void
   reject(const std::shared_ptr<Client> &client, proto::RejectCode code);
   std::mutex mutex_;
+  GameFactory make_game_;
   LobbyMap lobbies_;
   std::unordered_map<const Client *, std::string> membership_;
 };

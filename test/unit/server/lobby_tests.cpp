@@ -338,3 +338,169 @@ TEST(LobbyPlayTest, LeavingFinishedGameDoesNotForfeitAgain) {
 
   EXPECT_EQ(table.black->messages().size(), black_messages);
 }
+
+namespace {
+
+void play_scripted_game_to_surround(Table &table) {
+  table.lobbies.handle_place(
+      table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+  );
+  table.lobbies.handle_place(
+      table.black, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+  );
+  table.lobbies.handle_place(
+      table.white, proto::Place{.pos = {1, 1}, .piece = hive::PieceKind::Spider}
+  );
+  table.lobbies.handle_place(
+      table.black, proto::Place{.pos = {2, 0}, .piece = hive::PieceKind::Ant}
+  );
+  table.lobbies.handle_place(
+      table.white, proto::Place{.pos = {0, 1}, .piece = hive::PieceKind::Beetle}
+  );
+  table.lobbies.handle_place(
+      table.black, proto::Place{.pos = {2, -1}, .piece = hive::PieceKind::Ant}
+  );
+  table.lobbies.handle_place(
+      table.white, proto::Place{.pos = {1, -1}, .piece = hive::PieceKind::Ant}
+  );
+}
+
+// White has placed its whole supply and every white piece is covered by a
+// black one, so after Black's next move White has no legal action and must
+// pass.
+hive::Game white_stuck_game() {
+  constexpr std::array<hive::PieceKind, 9> kinds{
+      hive::PieceKind::Queen,
+      hive::PieceKind::Grasshopper,
+      hive::PieceKind::Grasshopper,
+      hive::PieceKind::Beetle,
+      hive::PieceKind::Beetle,
+      hive::PieceKind::Spider,
+      hive::PieceKind::Spider,
+      hive::PieceKind::Ant,
+      hive::PieceKind::Ant,
+  };
+  hive::Board board;
+  for (std::size_t i = 0; i < kinds.size(); ++i) {
+    const hive::TilePointer tile{static_cast<hive::Coordinate>(i * 2), 0};
+    board.apply_move(
+        hive::make_placement(tile, kinds.at(i)), hive::Player::White
+    );
+    if (i + 1 < kinds.size()) {
+      board.apply_move(
+          hive::make_placement(tile, kinds.at(i)), hive::Player::Black
+      );
+    }
+  }
+  return hive::Game(board, hive::Player::Black);
+}
+
+} // namespace
+
+TEST(LobbyPlayTest, StuckPlayerPassesAfterOpponentMove) {
+  server::LobbyManager lobbies{[] { return white_stuck_game(); }};
+  const auto white = make_client();
+  const auto black = make_client();
+  lobbies.handle_login(white, login("alice"));
+  lobbies.handle_login(black, login("bob"));
+
+  lobbies.handle_place(
+      black, proto::Place{.pos = {-1, 0}, .piece = hive::PieceKind::Ant}
+  );
+  lobbies.handle_place(
+      white, proto::Place{.pos = {-2, 0}, .piece = hive::PieceKind::Ant}
+  );
+
+  EXPECT_EQ(
+      white->messages().back(), rejection(proto::RejectCode::NotYourTurn)
+  );
+}
+
+TEST(LobbyPlayTest, PlayingAfterGameOverIsRejected) {
+  Table table;
+  play_scripted_game_to_surround(table);
+
+  table.lobbies.handle_place(
+      table.white, proto::Place{.pos = {-1, 0}, .piece = hive::PieceKind::Ant}
+  );
+
+  EXPECT_EQ(
+      table.white->messages().back(), rejection(proto::RejectCode::BadState)
+  );
+}
+
+TEST(LobbyPlayTest, PlayingAfterLeavingIsRejected) {
+  Table table;
+  table.lobbies.handle_leave(*table.black);
+
+  table.lobbies.handle_place(
+      table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+  );
+
+  EXPECT_EQ(
+      table.white->messages().back(), rejection(proto::RejectCode::BadState)
+  );
+}
+
+TEST(LobbyPlayTest, MovingWithWrongPieceKindIsIllegal) {
+  Table table;
+  table.lobbies.handle_place(
+      table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+  );
+  table.lobbies.handle_place(
+      table.black, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+  );
+
+  table.lobbies.handle_move(
+      table.white,
+      proto::Move{.from = {0, 0}, .to = {-1, 0}, .piece = hive::PieceKind::Ant}
+  );
+
+  EXPECT_EQ(
+      table.white->messages().back(), rejection(proto::RejectCode::IllegalMove)
+  );
+}
+
+TEST(LobbyPlayTest, MovingAnotherPlayersPieceIsIllegal) {
+  Table table;
+  table.lobbies.handle_place(
+      table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+  );
+  table.lobbies.handle_place(
+      table.black, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+  );
+
+  table.lobbies.handle_move(
+      table.white,
+      proto::Move{.from = {1, 0}, .to = {2, 0}, .piece = hive::PieceKind::Queen}
+  );
+
+  EXPECT_EQ(
+      table.white->messages().back(), rejection(proto::RejectCode::IllegalMove)
+  );
+}
+
+TEST(LobbyPlayTest, ForfeitFreesLeftoverPlayerToJoinAnotherLobby) {
+  Table table;
+  table.lobbies.handle_leave(*table.black);
+  const auto carol = make_client();
+
+  table.lobbies.handle_login(table.white, login("alice", "fresh"));
+  table.lobbies.handle_login(carol, login("carol", "fresh"));
+
+  EXPECT_EQ(
+      table.white->messages().back(), start(hive::Player::White, "carol")
+  );
+}
+
+TEST(LobbyPlayTest, FinishedLobbyNameCanBeReusedAfterBothLeave) {
+  Table table;
+  play_scripted_game_to_surround(table);
+  table.lobbies.handle_leave(*table.white);
+  table.lobbies.handle_leave(*table.black);
+  const auto carol = make_client();
+
+  table.lobbies.handle_login(carol, login("carol"));
+
+  EXPECT_EQ(carol->messages().back(), waiting());
+}
