@@ -55,6 +55,10 @@ void dispatch(
 
         if constexpr (std::is_same_v<T, proto::Login>) {
           lobbies.handle_login(client, body);
+        } else if constexpr (std::is_same_v<T, proto::Place>) {
+          lobbies.handle_place(client, body);
+        } else if constexpr (std::is_same_v<T, proto::Move>) {
+          lobbies.handle_move(client, body);
         } else if constexpr (std::is_same_v<T, proto::Leave>) {
           lobbies.handle_leave(*client);
         } else if constexpr (std::is_same_v<T, proto::ListLobbies>) {

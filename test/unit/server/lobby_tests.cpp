@@ -198,3 +198,143 @@ TEST(LobbyManagerTest, DuplicateLoginIsRejected) {
   ASSERT_EQ(alice->messages().size(), 2);
   EXPECT_EQ(alice->messages().at(1), rejection(proto::RejectCode::BadState));
 }
+
+namespace {
+
+proto::Message place_message(hive::TilePointer pos, hive::PieceKind piece) {
+  return proto::Message{proto::Place{.pos = pos, .piece = piece}};
+}
+
+proto::Message game_over(hive::Player winner, proto::EndReason reason) {
+  return proto::Message{proto::GameOver{.winner = winner, .reason = reason}};
+}
+
+struct Table {
+  server::LobbyManager lobbies;
+  FakeClientPtr white = make_client();
+  FakeClientPtr black = make_client();
+
+  Table() {
+    lobbies.handle_login(white, login("alice"));
+    lobbies.handle_login(black, login("bob"));
+  }
+};
+
+} // namespace
+
+TEST(LobbyPlayTest, AcceptedPlacementIsEchoedToBothPlayers) {
+  Table table;
+  const auto queen = place_message({0, 0}, hive::PieceKind::Queen);
+
+  table.lobbies.handle_place(table.white, std::get<proto::Place>(queen));
+
+  ASSERT_EQ(table.white->messages().size(), 3);
+  EXPECT_EQ(table.white->messages().at(2), queen);
+  ASSERT_EQ(table.black->messages().size(), 2);
+  EXPECT_EQ(table.black->messages().at(1), queen);
+}
+
+TEST(LobbyPlayTest, PlayingOutOfTurnIsRejected) {
+  Table table;
+
+  table.lobbies.handle_place(
+      table.black, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+  );
+
+  ASSERT_EQ(table.black->messages().size(), 2);
+  EXPECT_EQ(
+      table.black->messages().at(1), rejection(proto::RejectCode::NotYourTurn)
+  );
+}
+
+TEST(LobbyPlayTest, IllegalPlacementIsRejectedWithoutRelay) {
+  Table table;
+
+  table.lobbies.handle_place(
+      table.white, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+  );
+
+  ASSERT_EQ(table.white->messages().size(), 3);
+  EXPECT_EQ(
+      table.white->messages().at(2), rejection(proto::RejectCode::IllegalMove)
+  );
+  EXPECT_EQ(table.black->messages().size(), 1);
+}
+
+TEST(LobbyPlayTest, MovingFromEmptyTileIsIllegal) {
+  Table table;
+
+  table.lobbies.handle_move(
+      table.white,
+      proto::Move{.from = {0, 0}, .to = {1, 0}, .piece = hive::PieceKind::Ant}
+  );
+
+  EXPECT_EQ(
+      table.white->messages().at(2), rejection(proto::RejectCode::IllegalMove)
+  );
+}
+
+TEST(LobbyPlayTest, PlayingBeforeGameStartsIsRejected) {
+  server::LobbyManager lobbies;
+  const auto alice = make_client();
+  lobbies.handle_login(alice, login("alice"));
+
+  lobbies.handle_place(
+      alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+  );
+
+  ASSERT_EQ(alice->messages().size(), 2);
+  EXPECT_EQ(alice->messages().at(1), rejection(proto::RejectCode::BadState));
+}
+
+TEST(LobbyPlayTest, SurroundingQueenSendsGameOverAfterEcho) {
+  Table table;
+  const auto script = std::vector<std::pair<bool, proto::Message>>{
+      {true, place_message({0, 0}, hive::PieceKind::Queen)},
+      {false, place_message({1, 0}, hive::PieceKind::Queen)},
+      {true, place_message({1, 1}, hive::PieceKind::Spider)},
+      {false, place_message({2, 0}, hive::PieceKind::Ant)},
+      {true, place_message({0, 1}, hive::PieceKind::Beetle)},
+      {false, place_message({2, -1}, hive::PieceKind::Ant)},
+      {true, place_message({1, -1}, hive::PieceKind::Ant)},
+  };
+
+  for (const auto &[is_white, message] : script) {
+    const auto &sender = is_white ? table.white : table.black;
+    table.lobbies.handle_place(sender, std::get<proto::Place>(message));
+  }
+
+  const auto over = game_over(hive::Player::White, proto::EndReason::Surround);
+  EXPECT_EQ(table.white->messages().back(), over);
+  EXPECT_EQ(table.black->messages().back(), over);
+}
+
+TEST(LobbyPlayTest, LeavingFinishedGameDoesNotForfeitAgain) {
+  Table table;
+  table.lobbies.handle_place(
+      table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+  );
+  table.lobbies.handle_place(
+      table.black, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+  );
+  table.lobbies.handle_place(
+      table.white, proto::Place{.pos = {1, 1}, .piece = hive::PieceKind::Spider}
+  );
+  table.lobbies.handle_place(
+      table.black, proto::Place{.pos = {2, 0}, .piece = hive::PieceKind::Ant}
+  );
+  table.lobbies.handle_place(
+      table.white, proto::Place{.pos = {0, 1}, .piece = hive::PieceKind::Beetle}
+  );
+  table.lobbies.handle_place(
+      table.black, proto::Place{.pos = {2, -1}, .piece = hive::PieceKind::Ant}
+  );
+  table.lobbies.handle_place(
+      table.white, proto::Place{.pos = {1, -1}, .piece = hive::PieceKind::Ant}
+  );
+  const auto black_messages = table.black->messages().size();
+
+  table.lobbies.handle_leave(*table.white);
+
+  EXPECT_EQ(table.black->messages().size(), black_messages);
+}

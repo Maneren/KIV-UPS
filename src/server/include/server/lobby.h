@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <hive/game.h>
 #include <hive/types.h>
 #include <memory>
 #include <mutex>
@@ -28,6 +29,8 @@ public:
 //
 // Listings only include lobbies that are still accepting players. Once a lobby
 // has two players it is closed, so further logins are rejected with BAD_STATE.
+// Each started lobby owns the authoritative game; moves are validated against
+// it and relayed to both players.
 class LobbyManager {
 public:
   static constexpr std::size_t MAX_PLAYERS = 2;
@@ -35,6 +38,11 @@ public:
   void handle_login(
       const std::shared_ptr<Client> &client, const proto::Login &login
   );
+  void handle_place(
+      const std::shared_ptr<Client> &client, const proto::Place &place
+  );
+  void
+  handle_move(const std::shared_ptr<Client> &client, const proto::Move &move);
   void handle_leave(Client &client);
   void handle_list(const std::shared_ptr<Client> &client);
 
@@ -49,12 +57,23 @@ private:
     std::string name;
     std::vector<Member> members;
     bool in_game = false;
+    hive::Game game;
   };
+
+  using LobbyMap = std::unordered_map<std::string, Lobby>;
+
+  void play(
+      const std::shared_ptr<Client> &client,
+      const hive::Move &move,
+      const proto::Message &echo
+  );
+  static Member *find_member(Lobby &lobby, const Client *client);
+  void close_lobby(LobbyMap::iterator lobby_it);
 
   static void
   reject(const std::shared_ptr<Client> &client, proto::RejectCode code);
   std::mutex mutex_;
-  std::unordered_map<std::string, Lobby> lobbies_;
+  LobbyMap lobbies_;
   std::unordered_map<const Client *, std::string> membership_;
 };
 

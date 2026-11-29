@@ -1,6 +1,7 @@
 #include <server/lobby.h>
 
 #include <algorithm>
+#include <hive/game.h>
 #include <hive/types.h>
 #include <memory>
 #include <mutex>
@@ -76,6 +77,94 @@ void LobbyManager::handle_login(
   );
 }
 
+void LobbyManager::handle_place(
+    const std::shared_ptr<Client> &client, const proto::Place &place
+) {
+  play(
+      client,
+      hive::make_placement(place.pos, place.piece),
+      proto::Message{place}
+  );
+}
+
+void LobbyManager::handle_move(
+    const std::shared_ptr<Client> &client, const proto::Move &move
+) {
+  play(
+      client,
+      hive::make_move(move.from, move.to, move.piece),
+      proto::Message{move}
+  );
+}
+
+void LobbyManager::play(
+    const std::shared_ptr<Client> &client,
+    const hive::Move &move,
+    const proto::Message &echo
+) {
+  const std::scoped_lock lock(mutex_);
+
+  const auto membership = membership_.find(client.get());
+  const auto lobby_it = membership == membership_.end()
+                            ? lobbies_.end()
+                            : lobbies_.find(membership->second);
+  if (lobby_it == lobbies_.end() || !lobby_it->second.in_game) {
+    reject(client, proto::RejectCode::BadState);
+    return;
+  }
+
+  auto &lobby = lobby_it->second;
+  const auto *sender = find_member(lobby, client.get());
+  if (sender == nullptr || lobby.game.is_over()) {
+    reject(client, proto::RejectCode::BadState);
+    return;
+  }
+
+  if (sender->color != lobby.game.current_player()) {
+    reject(client, proto::RejectCode::NotYourTurn);
+    return;
+  }
+
+  if (!lobby.game.submit(move)) {
+    reject(client, proto::RejectCode::IllegalMove);
+    return;
+  }
+
+  // Mirror the clients, which both pass a player with no legal action.
+  lobby.game.pass_if_stuck();
+
+  // Members are stored White first, so the relay follows turn order.
+  for (const auto &member : lobby.members) {
+    member.client->send(echo);
+  }
+
+  if (const auto winner = lobby.game.winner()) {
+    const proto::Message over{proto::GameOver{
+        .winner = *winner,
+        .reason = proto::EndReason::Surround,
+    }};
+    for (const auto &member : lobby.members) {
+      member.client->send(over);
+    }
+  }
+}
+
+LobbyManager::Member *
+LobbyManager::find_member(Lobby &lobby, const Client *client) {
+  const auto found =
+      std::ranges::find_if(lobby.members, [client](const Member &member) {
+        return member.client.get() == client;
+      });
+  return found == lobby.members.end() ? nullptr : &*found;
+}
+
+void LobbyManager::close_lobby(LobbyMap::iterator lobby_it) {
+  for (const auto &member : lobby_it->second.members) {
+    membership_.erase(member.client.get());
+  }
+  lobbies_.erase(lobby_it);
+}
+
 void LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
   std::vector<proto::LobbyEntry> entries;
 
@@ -129,7 +218,7 @@ void LobbyManager::handle_leave(Client &client) {
           return entry.client.get() != &client;
         });
 
-    if (opponent != lobby.members.end()) {
+    if (!lobby.game.is_over() && opponent != lobby.members.end()) {
       opponent->client->send(
           proto::Message{proto::GameOver{
               .winner = opponent->color,
@@ -138,7 +227,7 @@ void LobbyManager::handle_leave(Client &client) {
       );
     }
 
-    lobbies_.erase(lobby_it);
+    close_lobby(lobby_it);
     return;
   }
 
