@@ -112,8 +112,10 @@ class GameController:
 
     def accepts_input(self) -> bool:
         """Return whether the local player may act right now."""
-        if not self.enabled:
-            return False
+        return self.enabled and self._is_local_turn()
+
+    def _is_local_turn(self) -> bool:
+        # Hot-seat has no opponent, so every turn counts as local.
         return self.local_player is None or self.current_player is self.local_player
 
     def _clear_hover(self) -> None:
@@ -201,9 +203,7 @@ class GameController:
         return GameView(
             stacks=stacks,
             clickable_tiles=self._clickable_tiles(),
-            movable_tiles=frozenset(
-                stack.tile for stack in stacks if self.game.can_move_from(stack.tile)
-            ),
+            movable_tiles=self._movable_tiles(stacks),
             current_player=self.current_player,
             palette_player=self.palette_player,
             result=self.game.result,
@@ -212,6 +212,13 @@ class GameController:
             hover_targets=hover_targets,
             hint=self._hover_hint(hovered_tile),
             drag=drag,
+        )
+
+    def _movable_tiles(self, stacks: tuple[StackView, ...]) -> frozenset[TilePointer]:
+        if not self._is_local_turn():
+            return frozenset()
+        return frozenset(
+            stack.tile for stack in stacks if self.game.can_move_from(stack.tile)
         )
 
     def _stacks(self) -> tuple[StackView, ...]:

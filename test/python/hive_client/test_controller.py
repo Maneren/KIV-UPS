@@ -220,3 +220,23 @@ def test_movable_tiles_only_include_current_players_movable_pieces() -> None:
     controller = GameController(_game_with_white_queen_and_black_ant())
 
     assert controller.view().movable_tiles == frozenset({ORIGIN})
+
+
+def test_movable_tiles_hidden_during_opponent_turn() -> None:
+    """A networked client does not highlight pieces while the opponent is on turn."""
+    controller = GameController(
+        _game_with_white_queen_and_black_ant(),
+        local_player=Player.Black,
+    )
+
+    assert controller.view().movable_tiles == frozenset()
+
+
+def test_movable_tiles_shown_during_local_turn() -> None:
+    """A networked client highlights its own movable pieces on its turn."""
+    controller = GameController(
+        _game_with_white_queen_and_black_ant(),
+        local_player=Player.White,
+    )
+
+    assert controller.view().movable_tiles == frozenset({ORIGIN})
