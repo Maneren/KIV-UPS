@@ -16,6 +16,7 @@ from pyray import (
     is_mouse_button_released,
     set_config_flags,
     set_target_fps,
+    set_window_min_size,
     window_should_close,
 )
 
@@ -40,6 +41,8 @@ from hive_client.ui.theme import (
 __all__ = ["HiveGUI", "run"]
 
 WINDOW_TITLE = "Hive Game"
+MIN_WINDOW_WIDTH = 480
+MIN_WINDOW_HEIGHT = 360
 TARGET_FPS = 60
 MAX_TYPED_CHARS_PER_FRAME = 16
 
@@ -67,6 +70,7 @@ class HiveGUI:
             ConfigFlags.FLAG_MSAA_4X_HINT | ConfigFlags.FLAG_WINDOW_RESIZABLE,
         )
         init_window(int(self.size.x), int(self.size.y), WINDOW_TITLE)
+        set_window_min_size(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
         set_target_fps(TARGET_FPS)
 
         while not window_should_close():
