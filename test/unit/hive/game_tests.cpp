@@ -327,3 +327,33 @@ TEST(GameTest, PassIfStuckSwitchesPlayer) {
   EXPECT_TRUE(game.pass_if_stuck());
   EXPECT_EQ(game.current_player(), Player::Black);
 }
+
+TEST(GameTest, WedgedQueenIsNotMovable) {
+  Board board;
+  board.apply_move(place(0, 0, PieceKind::Queen), Player::White);
+  const std::array<TilePointer, 5> blockers{
+      tile(0, 1),
+      tile(-1, 1),
+      tile(-1, 0),
+      tile(0, -1),
+      tile(1, -1),
+  };
+  const std::array<PieceKind, 5> kinds{
+      PieceKind::Ant,
+      PieceKind::Ant,
+      PieceKind::Spider,
+      PieceKind::Spider,
+      PieceKind::Beetle,
+  };
+  for (std::size_t i = 0; i < blockers.size(); ++i) {
+    board.apply_move(
+        make_placement(blockers.at(i), kinds.at(i)), Player::Black
+    );
+  }
+
+  const Game game(board, Player::White);
+
+  EXPECT_TRUE(game.moves_from(tile(0, 0)).empty());
+  EXPECT_FALSE(game.can_move_from(tile(0, 0)));
+  EXPECT_TRUE(game.movable_tiles().empty());
+}

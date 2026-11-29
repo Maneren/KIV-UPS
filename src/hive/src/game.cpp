@@ -129,11 +129,11 @@ std::vector<TilePointer> Game::movable_tiles() const {
 }
 
 bool Game::can_move_from(TilePointer ptr) const {
-  return !is_over() && _board.can_player_move(_current_player, ptr);
+  return !moves_from(ptr).empty();
 }
 
 std::vector<Move> Game::moves_from(TilePointer ptr) const {
-  if (!can_move_from(ptr)) {
+  if (is_over() || !_board.can_player_move(_current_player, ptr)) {
     return {};
   }
 
