@@ -106,26 +106,50 @@ TEST(GameTest, FirstPlacementAfterOpeningIsAvailable) {
   EXPECT_FALSE(game.legal_moves().empty());
 }
 
-TEST(GameTest, LaterPlacementAdjacentToEnemyIsAccepted) {
+TEST(GameTest, LaterPlacementAdjacentToEnemyIsRejected) {
   Game game;
   game.apply(place(0, 0, PieceKind::Queen));
   game.apply(place(1, 0, PieceKind::Queen));
 
-  EXPECT_TRUE(game.submit(place(1, 1, PieceKind::Ant)));
+  EXPECT_FALSE(game.submit(place(1, 1, PieceKind::Spider)));
+  EXPECT_EQ(game.current_player(), Player::White);
+  EXPECT_TRUE(game.submit(place(-1, 0, PieceKind::Spider)));
   EXPECT_EQ(game.current_player(), Player::Black);
 }
 
-TEST(GameTest, ScriptedPlacementSequenceEndsInWhiteWin) {
+TEST(GameTest, FirstPlacementMayTouchEnemy) {
+  Game game;
+  game.apply(place(0, 0, PieceKind::Queen));
+
+  EXPECT_TRUE(game.submit(place(1, 0, PieceKind::Queen)));
+}
+
+TEST(GameTest, QueenMustBePlacedByFourthTurn) {
+  Game game;
+  game.apply(place(0, 0, PieceKind::Beetle));
+  game.apply(place(1, 0, PieceKind::Grasshopper));
+  game.apply(place(-1, 0, PieceKind::Beetle));
+  game.apply(place(2, 0, PieceKind::Grasshopper));
+  game.apply(place(-2, 0, PieceKind::Grasshopper));
+  game.apply(place(3, 0, PieceKind::Beetle));
+
+  EXPECT_TRUE(game.queen_required());
+  EXPECT_FALSE(game.can_place(PieceKind::Grasshopper));
+  EXPECT_FALSE(game.submit(place(-3, 0, PieceKind::Grasshopper)));
+  EXPECT_TRUE(game.submit(place(-3, 0, PieceKind::Queen)));
+}
+
+TEST(GameTest, ScriptedPlacementSequenceFollowsRules) {
   Game game;
   const std::array<std::pair<TilePointer, PieceKind>, 7> moves{
       {
           {tile(0, 0), PieceKind::Queen},
           {tile(1, 0), PieceKind::Queen},
-          {tile(1, 1), PieceKind::Spider},
+          {tile(-1, 0), PieceKind::Spider},
           {tile(2, 0), PieceKind::Ant},
-          {tile(0, 1), PieceKind::Beetle},
-          {tile(2, -1), PieceKind::Ant},
-          {tile(1, -1), PieceKind::Ant},
+          {tile(-1, 1), PieceKind::Spider},
+          {tile(3, 0), PieceKind::Ant},
+          {tile(-2, 0), PieceKind::Ant},
       },
   };
 
@@ -133,9 +157,25 @@ TEST(GameTest, ScriptedPlacementSequenceEndsInWhiteWin) {
     EXPECT_TRUE(game.submit(place(ptr.p, ptr.q, kind)));
   }
 
-  EXPECT_TRUE(game.is_over());
+  EXPECT_FALSE(game.is_over());
+}
+
+TEST(GameTest, MovingLastPieceSurroundsEnemyQueen) {
+  Board board;
+  board.apply_move(place(0, 0, PieceKind::Queen), Player::Black);
+  board.apply_move(place(1, 0, PieceKind::Queen), Player::White);
+  board.apply_move(place(0, 1, PieceKind::Ant), Player::White);
+  board.apply_move(place(-1, 1, PieceKind::Ant), Player::White);
+  board.apply_move(place(-1, 0, PieceKind::Spider), Player::White);
+  board.apply_move(place(0, -1, PieceKind::Beetle), Player::White);
+  board.apply_move(place(2, -1, PieceKind::Beetle), Player::White);
+  Game game(board, Player::White);
+
+  EXPECT_TRUE(
+      game.submit(make_move(tile(2, -1), tile(1, -1), PieceKind::Beetle))
+  );
+
   EXPECT_EQ(game.result(), GameResult::WhiteWins);
-  EXPECT_EQ(game.winner(), Player::White);
 }
 
 TEST(GameTest, CloneIsIndependent) {

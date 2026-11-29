@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <hive/board.h>
 #include <hive/types.h>
@@ -32,6 +34,8 @@ public:
 
   [[nodiscard]] std::vector<Move> legal_moves() const;
   [[nodiscard]] bool has_legal_move() const;
+  [[nodiscard]] bool queen_required() const;
+  [[nodiscard]] PlayerPiecesMap placeable_pieces() const;
   [[nodiscard]] bool can_place(PieceKind kind) const;
   [[nodiscard]] bool can_place_at(TilePointer ptr) const;
   [[nodiscard]] std::vector<TilePointer> placement_targets() const;
@@ -46,11 +50,17 @@ public:
   [[nodiscard]] std::optional<TilePointer> queen_position(Player player) const;
 
 private:
+  // A player must have placed their Queen by this turn (1-based).
+  static constexpr std::size_t QUEEN_DEADLINE_TURN = 4;
+
   void check_win();
+
+  [[nodiscard]] std::size_t turns_taken(Player player) const noexcept;
 
   Board _board;
   Player _current_player{Player::White};
   GameResult _result{GameResult::Ongoing};
+  std::array<std::size_t, 2> _turns{};
 };
 
 } // namespace hive

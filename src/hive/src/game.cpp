@@ -89,14 +89,13 @@ void Game::reset() {
   _board = Board{};
   _current_player = Player::White;
   _result = GameResult::Ongoing;
+  _turns = {};
 }
 
 void Game::set_result(GameResult result) noexcept { _result = result; }
 
 std::vector<Move> Game::legal_moves() const {
-  auto moves = _board.moves_for_player(
-                   _current_player, _board.remaining(_current_player)
-               ) |
+  auto moves = _board.moves_for_player(_current_player, placeable_pieces()) |
                std::ranges::to<std::vector>();
   sort_moves(moves);
   return moves;
@@ -104,15 +103,33 @@ std::vector<Move> Game::legal_moves() const {
 
 bool Game::has_legal_move() const {
   return std::ranges::any_of(
-      _board.moves_for_player(
-          _current_player, _board.remaining(_current_player)
-      ),
+      _board.moves_for_player(_current_player, placeable_pieces()),
       [](const Move & /*move*/) { return true; }
   );
 }
 
+bool Game::queen_required() const {
+  return !_board.has_placed_queen(_current_player) &&
+         turns_taken(_current_player) + 1 >= QUEEN_DEADLINE_TURN;
+}
+
+PlayerPiecesMap Game::placeable_pieces() const {
+  auto pieces = _board.remaining(_current_player);
+  if (!queen_required()) {
+    return pieces;
+  }
+
+  for (auto &[kind, count] : pieces) {
+    if (kind != PieceKind::Queen) {
+      count = 0;
+    }
+  }
+  return pieces;
+}
+
 bool Game::can_place(PieceKind kind) const {
-  return !is_over() && _board.can_player_place(_current_player, kind);
+  return !is_over() && _board.can_player_place(_current_player, kind) &&
+         (!queen_required() || kind == PieceKind::Queen);
 }
 
 bool Game::can_place_at(TilePointer ptr) const {
@@ -190,8 +207,13 @@ bool Game::submit(const Move &move) {
 
 void Game::apply(const Move &move) {
   _board.apply_move(move, _current_player);
+  ++_turns.at(static_cast<std::size_t>(_current_player));
   _current_player = other(_current_player);
   check_win();
+}
+
+std::size_t Game::turns_taken(Player player) const noexcept {
+  return _turns.at(static_cast<std::size_t>(player));
 }
 
 bool Game::pass_if_stuck() {

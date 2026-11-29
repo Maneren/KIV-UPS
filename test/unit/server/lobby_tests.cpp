@@ -214,11 +214,54 @@ struct Table {
   FakeClientPtr white = make_client();
   FakeClientPtr black = make_client();
 
-  Table() {
+  explicit Table(
+      server::LobbyManager::GameFactory factory = [] { return hive::Game{}; }
+  )
+      : lobbies(std::move(factory)) {
     lobbies.handle_login(white, login("alice"));
     lobbies.handle_login(black, login("bob"));
   }
 };
+
+// Black's queen is ringed by five white pieces; the white Beetle on (2, -1)
+// steps onto the last free neighbour and surrounds it.
+hive::Game surround_ready_game() {
+  hive::Board board;
+  board.apply_move(
+      hive::make_placement({0, 0}, hive::PieceKind::Queen), hive::Player::Black
+  );
+  board.apply_move(
+      hive::make_placement({1, 0}, hive::PieceKind::Queen), hive::Player::White
+  );
+  board.apply_move(
+      hive::make_placement({0, 1}, hive::PieceKind::Ant), hive::Player::White
+  );
+  board.apply_move(
+      hive::make_placement({-1, 1}, hive::PieceKind::Ant), hive::Player::White
+  );
+  board.apply_move(
+      hive::make_placement({-1, 0}, hive::PieceKind::Spider),
+      hive::Player::White
+  );
+  board.apply_move(
+      hive::make_placement({0, -1}, hive::PieceKind::Beetle),
+      hive::Player::White
+  );
+  board.apply_move(
+      hive::make_placement({2, -1}, hive::PieceKind::Beetle),
+      hive::Player::White
+  );
+  return hive::Game(board, hive::Player::White);
+}
+
+void surround_black_queen(Table &table) {
+  table.lobbies.handle_move(
+      table.white,
+      proto::Move{
+          .from = {2, -1}, .to = {1, -1}, .piece = hive::PieceKind::Beetle
+      }
+  );
+}
 
 } // namespace
 
@@ -288,21 +331,9 @@ TEST(LobbyPlayTest, PlayingBeforeGameStartsIsRejected) {
 }
 
 TEST(LobbyPlayTest, SurroundingQueenSendsGameOverAfterEcho) {
-  Table table;
-  const auto script = std::vector<std::pair<bool, proto::Message>>{
-      {true, place_message({0, 0}, hive::PieceKind::Queen)},
-      {false, place_message({1, 0}, hive::PieceKind::Queen)},
-      {true, place_message({1, 1}, hive::PieceKind::Spider)},
-      {false, place_message({2, 0}, hive::PieceKind::Ant)},
-      {true, place_message({0, 1}, hive::PieceKind::Beetle)},
-      {false, place_message({2, -1}, hive::PieceKind::Ant)},
-      {true, place_message({1, -1}, hive::PieceKind::Ant)},
-  };
+  Table table{surround_ready_game};
 
-  for (const auto &[is_white, message] : script) {
-    const auto &sender = is_white ? table.white : table.black;
-    table.lobbies.handle_place(sender, std::get<proto::Place>(message));
-  }
+  surround_black_queen(table);
 
   const auto over = game_over(hive::Player::White, proto::EndReason::Surround);
   EXPECT_EQ(table.white->messages().back(), over);
@@ -310,28 +341,8 @@ TEST(LobbyPlayTest, SurroundingQueenSendsGameOverAfterEcho) {
 }
 
 TEST(LobbyPlayTest, LeavingFinishedGameDoesNotForfeitAgain) {
-  Table table;
-  table.lobbies.handle_place(
-      table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
-  );
-  table.lobbies.handle_place(
-      table.black, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
-  );
-  table.lobbies.handle_place(
-      table.white, proto::Place{.pos = {1, 1}, .piece = hive::PieceKind::Spider}
-  );
-  table.lobbies.handle_place(
-      table.black, proto::Place{.pos = {2, 0}, .piece = hive::PieceKind::Ant}
-  );
-  table.lobbies.handle_place(
-      table.white, proto::Place{.pos = {0, 1}, .piece = hive::PieceKind::Beetle}
-  );
-  table.lobbies.handle_place(
-      table.black, proto::Place{.pos = {2, -1}, .piece = hive::PieceKind::Ant}
-  );
-  table.lobbies.handle_place(
-      table.white, proto::Place{.pos = {1, -1}, .piece = hive::PieceKind::Ant}
-  );
+  Table table{surround_ready_game};
+  surround_black_queen(table);
   const auto black_messages = table.black->messages().size();
 
   table.lobbies.handle_leave(*table.white);
@@ -340,30 +351,6 @@ TEST(LobbyPlayTest, LeavingFinishedGameDoesNotForfeitAgain) {
 }
 
 namespace {
-
-void play_scripted_game_to_surround(Table &table) {
-  table.lobbies.handle_place(
-      table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
-  );
-  table.lobbies.handle_place(
-      table.black, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
-  );
-  table.lobbies.handle_place(
-      table.white, proto::Place{.pos = {1, 1}, .piece = hive::PieceKind::Spider}
-  );
-  table.lobbies.handle_place(
-      table.black, proto::Place{.pos = {2, 0}, .piece = hive::PieceKind::Ant}
-  );
-  table.lobbies.handle_place(
-      table.white, proto::Place{.pos = {0, 1}, .piece = hive::PieceKind::Beetle}
-  );
-  table.lobbies.handle_place(
-      table.black, proto::Place{.pos = {2, -1}, .piece = hive::PieceKind::Ant}
-  );
-  table.lobbies.handle_place(
-      table.white, proto::Place{.pos = {1, -1}, .piece = hive::PieceKind::Ant}
-  );
-}
 
 // White has placed its whole supply and every white piece is covered by a
 // black one, so after Black's next move White has no legal action and must
@@ -417,8 +404,8 @@ TEST(LobbyPlayTest, StuckPlayerPassesAfterOpponentMove) {
 }
 
 TEST(LobbyPlayTest, PlayingAfterGameOverIsRejected) {
-  Table table;
-  play_scripted_game_to_surround(table);
+  Table table{surround_ready_game};
+  surround_black_queen(table);
 
   table.lobbies.handle_place(
       table.white, proto::Place{.pos = {-1, 0}, .piece = hive::PieceKind::Ant}
@@ -494,8 +481,8 @@ TEST(LobbyPlayTest, ForfeitFreesLeftoverPlayerToJoinAnotherLobby) {
 }
 
 TEST(LobbyPlayTest, FinishedLobbyNameCanBeReusedAfterBothLeave) {
-  Table table;
-  play_scripted_game_to_surround(table);
+  Table table{surround_ready_game};
+  surround_black_queen(table);
   table.lobbies.handle_leave(*table.white);
   table.lobbies.handle_leave(*table.black);
   const auto carol = make_client();
