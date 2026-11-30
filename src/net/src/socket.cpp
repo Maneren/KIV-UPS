@@ -348,35 +348,6 @@ error::result<bool> Socket::nodelay() const {
   });
 }
 
-error::result<void> Socket::set_ttl(uint32_t ttl) const {
-  const int opt = static_cast<int>(ttl);
-  // Try IPv4 first, fall back to IPv6 unicast hops so unbound or
-  // either-family sockets work without the caller caring.
-  if (const auto v4 = setopt(IPPROTO_IP, IP_TTL, opt); v4) {
-    return {};
-  }
-  return setopt(IPPROTO_IPV6, IPV6_UNICAST_HOPS, opt);
-}
-
-error::result<uint32_t> Socket::ttl() const {
-  if (const auto addr = local_addr(); addr) {
-    if (addr->family() == AF_INET6) {
-      return getopt<int>(IPPROTO_IPV6, IPV6_UNICAST_HOPS)
-          .transform([](int opt) { return static_cast<uint32_t>(opt); });
-    }
-    return getopt<int>(IPPROTO_IP, IP_TTL).transform([](int opt) {
-      return static_cast<uint32_t>(opt);
-    });
-  }
-  // Unbound: try v4, then v6.
-  if (auto v4 = getopt<int>(IPPROTO_IP, IP_TTL); v4) {
-    return static_cast<uint32_t>(*v4);
-  }
-  return getopt<int>(IPPROTO_IPV6, IPV6_UNICAST_HOPS).transform([](int opt) {
-    return static_cast<uint32_t>(opt);
-  });
-}
-
 namespace {
 
 error::result<void> set_socket_timeout(

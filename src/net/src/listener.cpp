@@ -90,10 +90,4 @@ error::result<std::optional<error::IoError>> TcpListener::take_error() const {
   return sock.take_error();
 }
 
-error::result<void> TcpListener::set_ttl(uint32_t ttl) const {
-  return sock.set_ttl(ttl);
-}
-
-error::result<uint32_t> TcpListener::ttl() const { return sock.ttl(); }
-
 } // namespace net

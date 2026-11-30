@@ -97,8 +97,6 @@ public:
   [[nodiscard]] error::result<void> set_reuseaddr(bool reuse) const;
   [[nodiscard]] error::result<void> set_nodelay(bool nodelay) const;
   [[nodiscard]] error::result<bool> nodelay() const;
-  [[nodiscard]] error::result<void> set_ttl(uint32_t ttl) const;
-  [[nodiscard]] error::result<uint32_t> ttl() const;
   [[nodiscard]] error::result<void>
   set_read_timeout(std::optional<std::chrono::microseconds> timeout) const;
   [[nodiscard]] error::result<std::optional<std::chrono::microseconds>>

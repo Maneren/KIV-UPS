@@ -167,12 +167,6 @@ error::result<void> TcpStream::set_nodelay(bool nodelay) const {
 
 error::result<bool> TcpStream::nodelay() const { return sock.nodelay(); }
 
-error::result<void> TcpStream::set_ttl(uint32_t ttl) const {
-  return sock.set_ttl(ttl);
-}
-
-error::result<uint32_t> TcpStream::ttl() const { return sock.ttl(); }
-
 error::result<void> TcpStream::set_read_timeout(
     std::optional<std::chrono::microseconds> timeout
 ) const {

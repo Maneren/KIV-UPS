@@ -40,12 +40,6 @@ public:
       : arguments(arguments) {}
 
   [[nodiscard]] argument current() const { return arguments[i]; }
-  [[nodiscard]] std::optional<argument> peek_next() const {
-    if (i + 1 < arguments.size()) {
-      return arguments[i + 1];
-    }
-    return std::nullopt;
-  }
 
   void advance() { ++i; }
   std::optional<argument> next() {
@@ -62,7 +56,6 @@ public:
     return std::nullopt;
   }
 
-  [[nodiscard]] std::size_t size() const { return arguments.size(); }
   [[nodiscard]] bool empty() const { return i >= arguments.size(); }
 
 private:

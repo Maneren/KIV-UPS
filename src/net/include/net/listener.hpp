@@ -36,8 +36,6 @@ public:
   [[nodiscard]] error::result<TcpListener> duplicate() const;
   [[nodiscard]] error::result<void> set_nonblocking(bool nonblocking) const;
   [[nodiscard]] error::result<std::optional<error::IoError>> take_error() const;
-  [[nodiscard]] error::result<void> set_ttl(uint32_t ttl) const;
-  [[nodiscard]] error::result<uint32_t> ttl() const;
 
   [[nodiscard]] auto incoming() const {
     return std::ranges::transform_view(std::ranges::iota_view(0), [this](auto) {

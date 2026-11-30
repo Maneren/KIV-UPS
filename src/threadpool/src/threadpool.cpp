@@ -57,6 +57,4 @@ void Threadpool::join() {
   mWorkers.clear(); // joins the threads
 }
 
-Threadpool global{};
-
 } // namespace threadpool
