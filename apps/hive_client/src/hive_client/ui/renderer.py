@@ -70,7 +70,7 @@ class RenderContext:
     board_center: Vec2
     mouse: Vec2
     tutorial_visible: bool
-    status: str | None = None
+    status: str
     overlay: Callable[[Vec2], None] | None = None
 
 
@@ -117,15 +117,14 @@ def _draw_tutorial(panel: Rect) -> None:
             pos += Vec2(0.0, line_height)
 
 
-def _draw_header(view: GameView, status: str | None, center_x: float) -> None:
+def _draw_header(view: GameView, status: str, center_x: float) -> None:
     _draw_header_line(
         f"{view.current_player.name}'s turn",
         Vec2(center_x, HEADER_TURN_Y),
     )
     if view.hint is not None:
         _draw_header_line(HINT_TEXT[view.hint], Vec2(center_x, HEADER_HINT_Y))
-    if status is not None:
-        _draw_header_line(status, Vec2(center_x, HEADER_STATUS_Y))
+    _draw_header_line(status, Vec2(center_x, HEADER_STATUS_Y))
 
 
 def _draw_header_line(text: str, pos: Vec2) -> None:

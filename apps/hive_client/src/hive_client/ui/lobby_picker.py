@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from hive_client.app.session import LobbyEntry
 from hive_client.domain.names import LOBBY_MAX_LENGTH, NAME_CHARS
 from hive_client.ui.draw import fill_rect, stroke_rect
 from hive_client.ui.geometry import PIXEL_ORIGIN, Rect, Vec2, contains
@@ -45,7 +47,7 @@ from hive_client.ui.theme import (
     LOBBY_TITLE_FONT_SIZE,
 )
 
-__all__ = ["LobbyPicker"]
+__all__ = ["LobbyPicker", "draw_lobby_picker"]
 
 MAX_OCCUPANTS = 2
 
@@ -54,20 +56,103 @@ EMPTY_HINT = "No open lobbies - type a name to create one."
 NEW_LOBBY_LABEL = "New lobby: "
 HELP_TEXT = "Up/Down select, Enter join, R refresh"
 
-type Entry = tuple[str, int]
-
 
 class _Frame(NamedTuple):
     """Geometry and visible slice of the picker for one frame."""
 
     panel: Rect
     start: int
-    visible: tuple[Entry, ...]
+    visible: tuple[LobbyEntry, ...]
 
     @property
     def list_top(self) -> float:
         """Return the y coordinate of the first visible row."""
         return self.panel.pos.y + LOBBY_PADDING + LOBBY_TITLE_HEIGHT
+
+    @property
+    def content_x(self) -> float:
+        """Return the x coordinate of the text column inside the panel."""
+        return self.panel.pos.x + LOBBY_PADDING
+
+
+@dataclass
+class LobbyPicker:
+    """Selection and typed-name state of the lobby overlay."""
+
+    entries: list[LobbyEntry] = field(default_factory=list)
+    selected: int = 0
+    typed: str = ""
+    notice: str | None = None
+
+    def update(self, entries: list[LobbyEntry]) -> None:
+        """Replace the visible entries, keeping the selection in range."""
+        self.entries = list(entries)
+        self.selected = min(self.selected, max(0, len(self.entries) - 1))
+
+    def move(self, delta: int) -> None:
+        """Move the selection by ``delta``, wrapping around."""
+        if self.entries:
+            self.selected = (self.selected + delta) % len(self.entries)
+
+    def type_char(self, char: str) -> None:
+        """Append ``char`` to the new-lobby name when it is valid."""
+        if len(self.typed) < LOBBY_MAX_LENGTH and char in NAME_CHARS:
+            self.typed += char
+
+    def backspace(self) -> None:
+        """Remove the last character of the new-lobby name."""
+        self.typed = self.typed[:-1]
+
+    def chosen(self) -> str | None:
+        """Return the typed name, or the selected lobby when none is typed."""
+        if self.typed:
+            return self.typed
+        if self.entries:
+            return self.entries[self.selected][0]
+        return None
+
+    def click(self, position: Vec2, screen: Vec2) -> str | None:
+        """Select and return the lobby under ``position`` when a row is clicked."""
+        frame = _frame(self, screen)
+        for offset, (name, _) in enumerate(frame.visible):
+            if contains(_row_rect(frame, offset), position):
+                self.selected = frame.start + offset
+                return name
+        return None
+
+
+def draw_lobby_picker(picker: LobbyPicker, screen: Vec2) -> None:
+    """Draw the dimmed background, panel, entries, and text field."""
+    frame = _frame(picker, screen)
+    fill_rect(Rect(PIXEL_ORIGIN, screen), LOBBY_DIM_COLOR)
+    fill_rect(frame.panel, LOBBY_PANEL_COLOR)
+    stroke_rect(frame.panel, LOBBY_BORDER_COLOR, LOBBY_BORDER_THICKNESS)
+
+    _draw_heading(frame.panel, picker.notice)
+    if not frame.visible:
+        draw_text_at(
+            EMPTY_HINT,
+            Vec2(frame.content_x, frame.list_top + LOBBY_EMPTY_HINT_Y),
+            LOBBY_SMALL_FONT_SIZE,
+            LOBBY_MUTED_TEXT_COLOR,
+        )
+
+    for offset, (name, occupants) in enumerate(frame.visible):
+        _draw_row(
+            _row_rect(frame, offset),
+            name,
+            occupants,
+            selected=frame.start + offset == picker.selected,
+        )
+
+    field_rect = _field_rect(frame)
+    _draw_field(field_rect, picker.typed)
+    draw_text_at(
+        HELP_TEXT,
+        Vec2(frame.content_x, field_rect.bottom + LOBBY_HELP_GAP),
+        LOBBY_SMALL_FONT_SIZE,
+        LOBBY_MUTED_TEXT_COLOR,
+    )
 
 
 def _window_start(total: int, selected: int) -> int:
@@ -103,9 +188,9 @@ def _strip(panel: Rect, top: float, height: float) -> Rect:
     return Rect(Vec2(panel.pos.x, top) + inset, Vec2(panel.size.x, height) - 2 * inset)
 
 
-def _frame(entries: list[Entry], selected: int, screen: Vec2) -> _Frame:
-    start = _window_start(len(entries), selected)
-    visible = tuple(entries[start : start + LOBBY_MAX_VISIBLE_ROWS])
+def _frame(picker: LobbyPicker, screen: Vec2) -> _Frame:
+    start = _window_start(len(picker.entries), picker.selected)
+    visible = tuple(picker.entries[start : start + LOBBY_MAX_VISIBLE_ROWS])
     return _Frame(_panel_rect(screen, len(visible)), start, visible)
 
 
@@ -120,91 +205,6 @@ def _row_rect(frame: _Frame, offset: int) -> Rect:
 def _field_rect(frame: _Frame) -> Rect:
     top = frame.list_top + max(len(frame.visible), 1) * LOBBY_ROW_HEIGHT
     return _strip(frame.panel, top + LOBBY_FIELD_GAP, LOBBY_FIELD_HEIGHT)
-
-
-class LobbyPicker:
-    """State and rendering for the lobby selection overlay."""
-
-    def __init__(self) -> None:
-        """Start with no entries and an empty new-lobby name."""
-        self.entries: list[Entry] = []
-        self.selected = 0
-        self.typed = ""
-        self.notice: str | None = None
-
-    def update(self, entries: list[Entry]) -> None:
-        """Replace the visible entries, keeping the selection in range."""
-        self.entries = list(entries)
-        self.selected = min(self.selected, max(0, len(self.entries) - 1))
-
-    def move(self, delta: int) -> None:
-        """Move the selection by ``delta``, wrapping around."""
-        if not self.entries:
-            return
-        self.selected = (self.selected + delta) % len(self.entries)
-
-    def type_char(self, char: str) -> None:
-        """Append ``char`` to the new-lobby name when it is valid."""
-        if len(self.typed) >= LOBBY_MAX_LENGTH:
-            return
-        if char in NAME_CHARS:
-            self.typed += char
-
-    def backspace(self) -> None:
-        """Remove the last character of the new-lobby name."""
-        self.typed = self.typed[:-1]
-
-    def chosen(self) -> str | None:
-        """Return the typed name, or the selected lobby when none is typed."""
-        if self.typed:
-            return self.typed
-        if self.entries:
-            return self.entries[self.selected][0]
-        return None
-
-    def click(self, position: Vec2, screen: Vec2) -> str | None:
-        """Select and return the lobby under ``position`` when a row is clicked."""
-        frame = _frame(self.entries, self.selected, screen)
-        for offset, (name, _) in enumerate(frame.visible):
-            if contains(_row_rect(frame, offset), position):
-                self.selected = frame.start + offset
-                return name
-        return None
-
-    def draw(self, screen: Vec2) -> None:
-        """Draw the dimmed background, panel, entries, and text field."""
-        frame = _frame(self.entries, self.selected, screen)
-        fill_rect(Rect(PIXEL_ORIGIN, screen), LOBBY_DIM_COLOR)
-        fill_rect(frame.panel, LOBBY_PANEL_COLOR)
-        stroke_rect(frame.panel, LOBBY_BORDER_COLOR, LOBBY_BORDER_THICKNESS)
-
-        _draw_heading(frame.panel, self.notice)
-
-        content_x = frame.panel.pos.x + LOBBY_PADDING
-        if not frame.visible:
-            draw_text_at(
-                EMPTY_HINT,
-                Vec2(content_x, frame.list_top + LOBBY_EMPTY_HINT_Y),
-                LOBBY_SMALL_FONT_SIZE,
-                LOBBY_MUTED_TEXT_COLOR,
-            )
-
-        for offset, (name, occupants) in enumerate(frame.visible):
-            _draw_row(
-                _row_rect(frame, offset),
-                name,
-                occupants,
-                selected=frame.start + offset == self.selected,
-            )
-
-        field = _field_rect(frame)
-        _draw_field(field, self.typed)
-        draw_text_at(
-            HELP_TEXT,
-            Vec2(content_x, field.bottom + LOBBY_HELP_GAP),
-            LOBBY_SMALL_FONT_SIZE,
-            LOBBY_MUTED_TEXT_COLOR,
-        )
 
 
 def _draw_heading(panel: Rect, notice: str | None) -> None:
@@ -246,11 +246,11 @@ def _draw_row(row: Rect, name: str, occupants: int, *, selected: bool) -> None:
     )
 
 
-def _draw_field(field: Rect, typed: str) -> None:
-    fill_rect(field, LOBBY_FIELD_COLOR)
-    stroke_rect(field, LOBBY_BORDER_COLOR, LOBBY_FIELD_BORDER_THICKNESS)
+def _draw_field(field_rect: Rect, typed: str) -> None:
+    fill_rect(field_rect, LOBBY_FIELD_COLOR)
+    stroke_rect(field_rect, LOBBY_BORDER_COLOR, LOBBY_FIELD_BORDER_THICKNESS)
 
-    label_pos = Vec2(field.pos.x + LOBBY_TEXT_INSET, field.center.y)
+    label_pos = Vec2(field_rect.pos.x + LOBBY_TEXT_INSET, field_rect.center.y)
     draw_text_at(
         NEW_LOBBY_LABEL,
         label_pos,

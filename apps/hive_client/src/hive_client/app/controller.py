@@ -10,27 +10,24 @@ code, so the complete interaction model is testable headlessly.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from types import MappingProxyType
 
 import hive_native
 
-from hive_client.app.view import DragState, GameView, Hint, StackView
+from hive_client.app.interaction import (
+    InteractionState,
+    board_drag,
+    build_view,
+    drop_move,
+    hover_targets,
+    is_local_turn,
+    palette_drag,
+)
+from hive_client.app.view import DragState, GameView
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.moves import Move
 from hive_client.domain.pieces import PieceKind, Player
 
-__all__ = ["GameController", "InteractionState"]
-
-
-@dataclass
-class InteractionState:
-    """Transient hover and drag state owned by the controller."""
-
-    hovered_tile: TilePointer | None = None
-    hovered_kind: PieceKind | None = None
-    hover_targets: frozenset[TilePointer] = field(default_factory=frozenset)
-    drag: DragState | None = None
+__all__ = ["GameController"]
 
 
 class GameController:
@@ -38,18 +35,18 @@ class GameController:
 
     def __init__(
         self,
-        game: hive_native.Game | None = None,
-        submit: Callable[[Move], bool] | None = None,
+        game: hive_native.Game,
+        submit: Callable[[Move], bool],
         *,
-        enabled: bool = True,
+        can_act: Callable[[], bool],
         local_player: Player | None = None,
     ) -> None:
-        """Wrap ``game`` (or start a fresh game)."""
-        self.game = game or hive_native.Game()
-        self.enabled = enabled
-        self.local_player = local_player
-        self._submit = submit
+        """Wrap ``game``; drops go through ``submit`` while ``can_act`` holds."""
+        self.game = game
         self.state = InteractionState()
+        self._submit = submit
+        self._can_act = can_act
+        self._local_player = local_player
 
     @property
     def current_player(self) -> Player:
@@ -59,19 +56,26 @@ class GameController:
     @property
     def palette_player(self) -> Player:
         """Return the player whose supply the palette shows."""
-        if self.local_player is None:
+        if self._local_player is None:
             return self.current_player
-        return self.local_player
+        return self._local_player
 
-    # -- turn -------------------------------------------------------------
+    @property
+    def local_player(self) -> Player | None:
+        """Return the seat this client plays, or None before a game starts."""
+        return self._local_player
 
-    def advance(self) -> None:
-        """Advance the game by handling a forced pass, if one is needed."""
-        if self.game.pass_if_stuck():
-            self._clear_hover()
-            self.cancel_drag()
+    def set_local_player(self, player: Player | None) -> None:
+        """Assign the seat this client plays."""
+        self._local_player = player
 
-    # -- hover interaction ------------------------------------------------
+    def replace_game(self, game: hive_native.Game) -> None:
+        """Swap in ``game``, for example when a rejected move is rolled back."""
+        self.game = game
+
+    def accepts_input(self) -> bool:
+        """Return whether the local player may act right now."""
+        return self._can_act() and is_local_turn(self.game, self._local_player)
 
     def hover(
         self,
@@ -87,80 +91,18 @@ class GameController:
 
         self.state.hovered_tile = tile
         self.state.hovered_kind = kind
-        self.state.hover_targets = self._targets_for(tile, kind)
-
-    def _targets_for(
-        self,
-        tile: TilePointer | None,
-        kind: PieceKind | None,
-    ) -> frozenset[TilePointer]:
-        if kind is not None:
-            if not self.game.can_place(kind):
-                return frozenset()
-            return frozenset(self.game.placement_targets())
-
-        if tile is None:
-            return frozenset()
-
-        return self._move_targets(tile)
-
-    def _move_targets(self, tile: TilePointer) -> frozenset[TilePointer]:
-        return frozenset(
-            move.to_tile for move in self.game.moves_from(tile) if not move.is_placement
-        )
-
-    def accepts_input(self) -> bool:
-        """Return whether the local player may act right now."""
-        return self.enabled and self._is_local_turn()
-
-    def _is_local_turn(self) -> bool:
-        # Hot-seat has no opponent, so every turn counts as local.
-        return self.local_player is None or self.current_player is self.local_player
-
-    def _clear_hover(self) -> None:
-        self.state.hovered_tile = None
-        self.state.hovered_kind = None
-        self.state.hover_targets = frozenset()
-
-    def _hover_hint(self, tile: TilePointer | None) -> Hint | None:
-        if tile is None:
-            return None
-
-        top = self.game.top(tile)
-        if top is None or top.owner is not self.current_player:
-            return None
-        if not self.game.has_placed_queen(self.current_player):
-            return Hint.NEEDS_QUEEN
-        return None
-
-    # -- drag interaction -------------------------------------------------
+        self.state.hover_targets = hover_targets(self.game, tile, kind)
 
     def begin_palette_drag(self, kind: PieceKind) -> bool:
         """Start dragging a fresh ``kind`` piece from the palette."""
-        if not self.accepts_input() or not self.game.can_place(kind):
-            return False
-
-        self.state.drag = DragState(
-            kind=kind,
-            owner=self.current_player,
-            from_tile=None,
-            targets=frozenset(self.game.placement_targets()),
-        )
-        return True
+        drag = palette_drag(self.game, kind) if self.accepts_input() else None
+        return self._start_drag(drag)
 
     def begin_board_drag(self, tile: TilePointer) -> bool:
         """Start dragging an existing piece from ``tile``."""
-        top = self.game.top(tile)
-        if not self.accepts_input() or top is None or tile not in self._movable_tiles():
-            return False
-
-        self.state.drag = DragState(
-            kind=top.kind,
-            owner=top.owner,
-            from_tile=tile,
-            targets=self._move_targets(tile),
-        )
-        return True
+        movable = frozenset(self.game.movable_tiles())
+        drag = board_drag(self.game, tile, movable) if self.accepts_input() else None
+        return self._start_drag(drag)
 
     def drop_on_tile(self, tile: TilePointer) -> bool:
         """Complete the active drag on ``tile`` and return whether it moved."""
@@ -168,56 +110,26 @@ class GameController:
         if not self.accepts_input() or drag is None:
             return False
 
-        applied = False
-        if tile in drag.targets:
-            move = (
-                Move.place(tile, drag.kind)
-                if drag.from_tile is None
-                else Move.move(drag.from_tile, tile, drag.kind)
-            )
-            submit = self._submit or self.game.submit
-            applied = submit(move)
-
+        applied = tile in drag.targets and self._submit(drop_move(drag, tile))
         self.cancel_drag()
         if applied:
-            self._clear_hover()
+            self.state.clear_hover()
         return applied
 
     def cancel_drag(self) -> None:
         """Abandon the active drag."""
         self.state.drag = None
 
-    # -- view model -------------------------------------------------------
-
     def view(self) -> GameView:
         """Build an immutable snapshot for the renderer."""
-        drag = self.state.drag
-        # A drag already shows its own targets; suppress the hover preview.
-        hovered_tile = None if drag is not None else self.state.hovered_tile
-        hover_targets = frozenset() if drag is not None else self.state.hover_targets
-        remaining = self.game.remaining(self.palette_player)
-
-        return GameView(
-            stacks=self._stacks(),
-            clickable_tiles=frozenset(self.game.clickable_tiles()),
-            movable_tiles=self._movable_tiles(),
-            current_player=self.current_player,
+        return build_view(
+            self.game,
+            self.state,
             palette_player=self.palette_player,
-            result=self.game.result,
-            remaining=MappingProxyType(remaining),
-            hovered_tile=hovered_tile,
-            hover_targets=hover_targets,
-            hint=self._hover_hint(hovered_tile),
-            drag=drag,
+            local_turn=is_local_turn(self.game, self._local_player),
         )
 
-    def _movable_tiles(self) -> frozenset[TilePointer]:
-        if not self._is_local_turn():
-            return frozenset()
-        return frozenset(self.game.movable_tiles())
-
-    def _stacks(self) -> tuple[StackView, ...]:
-        return tuple(
-            StackView(tile=tile, pieces=tuple(pieces))
-            for tile, pieces in self.game.stacks()
-        )
+    def _start_drag(self, drag: DragState | None) -> bool:
+        if drag is not None:
+            self.state.drag = drag
+        return drag is not None

@@ -6,12 +6,8 @@ import argparse
 import contextlib
 import os
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
 
 from hive_client.domain.names import LOBBY_MAX_LENGTH, NICK_MAX_LENGTH, is_valid_name
-
-if TYPE_CHECKING:
-    from hive_client.app.network import NetworkGame
 
 __all__ = ["DEFAULT_HOST", "DEFAULT_PORT", "main"]
 
@@ -56,11 +52,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f"Server port (default: {DEFAULT_PORT})",
     )
     _ = parser.add_argument(
-        "--local",
-        action="store_true",
-        help="Play hot-seat instead of connecting to a server",
-    )
-    _ = parser.add_argument(
         "--nick",
         type=_nick,
         default=_default_nick(),
@@ -75,31 +66,20 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _run_window(network: NetworkGame | None = None) -> None:
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse arguments, connect to the server, and run the Hive client."""
+    args = _build_parser().parse_args(argv)
+
     # Import the GUI lazily so ``--help`` and headless imports do not need
     # raylib or a display.
-    from hive_client.ui.app import run  # noqa: PLC0415 - lazy GUI import
-
-    with contextlib.suppress(KeyboardInterrupt):
-        run(network)
-
-
-def _play_online(args: argparse.Namespace) -> None:
     from hive_client.app.network import NetworkGame  # noqa: PLC0415 - lazy import
+    from hive_client.ui.app import run  # noqa: PLC0415 - lazy GUI import
 
     network = NetworkGame(args.host, args.port, args.nick, args.lobby)
     network.connect()
     try:
-        _run_window(network)
+        with contextlib.suppress(KeyboardInterrupt):
+            run(network)
     finally:
         network.close()
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    """Parse arguments and run the Hive client."""
-    args = _build_parser().parse_args(argv)
-    if args.local:
-        _run_window()
-    else:
-        _play_online(args)
     return 0

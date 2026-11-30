@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 from pyray import (
     ConfigFlags,
     MouseButton,
@@ -20,12 +22,12 @@ from pyray import (
     window_should_close,
 )
 
-from hive_client.app.controller import GameController
-from hive_client.app.network import ConnectionState, NetworkGame
+from hive_client.app.network import NetworkGame
+from hive_client.app.session import ConnectionState
 from hive_client.ui.geometry import PIXEL_ORIGIN, Rect, Vec2
 from hive_client.ui.input import MouseEvent, handle_mouse
 from hive_client.ui.layout import WINDOW_SIZE
-from hive_client.ui.lobby_picker import LobbyPicker
+from hive_client.ui.lobby_picker import LobbyPicker, draw_lobby_picker
 from hive_client.ui.renderer import RenderContext, draw_frame
 from hive_client.ui.status import status_line
 from hive_client.ui.theme import (
@@ -38,7 +40,7 @@ from hive_client.ui.theme import (
     KEY_TUTORIAL_TOGGLE,
 )
 
-__all__ = ["HiveGUI", "run"]
+__all__ = ["run"]
 
 WINDOW_TITLE = "Hive Game"
 MIN_WINDOW_WIDTH = 480
@@ -47,117 +49,86 @@ TARGET_FPS = 60
 MAX_TYPED_CHARS_PER_FRAME = 16
 
 
-class HiveGUI:
-    """Owns a controller and drives the raylib render loop."""
+def run(network: NetworkGame, size: Vec2 = WINDOW_SIZE) -> None:
+    """Open the client window and run the render loop for ``network``."""
+    _open_window(size)
+    picker = LobbyPicker()
+    tutorial_visible = True
 
-    def __init__(
-        self,
-        size: Vec2 = WINDOW_SIZE,
-        network: NetworkGame | None = None,
-    ) -> None:
-        """Create the window configuration and wire up the MVC pieces."""
-        self.size = size
-        self.network = network
-        self.controller = (
-            network.controller if network is not None else GameController()
-        )
-        self.lobby_picker = LobbyPicker()
-        self.tutorial_visible = True
+    while not window_should_close():
+        network.poll()
 
-    def run(self) -> None:
-        """Open the client window and run the render loop."""
-        set_config_flags(
-            ConfigFlags.FLAG_MSAA_4X_HINT | ConfigFlags.FLAG_WINDOW_RESIZABLE,
-        )
-        init_window(int(self.size.x), int(self.size.y), WINDOW_TITLE)
-        set_window_min_size(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
-        set_target_fps(TARGET_FPS)
+        screen = Vec2(float(get_screen_width()), float(get_screen_height()))
+        board_center = Rect(PIXEL_ORIGIN, screen).center
+        mouse = _mouse_position()
 
-        while not window_should_close():
-            if self.network is not None:
-                self.network.poll()
-            else:
-                self.controller.advance()
+        if _choosing(network):
+            _handle_lobby_picker(network, picker, screen, mouse)
+        else:
+            if is_key_pressed(KEY_TUTORIAL_TOGGLE):
+                tutorial_visible = not tutorial_visible
+            handle_mouse(network.controller, _mouse_event(mouse), board_center)
 
-            size = Vec2(float(get_screen_width()), float(get_screen_height()))
-            board_center = Rect(PIXEL_ORIGIN, size).center
-            mouse = _mouse_position()
+        choosing = _choosing(network)
+        if choosing:
+            picker.notice = network.session.reject_code
 
-            if self._choosing_lobby():
-                self._handle_lobby_picker(size, mouse)
-            else:
-                if is_key_pressed(KEY_TUTORIAL_TOGGLE):
-                    self.tutorial_visible = not self.tutorial_visible
-
-                handle_mouse(
-                    self.controller,
-                    MouseEvent(
-                        pressed=is_mouse_button_pressed(MouseButton.MOUSE_BUTTON_LEFT),
-                        released=is_mouse_button_released(
-                            MouseButton.MOUSE_BUTTON_LEFT,
-                        ),
-                        position=mouse,
-                    ),
-                    board_center,
-                )
-
-            choosing = self._choosing_lobby()
-            if choosing and self.network is not None:
-                self.lobby_picker.notice = self.network.reject_code
-
-            draw_frame(
-                RenderContext(
-                    view=self.controller.view(),
-                    size=size,
-                    board_center=board_center,
-                    mouse=mouse,
-                    tutorial_visible=self.tutorial_visible,
-                    status=(
-                        status_line(self.network.session_status())
-                        if self.network is not None
-                        else None
-                    ),
-                    overlay=self.lobby_picker.draw if choosing else None,
-                ),
-            )
-
-        close_window()
-
-    def _choosing_lobby(self) -> bool:
-        return (
-            self.network is not None and self.network.state is ConnectionState.CHOOSING
+        draw_frame(
+            RenderContext(
+                view=network.controller.view(),
+                size=screen,
+                board_center=board_center,
+                mouse=mouse,
+                tutorial_visible=tutorial_visible,
+                status=status_line(network.session_status()),
+                overlay=partial(draw_lobby_picker, picker) if choosing else None,
+            ),
         )
 
-    def _handle_lobby_picker(self, size: Vec2, mouse: Vec2) -> None:
-        network = self.network
-        if network is None:
-            return
+    close_window()
 
-        self.lobby_picker.update(network.lobbies)
 
-        for _ in range(MAX_TYPED_CHARS_PER_FRAME):
-            char = get_char_pressed()
-            if char == 0:
-                break
-            self.lobby_picker.type_char(chr(char))
+def _open_window(size: Vec2) -> None:
+    set_config_flags(ConfigFlags.FLAG_MSAA_4X_HINT | ConfigFlags.FLAG_WINDOW_RESIZABLE)
+    init_window(int(size.x), int(size.y), WINDOW_TITLE)
+    set_window_min_size(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
+    set_target_fps(TARGET_FPS)
 
-        if is_key_pressed(KEY_LOBBY_BACKSPACE):
-            self.lobby_picker.backspace()
-        if is_key_pressed(KEY_LOBBY_UP):
-            self.lobby_picker.move(-1)
-        if is_key_pressed(KEY_LOBBY_DOWN):
-            self.lobby_picker.move(1)
-        if is_key_pressed(KEY_LOBBY_REFRESH):
-            network.refresh_lobbies()
 
-        chosen = self.lobby_picker.click(mouse, size)
-        if chosen is None and (
-            is_key_pressed(KEY_LOBBY_CONFIRM)
-            or is_key_pressed(KEY_LOBBY_CONFIRM_KEYPAD)
-        ):
-            chosen = self.lobby_picker.chosen()
-        if chosen is not None:
-            network.select_lobby(chosen)
+def _choosing(network: NetworkGame) -> bool:
+    return network.session.state is ConnectionState.CHOOSING
+
+
+def _handle_lobby_picker(
+    network: NetworkGame,
+    picker: LobbyPicker,
+    screen: Vec2,
+    mouse: Vec2,
+) -> None:
+    picker.update(network.lobbies)
+
+    for _ in range(MAX_TYPED_CHARS_PER_FRAME):
+        char = get_char_pressed()
+        if char == 0:
+            break
+        picker.type_char(chr(char))
+
+    if is_key_pressed(KEY_LOBBY_BACKSPACE):
+        picker.backspace()
+    if is_key_pressed(KEY_LOBBY_UP):
+        picker.move(-1)
+    if is_key_pressed(KEY_LOBBY_DOWN):
+        picker.move(1)
+    if is_key_pressed(KEY_LOBBY_REFRESH):
+        network.refresh_lobbies()
+
+    chosen = picker.click(mouse, screen)
+    if chosen is None and (
+        is_key_pressed(KEY_LOBBY_CONFIRM) or is_key_pressed(KEY_LOBBY_CONFIRM_KEYPAD)
+    ):
+        chosen = picker.chosen()
+    if chosen is not None:
+        network.select_lobby(chosen)
 
 
 def _mouse_position() -> Vec2:
@@ -165,13 +136,9 @@ def _mouse_position() -> Vec2:
     return Vec2(position.x, position.y)
 
 
-def run(
-    network: NetworkGame | None = None,
-    size: Vec2 = WINDOW_SIZE,
-) -> None:
-    """
-    Open the client window and run the render loop.
-
-    Without ``network`` the GUI runs in local hot-seat mode.
-    """
-    HiveGUI(size, network=network).run()
+def _mouse_event(mouse: Vec2) -> MouseEvent:
+    return MouseEvent(
+        pressed=is_mouse_button_pressed(MouseButton.MOUSE_BUTTON_LEFT),
+        released=is_mouse_button_released(MouseButton.MOUSE_BUTTON_LEFT),
+        position=mouse,
+    )

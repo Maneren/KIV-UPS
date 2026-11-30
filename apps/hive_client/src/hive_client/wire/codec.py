@@ -31,6 +31,7 @@ from hive_client.wire.messages import (
 )
 
 __all__ = [
+    "decode_frames",
     "parse_command",
     "piece_kind_from_letter",
     "piece_letter_from_kind",
@@ -195,6 +196,19 @@ def parse_command(tokens: list[str]) -> IncomingMessage:
         return _PARSERS[name](tokens[1:])
 
     raise ValueError(f"unknown command: {name}")
+
+
+def decode_frames(buffer: str) -> tuple[list[IncomingMessage], str]:
+    """Parse every complete line in ``buffer`` and return the unfinished tail."""
+    *lines, tail = buffer.split("\n")
+    return [_parse_frame(line) for line in lines], tail
+
+
+def _parse_frame(line: str) -> IncomingMessage:
+    magic, *tokens = line.split(" ")
+    if magic != MAGIC:
+        raise ValueError(f"bad magic: {magic!r}")
+    return parse_command(tokens)
 
 
 def serialize(cmd: Command) -> str:

@@ -66,7 +66,6 @@ cmake --build build --config Debug
 ```bash
 just run Debug hive_server   # C++ server
 just run Debug hive_client --nick alice --lobby demo   # networked client
-just run Debug hive_client --local                     # hot-seat client
 ```
 
 ### Test

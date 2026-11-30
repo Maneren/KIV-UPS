@@ -7,7 +7,8 @@ from collections.abc import Callable, Iterator
 
 import hive_native
 import pytest
-from hive_client.app.network import ConnectionState, NetworkGame
+from hive_client.app.network import NetworkGame
+from hive_client.app.session import ConnectionState
 from hive_client.domain import (
     GameResult,
     Move,
@@ -62,7 +63,7 @@ def poll_until(
             return
 
     raise AssertionError(
-        f"condition not met; state={network.state!r}, error={network.error!r}"
+        f"condition not met; state={network.session.state!r}, error={network.session.error!r}"
     )
 
 
@@ -74,11 +75,11 @@ def start_game(
 ) -> None:
     """Send START and wait for the session to enter the playing state."""
     server.send_message(f"HIVE START {colour} {len(nick):02d}{nick}")
-    poll_until(network, lambda: network.state is ConnectionState.PLAYING)
+    poll_until(network, lambda: network.session.state is ConnectionState.PLAYING)
 
 
 def test_connect_sends_login(server: MockHiveServer, network: NetworkGame) -> None:
-    assert network.state is ConnectionState.LOBBY
+    assert network.session.state is ConnectionState.LOBBY
     assert server.frames == [server.login_frame("alice", "demo")]
     assert status_line(network.session_status()) == "Lobby demo: waiting for opponent"
 
@@ -95,8 +96,8 @@ def test_start_maps_colour_and_gates_input(
 ) -> None:
     start_game(server, network, colour)
 
-    assert network.local_player is expected
-    assert network.opponent == "bob"
+    assert network.controller.local_player is expected
+    assert network.session.opponent == "bob"
     assert network.controller.accepts_input() is (expected is Player.White)
     assert network.controller.view().palette_player is expected
 
@@ -111,7 +112,7 @@ def test_remote_place_is_applied_to_native_game(
     poll_until(network, lambda: bool(network.game.stacks()))
 
     assert network.game.top(ORIGIN) == Piece(PieceKind.Queen, Player.White)
-    assert network.controller.enabled
+    assert network.controller.accepts_input()
 
 
 def test_remote_move_is_applied_to_native_game(
@@ -137,9 +138,10 @@ def test_local_move_is_applied_optimistically(
 
     assert network.submit_move(move)
 
-    assert network.pending_move == move
+    assert network.moves.pending is not None
+    assert network.moves.pending.move == move
     assert network.game.top(ORIGIN) == Piece(PieceKind.Queen, Player.White)
-    assert not network.controller.enabled
+    assert not network.controller.accepts_input()
     server.wait_for_command("HIVE PLACE 0 0 Q")
 
 
@@ -152,7 +154,7 @@ def test_echo_clears_pending_without_applying_twice(
     assert network.submit_move(move)
 
     server.send_message(serialize(to_wire_command(move)))
-    poll_until(network, lambda: network.pending_move is None)
+    poll_until(network, lambda: network.moves.pending is None)
 
     stacks = network.game.stacks()
     assert len(stacks) == 1
@@ -166,10 +168,10 @@ def test_ack_clears_pending(server: MockHiveServer, network: NetworkGame) -> Non
     assert network.submit_move(Move.place(ORIGIN, PieceKind.Queen))
 
     server.send_message("HIVE ACK")
-    poll_until(network, lambda: network.pending_move is None)
+    poll_until(network, lambda: network.moves.pending is None)
 
     assert len(network.game.stacks()) == 1
-    assert network.snapshot is None
+    assert network.moves.pending is None
 
 
 def test_reject_restores_snapshot(
@@ -180,12 +182,12 @@ def test_reject_restores_snapshot(
     assert network.submit_move(Move.place(ORIGIN, PieceKind.Queen))
 
     server.send_message("HIVE REJECT ILLEGAL_MOVE")
-    poll_until(network, lambda: network.pending_move is None)
+    poll_until(network, lambda: network.moves.pending is None)
 
     assert network.game.stacks() == []
-    assert network.reject_code == "ILLEGAL_MOVE"
+    assert network.session.reject_code == "ILLEGAL_MOVE"
     assert "ILLEGAL_MOVE" in status_line(network.session_status())
-    assert network.controller.enabled
+    assert network.controller.accepts_input()
     assert network.controller.game is network.game
 
 
@@ -198,13 +200,13 @@ def test_remote_move_while_pending_is_deferred(
 
     remote = Move.place(TilePointer(1, 0), PieceKind.Queen)
     server.send_message(serialize(to_wire_command(remote)))
-    poll_until(network, lambda: bool(network.deferred))
+    poll_until(network, lambda: bool(network.moves.deferred))
     assert network.game.top(TilePointer(1, 0)) is None
 
     server.send_message("HIVE ACK")
-    poll_until(network, lambda: network.pending_move is None)
+    poll_until(network, lambda: network.moves.pending is None)
 
-    assert not network.deferred
+    assert not network.moves.deferred
     assert network.game.top(TilePointer(1, 0)) == Piece(PieceKind.Queen, Player.Black)
 
 
@@ -215,10 +217,10 @@ def test_over_sets_result_and_finishes(
     start_game(server, network, "W")
 
     server.send_message("HIVE OVER W SURROUND")
-    poll_until(network, lambda: network.state is ConnectionState.FINISHED)
+    poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
 
     assert network.game.result is GameResult.WHITE_WINS
-    assert not network.controller.enabled
+    assert not network.controller.accepts_input()
     assert status_line(network.session_status()) == "White wins: queen surrounded"
 
 
@@ -229,7 +231,7 @@ def test_forfeit_names_winner_and_reason(
     start_game(server, network, "W")
 
     server.send_message("HIVE OVER B FORFEIT")
-    poll_until(network, lambda: network.state is ConnectionState.FINISHED)
+    poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
 
     assert status_line(network.session_status()) == "Black wins: opponent left"
 
@@ -251,9 +253,9 @@ def test_disconnect_sets_error(
 ) -> None:
     server.close()
 
-    poll_until(network, lambda: network.state is ConnectionState.ERROR)
+    poll_until(network, lambda: network.session.state is ConnectionState.ERROR)
 
-    assert network.error is not None
+    assert network.session.error is not None
     assert status_line(network.session_status()).startswith("Connection error")
 
 
@@ -263,9 +265,9 @@ def test_malformed_frame_sets_error(
 ) -> None:
     server.send_message("BOGUS ACK")
 
-    poll_until(network, lambda: network.state is ConnectionState.ERROR)
+    poll_until(network, lambda: network.session.state is ConnectionState.ERROR)
 
-    assert network.error is not None
+    assert network.session.error is not None
 
 
 @pytest.mark.parametrize("colour", ["W", "B"])
@@ -283,19 +285,19 @@ def test_scripted_game_reaches_white_win(
             wire = serialize(to_wire_command(move))
             server.wait_for_command(wire)
             server.send_message(wire)
-            poll_until(network, lambda: network.pending_move is None)
+            poll_until(network, lambda: network.moves.pending is None)
         else:
             server.send_message(serialize(to_wire_command(move)))
             poll_until(
                 network,
-                lambda: network.game.current_player is network.local_player,
+                lambda: network.game.current_player is network.controller.local_player,
             )
 
     assert network.game.result is GameResult.ONGOING
     assert len(network.game.stacks()) == len(SCRIPTED_GAME)
 
     server.send_message("HIVE OVER W SURROUND")
-    poll_until(network, lambda: network.state is ConnectionState.FINISHED)
+    poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
     assert network.game.result is GameResult.WHITE_WINS
 
 
@@ -336,7 +338,7 @@ def test_local_move_passes_a_stuck_opponent(
     wire = serialize(to_wire_command(move))
     server.wait_for_command(wire)
     server.send_message(wire)
-    poll_until(network, lambda: network.pending_move is None)
+    poll_until(network, lambda: network.moves.pending is None)
 
     assert network.game.current_player is Player.Black
     assert network.controller.accepts_input()
@@ -347,7 +349,7 @@ def test_connect_without_lobby_requests_listing(server: MockHiveServer) -> None:
     network.connect()
     try:
         server.wait_for_command(serialize(ListRequest()))
-        assert network.state is ConnectionState.CHOOSING
+        assert network.session.state is ConnectionState.CHOOSING
         assert status_line(network.session_status()) == "Choose a lobby"
 
         server.send_message("HIVE LOBBIES 02 05alpha 01 04beta 01")
@@ -365,11 +367,11 @@ def test_select_lobby_joins_and_enters_lobby(server: MockHiveServer) -> None:
         server.wait_for_command(serialize(ListRequest()))
 
         assert network.select_lobby("alpha")
-        assert network.state is ConnectionState.CONNECTING
+        assert network.session.state is ConnectionState.CONNECTING
         server.wait_for_command(server.login_frame("alice", "alpha"))
 
         server.send_message("HIVE LOBBY WAITING")
-        poll_until(network, lambda: network.state is ConnectionState.LOBBY)
+        poll_until(network, lambda: network.session.state is ConnectionState.LOBBY)
 
         assert (
             status_line(network.session_status()) == "Lobby alpha: waiting for opponent"
@@ -389,10 +391,10 @@ def test_rejected_join_returns_to_picker_and_refreshes(
         server.wait_for_command(server.login_frame("alice", "alpha"))
 
         server.send_message("HIVE REJECT BAD_STATE")
-        poll_until(network, lambda: network.state is ConnectionState.CHOOSING)
+        poll_until(network, lambda: network.session.state is ConnectionState.CHOOSING)
 
-        assert network.lobby is None
-        assert network.reject_code == "BAD_STATE"
+        assert network.session.lobby is None
+        assert network.session.reject_code == "BAD_STATE"
         assert "BAD_STATE" in status_line(network.session_status())
         server.wait_for_command(serialize(ListRequest()))
     finally:
@@ -406,7 +408,7 @@ def test_select_lobby_rejects_invalid_name(server: MockHiveServer) -> None:
         server.wait_for_command(serialize(ListRequest()))
 
         assert not network.select_lobby("bad name")
-        assert network.state is ConnectionState.CHOOSING
-        assert network.reject_code == "BAD_NAME"
+        assert network.session.state is ConnectionState.CHOOSING
+        assert network.session.reject_code == "BAD_NAME"
     finally:
         network.close()

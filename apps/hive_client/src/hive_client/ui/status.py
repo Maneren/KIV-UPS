@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from hive_client.app.network import ConnectionState, SessionStatus
+from hive_client.app.session import ConnectionState, SessionStatus
 from hive_client.domain.game import GameResult
 
 __all__ = ["status_line"]

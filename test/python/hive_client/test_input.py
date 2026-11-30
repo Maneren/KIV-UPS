@@ -13,6 +13,16 @@ from hive_client.ui.layout import BOARD_HEX_SIZE, PALETTE_PIECES
 CENTER = Vec2(400.0, 300.0)
 
 
+def _seated(game: hive_native.Game | None = None) -> GameController:
+    native = hive_native.Game() if game is None else game
+    return GameController(
+        native,
+        native.submit,
+        can_act=lambda: True,
+        local_player=Player.White,
+    )
+
+
 def _top(game: hive_native.Game, tile: TilePointer) -> Piece:
     piece = game.top(tile)
     assert piece is not None
@@ -56,7 +66,7 @@ def _palette_point(kind: PieceKind) -> Vec2:
 
 def test_palette_drag_places_opening_piece() -> None:
     """Dragging a palette piece to the centre performs the opening placement."""
-    controller = GameController()
+    controller = _seated()
     _drag(
         controller,
         _palette_point(PieceKind.Queen),
@@ -70,7 +80,7 @@ def test_palette_drag_places_opening_piece() -> None:
 
 def test_click_without_drag_does_not_place_piece() -> None:
     """A press/release without moving off the tile places nothing."""
-    controller = GameController()
+    controller = _seated()
     _drag(
         controller,
         hex_to_pixel(ORIGIN, CENTER, BOARD_HEX_SIZE),
@@ -83,7 +93,7 @@ def test_click_without_drag_does_not_place_piece() -> None:
 
 def test_board_drag_moves_piece() -> None:
     """Dragging a piece to a target executes the move."""
-    controller = GameController(_game_with_white_queen_and_black_ant())
+    controller = _seated(_game_with_white_queen_and_black_ant())
     _press(controller, hex_to_pixel(ORIGIN, CENTER, BOARD_HEX_SIZE))
     drag = controller.state.drag
     assert drag is not None
@@ -97,7 +107,7 @@ def test_board_drag_moves_piece() -> None:
 
 def test_hover_over_own_piece_exposes_targets() -> None:
     """Hovering an own piece previews its legal moves without clicking."""
-    controller = GameController(_game_with_white_queen_and_black_ant())
+    controller = _seated(_game_with_white_queen_and_black_ant())
     _move(controller, hex_to_pixel(ORIGIN, CENTER, BOARD_HEX_SIZE))
 
     assert controller.state.hovered_tile == ORIGIN
@@ -109,7 +119,7 @@ def test_hover_before_queen_shows_hint() -> None:
     game = hive_native.Game()
     game.apply(Move.place(ORIGIN, PieceKind.Ant))
     game.apply(Move.place(TilePointer(1, 0), PieceKind.Ant))
-    controller = GameController(game)
+    controller = _seated(game)
     _move(controller, hex_to_pixel(ORIGIN, CENTER, BOARD_HEX_SIZE))
 
     assert controller.view().hint is not None
@@ -118,7 +128,7 @@ def test_hover_before_queen_shows_hint() -> None:
 
 def test_hover_over_palette_exposes_placement_targets() -> None:
     """Hovering a palette piece previews its placement tiles."""
-    controller = GameController()
+    controller = _seated()
     _move(controller, _palette_point(PieceKind.Ant))
 
     assert controller.state.hovered_kind is PieceKind.Ant
@@ -127,7 +137,7 @@ def test_hover_over_palette_exposes_placement_targets() -> None:
 
 def test_hover_in_palette_gap_is_ignored() -> None:
     """Hovering the gap between palette tiles must not crash."""
-    controller = GameController()
+    controller = _seated()
     _kind, first = PALETTE_PIECES[0]
     gap_point = Vec2(first.pos.x + 4, first.pos.y + first.size.y + 2)
 
@@ -138,7 +148,7 @@ def test_hover_in_palette_gap_is_ignored() -> None:
 
 def test_hover_far_from_hive_is_ignored() -> None:
     """Hovering outside the playable area neither previews nor changes anything."""
-    controller = GameController(_game_with_white_queen_and_black_ant())
+    controller = _seated(_game_with_white_queen_and_black_ant())
     _move(controller, hex_to_pixel(TilePointer(20, -10), CENTER, BOARD_HEX_SIZE))
 
     assert not controller.view().hover_targets
