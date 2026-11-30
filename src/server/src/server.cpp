@@ -70,31 +70,29 @@ void dispatch(
 
 // Read and parse all messages from a buffer.
 //
-// Returns a vector of messages and/or error codes. If the buffer is empty,
-// returns an empty vector.
-std::vector<std::variant<proto::Message, proto::RejectCode>>
-read_messages(std::string &buffer) {
-  std::vector<std::variant<proto::Message, proto::RejectCode>> messages;
-
+// Removes the messages from the buffer.
+void read_messages(
+    std::string &buffer,
+    std::move_only_function<void(proto::Message)> on_success,
+    std::move_only_function<void(proto::RejectCode)> on_error
+) {
   bool exhausted = false;
   while (!exhausted) {
     match::match(
         proto::take_frame(buffer),
         [&](const proto::IncompleteFrame & /*frame*/) { exhausted = true; },
         [&](const proto::DroppedFrame & /*frame*/) {
-          messages.emplace_back(proto::RejectCode::BadSyntax);
+          on_error(proto::RejectCode::BadSyntax);
         },
         [&](const proto::Frame &frame) {
           if (auto message = serde::deserialize<proto::Message>(frame.data)) {
-            messages.emplace_back(std::move(*message));
+            on_success(*message);
+          } else {
+            on_error(proto::RejectCode::BadSyntax);
           }
-
-          messages.emplace_back(proto::RejectCode::BadSyntax);
         }
     );
   }
-
-  return messages;
 }
 
 } // namespace
@@ -133,6 +131,14 @@ void Server::handle_client(
   std::string buffer;
   std::array<char, READ_BUFFER_SIZE> chunk{};
 
+  const auto on_message = [&](const proto::Message &message) {
+    dispatch(lobbies_, client, message);
+  };
+
+  const auto on_error = [&](const proto::RejectCode &reject) {
+    client->send(proto::Reject{reject});
+  };
+
   while (true) {
     const auto read_result = client->stream().read(std::span{chunk});
     if (!read_result) {
@@ -146,17 +152,7 @@ void Server::handle_client(
 
     buffer.append(chunk.data(), *read_result);
 
-    for (const auto &message : read_messages(buffer)) {
-      match::match(
-          message,
-          [&](const proto::Message &message) {
-            dispatch(lobbies_, client, message);
-          },
-          [&](const proto::RejectCode &reject) {
-            client->send(proto::Reject{reject});
-          }
-      );
-    }
+    read_messages(buffer, on_message, on_error);
   }
 
   lobbies_.handle_leave(*client);

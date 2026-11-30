@@ -48,7 +48,7 @@ error::result<TcpListener>
 TcpListener::bind_with_backlog(const SocketAddr &addr, int backlog) {
   return Socket::create(addr, SOCK_STREAM)
       .and_then([&addr, backlog](Socket sock) -> error::result<TcpListener> {
-        return sock.setopt(SOL_SOCKET, SO_REUSEPORT, 1)
+        return sock.set_reuseaddr(true)
             .and_then([&sock, &addr] { return sock.bind_to(addr); })
             .and_then([&sock, backlog] {
               return error::from_os(listen(sock.raw_fd(), backlog));
