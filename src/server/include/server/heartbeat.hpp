@@ -15,7 +15,7 @@ class Heartbeat {
 public:
   using TimePoint = AckTracker::TimePoint;
 
-  static constexpr auto IDLE_LIMIT = std::chrono::seconds(30);
+  static constexpr auto IDLE_LIMIT = std::chrono::seconds(10);
 
   void connect(const std::shared_ptr<Client> &client, TimePoint now);
   void touch(const Client &client, TimePoint now);

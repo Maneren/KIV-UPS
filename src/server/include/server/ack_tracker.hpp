@@ -16,7 +16,7 @@ public:
   using Clock = std::chrono::steady_clock;
   using TimePoint = Clock::time_point;
 
-  static constexpr auto TIMEOUT = std::chrono::seconds(10);
+  static constexpr auto TIMEOUT = std::chrono::seconds(5);
 
   void expect(const Client &client, TimePoint now);
   void acknowledge(const Client &client);
