@@ -1,5 +1,5 @@
-#include "cli/cli.hpp"
 #include <algorithm>
+#include <cli/cli.hpp>
 #include <cstddef>
 #include <expected>
 #include <optional>

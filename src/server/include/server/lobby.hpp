@@ -6,6 +6,7 @@
 #include <hive/types.hpp>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <proto/message.hpp>
 #include <string>
 #include <unordered_map>
@@ -26,12 +27,14 @@ public:
   virtual void send(const proto::Message &message) = 0;
 };
 
+struct Delivery {
+  std::shared_ptr<Client> recipient;
+  proto::Message message;
+};
+
+using Deliveries = std::vector<Delivery>;
+
 // Direct-join lobbies: the first player waits, the second starts the game.
-//
-// Listings only include lobbies that are still accepting players. Once a lobby
-// has two players it is closed, so further logins are rejected with BAD_STATE.
-// Each started lobby owns the authoritative game; moves are validated against
-// it and relayed to both players.
 class LobbyManager {
 public:
   using GameFactory = std::function<hive::Game()>;
@@ -40,16 +43,17 @@ public:
 
   explicit LobbyManager(GameFactory make_game = [] { return hive::Game{}; });
 
-  void handle_login(
+  Deliveries handle_login(
       const std::shared_ptr<Client> &client, const proto::Login &login
   );
-  void handle_place(
+  Deliveries handle_place(
       const std::shared_ptr<Client> &client, const proto::Place &place
   );
-  void
+  Deliveries
   handle_move(const std::shared_ptr<Client> &client, const proto::Move &move);
-  void handle_leave(Client &client);
-  void handle_list(const std::shared_ptr<Client> &client);
+  Deliveries handle_leave(const std::shared_ptr<Client> &client);
+  Deliveries handle_disconnect(const std::shared_ptr<Client> &client);
+  Deliveries handle_list(const std::shared_ptr<Client> &client);
 
 private:
   struct Member {
@@ -67,18 +71,16 @@ private:
 
   using LobbyMap = std::unordered_map<std::string, Lobby>;
 
-  void play(
+  Deliveries play(
       const std::shared_ptr<Client> &client,
       const hive::Move &move,
       const proto::Message &echo
   );
+  std::optional<Deliveries> detach(const Client &client);
+  Deliveries forfeit(const Client &client, LobbyMap::iterator lobby_it);
   static Member *find_member(Lobby &lobby, const Client *client);
-  void
-  handle_leave_before_end(const Client &client, LobbyMap::iterator lobby_it);
   void close_lobby(LobbyMap::iterator lobby_it);
 
-  static void
-  reject(const std::shared_ptr<Client> &client, proto::RejectCode code);
   std::mutex mutex_;
   GameFactory make_game_;
   LobbyMap lobbies_;

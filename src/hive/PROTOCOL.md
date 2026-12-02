@@ -124,12 +124,16 @@ message ::= SEQUENCE { magic, command, "\n" }
 
 ## Game flow
 
-- A valid `PLACE` or `MOVE` is relayed to both players in turn order. The
-  sender receives its own command back as an echo.
-- Relayed moves are not additionally `ACK`ed. `REJECT` is sent only to the
+- A valid `PLACE` or `MOVE` is answered with `ACK` to the sender and relayed
+  to the opponent as an echo.
+- Messages with no other reply are answered with `ACK` (e.g. `LEAVE`). Login
+  replies (`LOBBY`, `START`) are not acked. `REJECT` is sent only to the
   offending client.
 - `START` is sent to each player with their own colour and the opponent's
   nick; White always moves first.
+- Each `START`, relayed move and `OVER` must be answered with `ACK` within 10
+  seconds. A client that misses the deadline is marked AFK until it sends an
+  `ACK`.
 - `OVER` carries the winning colour and the end reason.
 
 ## Session state machine

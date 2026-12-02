@@ -11,18 +11,25 @@
 #include <vector>
 
 namespace server {
+namespace {
+
+Deliveries
+reject(const std::shared_ptr<Client> &client, proto::RejectCode code) {
+  return {{.recipient = client, .message = proto::Reject{.code = code}}};
+}
+
+} // namespace
 
 LobbyManager::LobbyManager(GameFactory make_game)
     : make_game_(std::move(make_game)) {}
 
-void LobbyManager::handle_login(
+Deliveries LobbyManager::handle_login(
     const std::shared_ptr<Client> &client, const proto::Login &login
 ) {
   const std::scoped_lock lock(mutex_);
 
   if (membership_.contains(client.get())) {
-    reject(client, proto::RejectCode::BadState);
-    return;
+    return reject(client, proto::RejectCode::BadState);
   }
 
   const auto existing = lobbies_.find(login.lobby);
@@ -33,20 +40,21 @@ void LobbyManager::handle_login(
     lobby.members.emplace_back(client, login.nick, hive::Player::White);
     membership_.emplace(client.get(), login.lobby);
 
-    client->send(
-        proto::LobbyStatus{
-            .state = proto::LobbyState::Waiting,
-            .position = std::nullopt,
-        }
-    );
-    return;
+    return {
+        {
+            .recipient = client,
+            .message = proto::LobbyStatus{
+                .state = proto::LobbyState::Waiting,
+                .position = std::nullopt,
+            },
+        },
+    };
   }
 
   auto &lobby = existing->second;
 
   if (lobby.in_game || lobby.members.size() >= MAX_PLAYERS) {
-    reject(client, proto::RejectCode::BadState);
-    return;
+    return reject(client, proto::RejectCode::BadState);
   }
 
   lobby.members.emplace_back(client, login.nick, hive::Player::Black);
@@ -57,27 +65,33 @@ void LobbyManager::handle_login(
   const auto &host = lobby.members.at(0);
   const auto &guest = lobby.members.at(1);
 
-  host.client->send(
-      proto::GameStart{.color = host.color, .opponent = guest.nick}
-  );
-  guest.client->send(
-      proto::GameStart{.color = guest.color, .opponent = host.nick}
-  );
+  return {
+      {
+          .recipient = host.client,
+          .message =
+              proto::GameStart{.color = host.color, .opponent = guest.nick},
+      },
+      {
+          .recipient = guest.client,
+          .message =
+              proto::GameStart{.color = guest.color, .opponent = host.nick},
+      },
+  };
 }
 
-void LobbyManager::handle_place(
+Deliveries LobbyManager::handle_place(
     const std::shared_ptr<Client> &client, const proto::Place &place
 ) {
-  play(client, hive::make_placement(place.pos, place.piece), place);
+  return play(client, hive::make_placement(place.pos, place.piece), place);
 }
 
-void LobbyManager::handle_move(
+Deliveries LobbyManager::handle_move(
     const std::shared_ptr<Client> &client, const proto::Move &move
 ) {
-  play(client, hive::make_move(move.from, move.to, move.piece), move);
+  return play(client, hive::make_move(move.from, move.to, move.piece), move);
 }
 
-void LobbyManager::play(
+Deliveries LobbyManager::play(
     const std::shared_ptr<Client> &client,
     const hive::Move &move,
     const proto::Message &echo
@@ -89,44 +103,47 @@ void LobbyManager::play(
                             ? lobbies_.end()
                             : lobbies_.find(membership->second);
   if (lobby_it == lobbies_.end() || !lobby_it->second.in_game) {
-    reject(client, proto::RejectCode::BadState);
-    return;
+    return reject(client, proto::RejectCode::BadState);
   }
 
   auto &lobby = lobby_it->second;
   const auto *sender = find_member(lobby, client.get());
   if (sender == nullptr || lobby.game.is_over()) {
-    reject(client, proto::RejectCode::BadState);
-    return;
+    return reject(client, proto::RejectCode::BadState);
   }
 
   if (sender->color != lobby.game.current_player()) {
-    reject(client, proto::RejectCode::NotYourTurn);
-    return;
+    return reject(client, proto::RejectCode::NotYourTurn);
   }
 
   if (!lobby.game.submit(move)) {
-    reject(client, proto::RejectCode::IllegalMove);
-    return;
+    return reject(client, proto::RejectCode::IllegalMove);
   }
 
   // Mirror the clients, which both pass a player with no legal action.
   lobby.game.pass_if_stuck();
 
-  // Members are stored White first, so the relay follows turn order.
+  Deliveries out;
   for (const auto &member : lobby.members) {
-    member.client->send(echo);
+    const bool is_sender = member.client.get() == client.get();
+    out.push_back({
+        .recipient = member.client,
+        .message = is_sender ? proto::Message{proto::Ack{}} : echo,
+    });
   }
 
   if (const auto winner = lobby.game.winner()) {
-    const proto::GameOver over{
-        .winner = *winner,
-        .reason = proto::EndReason::Surround,
-    };
     for (const auto &member : lobby.members) {
-      member.client->send(over);
+      out.push_back({
+          .recipient = member.client,
+          .message = proto::GameOver{
+              .winner = *winner,
+              .reason = proto::EndReason::Surround,
+          },
+      });
     }
   }
+  return out;
 }
 
 LobbyManager::Member *
@@ -145,7 +162,7 @@ void LobbyManager::close_lobby(LobbyMap::iterator lobby_it) {
   lobbies_.erase(lobby_it);
 }
 
-void LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
+Deliveries LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
   std::vector<proto::LobbyEntry> entries;
 
   {
@@ -166,43 +183,48 @@ void LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
   }
 
   std::ranges::sort(entries, {}, &proto::LobbyEntry::name);
-  client->send(proto::LobbyList{.entries = std::move(entries)});
+  return {
+      {.recipient = client,
+       .message = proto::LobbyList{.entries = std::move(entries)}}
+  };
 }
 
-void LobbyManager::handle_leave_before_end(
-    const Client &client, LobbyMap::iterator lobby_it
-) {
+Deliveries
+LobbyManager::forfeit(const Client &client, LobbyMap::iterator lobby_it) {
   const auto &lobby = lobby_it->second;
   const auto opponent =
       std::ranges::find_if(lobby.members, [&client](auto &entry) {
         return entry.client.get() != &client;
       });
 
+  Deliveries out;
   if (!lobby.game.is_over() && opponent != lobby.members.end()) {
-    opponent->client->send(
-        proto::GameOver{
+    out.push_back({
+        .recipient = opponent->client,
+        .message = proto::GameOver{
             .winner = opponent->color,
             .reason = proto::EndReason::Forfeit,
-        }
-    );
+        },
+    });
   }
 
   close_lobby(lobby_it);
+  return out;
 }
 
-void LobbyManager::handle_leave(Client &client) {
-  const std::scoped_lock lock(mutex_);
-
+// Removes the client from its lobby, returning the messages for the others.
+// Yields nullopt if the client is not in any lobby.
+std::optional<Deliveries> LobbyManager::detach(const Client &client) {
   const auto member = membership_.find(&client);
   if (member == membership_.end()) {
-    return;
+    return std::nullopt;
   }
 
   const auto lobby_it = lobbies_.find(member->second);
   membership_.erase(member);
 
   if (lobby_it == lobbies_.end()) {
-    return;
+    return Deliveries{};
   }
 
   auto &lobby = lobby_it->second;
@@ -210,24 +232,36 @@ void LobbyManager::handle_leave(Client &client) {
     return entry.client.get() == &client;
   });
   if (pos == lobby.members.end()) {
-    return;
+    return Deliveries{};
   }
 
   if (lobby.in_game) {
-    handle_leave_before_end(client, lobby_it);
-    return;
+    return forfeit(client, lobby_it);
   }
 
   lobby.members.erase(pos);
   if (lobby.members.empty()) {
     lobbies_.erase(lobby_it);
   }
+  return Deliveries{};
 }
 
-void LobbyManager::reject(
-    const std::shared_ptr<Client> &client, proto::RejectCode code
-) {
-  client->send(proto::Reject{.code = code});
+Deliveries LobbyManager::handle_leave(const std::shared_ptr<Client> &client) {
+  const std::scoped_lock lock(mutex_);
+
+  auto out = detach(*client);
+  if (!out) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  out->push_back({.recipient = client, .message = proto::Ack{}});
+  return std::move(*out);
+}
+
+Deliveries
+LobbyManager::handle_disconnect(const std::shared_ptr<Client> &client) {
+  const std::scoped_lock lock(mutex_);
+  return detach(*client).value_or(Deliveries{});
 }
 
 } // namespace server

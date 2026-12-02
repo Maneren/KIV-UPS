@@ -98,6 +98,8 @@ TEST(ProtoTest, BareCommandsRoundTrip) {
   expect_round_trip(proto::ListLobbies{});
   expect_round_trip(proto::Ack{});
   EXPECT_EQ(serde::serialize(proto::Message{proto::Ack{}}), "HIVE ACK\n");
+  expect_round_trip(proto::Ping{});
+  EXPECT_EQ(serde::serialize(proto::Message{proto::Ping{}}), "HIVE PING\n");
 }
 
 TEST(ProtoTest, AllRejectCodesRoundTrip) {

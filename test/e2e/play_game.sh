@@ -15,7 +15,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 HOST=127.0.0.1
 PORT=0
 LOG="${TMPDIR:-/tmp}/hive_server-e2e.log"
-TIMEOUT=5
+TIMEOUT=1
 WHITE_FILE="$HERE/white.txt"
 BLACK_FILE="$HERE/black.txt"
 
@@ -110,47 +110,67 @@ send() { # side line
 	printf '  %-5s > %s\n' "$side" "$line"
 }
 
-recv() { # side
+poll_reply() { # side -> 0 if a reply was read and matched the next expectation
 	local side=$1
-	local -n rfd="${side}_OUT"
+	local -n rfd="${side}_OUT" steps="${side}_STEPS" pos="${side}_POS"
+	local want=${steps[pos]:2}
 	REPLY=
-	if ! IFS= read -r -t "$TIMEOUT" -u "$rfd" REPLY; then
-		die "timed out waiting for $side"
-	fi
+	IFS= read -r -t 0.05 -u "$rfd" REPLY || return 1
 	REPLY=${REPLY%$'\r'}
 	printf '  %-5s < %s\n' "$side" "$REPLY"
-}
-
-expect() { # side expected
-	local side=$1 want=$2
-	recv "$side"
 	[[ "$REPLY" == "$want" ]] || die "$side
   expected '$want'
   got      '$REPLY'"
+	((pos += 1))
 }
 
-expect_next() { # side
-	local side=$1
-	local -n queue="${side}_EXPS"
-	((${#queue[@]} > 0)) || die "$side: file has no expected reply left"
-	local want=${queue[0]}
-	queue=("${queue[@]:1}")
-	expect "$side" "$want"
+step_kind() { # side -> prints '>' or '<' for the next step, or nothing
+	local -n steps="${1}_STEPS" pos="${1}_POS"
+	((pos < ${#steps[@]})) && printf '%s' "${steps[pos]:0:1}"
 }
 
-drain_expectations() { # side
-	local side=$1
-	local -n queue="${side}_EXPS"
-	while ((${#queue[@]} > 0)); do
-		expect_next "$side"
+run_steps() {
+	while true; do
+		if [[ $(step_kind WHITE) == '>' ]]; then
+			send_next WHITE
+		elif [[ $(step_kind BLACK) == '>' ]]; then
+			send_next BLACK
+		elif [[ -n $(step_kind WHITE)$(step_kind BLACK) ]]; then
+			expect_any
+		else
+			break
+		fi
 	done
 }
 
-load_script() { # file commands-name expectations-name
+send_next() { # side
+	local side=$1
+	local -n steps="${side}_STEPS" pos="${side}_POS"
+	local line=${steps[pos]}
+	((pos += 1))
+	send "$side" "${line:2}"
+}
+
+expect_any() {
+	local attempt side
+	for ((attempt = 0; attempt < TIMEOUT * 20; attempt++)); do
+		for side in WHITE BLACK; do
+			[[ $(step_kind "$side") == '<' ]] || continue
+			poll_reply "$side" && return
+		done
+	done
+	die "timed out waiting for a reply (WHITE: $(next_step WHITE), BLACK: $(next_step BLACK))"
+}
+
+next_step() { # side
+	local -n steps="${1}_STEPS" pos="${1}_POS"
+	printf '%s' "${steps[pos]:-<end>}"
+}
+
+load_script() { # file steps-name
 	local file=$1
-	local -n commands=$2 expectations=$3
-	commands=()
-	expectations=()
+	local -n steps=$2
+	steps=()
 
 	[[ -r "$file" ]] || die "cannot read $file"
 
@@ -159,11 +179,8 @@ load_script() { # file commands-name expectations-name
 		line=${line%$'\r'}
 		[[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
 		case "$line" in
-		"> HIVE "*)
-			commands+=("${line:2}")
-			;;
-		"< HIVE "*)
-			expectations+=("${line:2}")
+		"> HIVE "* | "< HIVE "*)
+			steps+=("$line")
 			;;
 		*)
 			die "$file: expected '> HIVE ...' or '< HIVE ...': $line"
@@ -174,41 +191,20 @@ load_script() { # file commands-name expectations-name
 
 trap cleanup EXIT
 
-load_script "$WHITE_FILE" WHITE_CMDS WHITE_EXPS
-load_script "$BLACK_FILE" BLACK_CMDS BLACK_EXPS
-
-((${#WHITE_CMDS[@]} > 1 && ${#BLACK_CMDS[@]} > 1)) ||
-	die "each file needs a LOGIN and at least one move"
-
-WHITE_MOVES=("${WHITE_CMDS[@]:1}")
-BLACK_MOVES=("${BLACK_CMDS[@]:1}")
-((${#WHITE_MOVES[@]} == ${#BLACK_MOVES[@]})) ||
-	die "input files must contain the same number of moves"
+load_script "$WHITE_FILE" WHITE_STEPS
+load_script "$BLACK_FILE" BLACK_STEPS
+WHITE_POS=0
+BLACK_POS=0
 
 start_server
 connect
 
-send WHITE "${WHITE_CMDS[0]}"
-expect_next WHITE
+run_steps
 
-send BLACK "${BLACK_CMDS[0]}"
-expect_next WHITE
-expect_next BLACK
-
-for i in "${!WHITE_MOVES[@]}"; do
-	send WHITE "${WHITE_MOVES[$i]}"
-	expect_next WHITE
-	expect_next BLACK
-
-	send BLACK "${BLACK_MOVES[$i]}"
-	expect_next BLACK
-	expect_next WHITE
-done
-
-drain_expectations WHITE
-drain_expectations BLACK
+((WHITE_POS == ${#WHITE_STEPS[@]} && BLACK_POS == ${#BLACK_STEPS[@]})) ||
+	die "transcript did not finish"
 
 send WHITE "HIVE LEAVE"
 send BLACK "HIVE LEAVE"
 
-echo "PASS: played ${#WHITE_MOVES[@]} rounds (${#WHITE_MOVES[@]} white + ${#BLACK_MOVES[@]} black moves)"
+echo "PASS: played ${#WHITE_STEPS[@]} white and ${#BLACK_STEPS[@]} black steps"

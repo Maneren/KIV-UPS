@@ -97,6 +97,12 @@ struct Ack {
   bool operator==(const Ack &) const = default;
 };
 
+struct Ping {
+  static constexpr std::string_view KEYWORD = "PING";
+
+  bool operator==(const Ping &) const = default;
+};
+
 struct Reject {
   static constexpr std::string_view KEYWORD = "REJECT";
 
@@ -156,6 +162,7 @@ using Message = std::variant<
     Leave,
     ListLobbies,
     Ack,
+    Ping,
     Reject,
     GameStart,
     GameOver,
@@ -546,6 +553,21 @@ template <> struct serde::deserializer<proto::Ack> {
       return std::nullopt;
     }
     return proto::Ack{};
+  }
+};
+
+template <typename O> struct serde::serializer<proto::Ping, O> {
+  static auto serialize_to(auto /*unused*/, auto &ctx) {
+    return std::format_to(ctx.out(), "{}", proto::Ping::KEYWORD);
+  }
+};
+
+template <> struct serde::deserializer<proto::Ping> {
+  static std::optional<proto::Ping> deserialize(auto &ctx) {
+    if (!ctx.assert_prefix(proto::Ping::KEYWORD)) {
+      return std::nullopt;
+    }
+    return proto::Ping{};
   }
 };
 

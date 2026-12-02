@@ -3,6 +3,8 @@
 #include <net/listener.hpp>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
+#include <server/ack_tracker.hpp>
+#include <server/heartbeat.hpp>
 #include <server/lobby.hpp>
 #include <threadpool/threadpool.hpp>
 
@@ -25,6 +27,8 @@ private:
 
   net::TcpListener listener_;
   LobbyManager lobbies_;
+  AckTracker acks_;
+  Heartbeat heartbeat_;
   // Declared last so its destructor joins the workers before the lobby state
   // is destroyed.
   threadpool::Threadpool pool_;

@@ -1,9 +1,12 @@
 #include <exception>
 #include <format>
+#include <functional>
+#include <server/ack_tracker.hpp>
 #include <server/server.hpp>
 #include <utils/match.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <iostream>
 #include <memory>
@@ -17,16 +20,18 @@
 #include <server/lobby.hpp>
 #include <span>
 #include <stdexcept>
+#include <stop_token>
 #include <string>
+#include <thread>
 #include <utility>
 #include <utils/serde.hpp>
 #include <variant>
-#include <vector>
 
 namespace server {
 namespace {
 
 constexpr std::size_t READ_BUFFER_SIZE = 128;
+constexpr auto WATCHDOG_INTERVAL = std::chrono::seconds(1);
 
 class SocketClient : public Client {
 public:
@@ -50,20 +55,57 @@ private:
   std::mutex write_mutex_;
 };
 
-void dispatch(
+// Messages the client answers with an ACK. Replies to its own requests are not
+// acknowledged, nor are the sender's own moves, which are answered by an ACK.
+bool requires_ack(const proto::Message &message) {
+  return std::holds_alternative<proto::GameStart>(message) ||
+         std::holds_alternative<proto::GameOver>(message) ||
+         std::holds_alternative<proto::Place>(message) ||
+         std::holds_alternative<proto::Move>(message) ||
+         std::holds_alternative<proto::Ping>(message);
+}
+
+void deliver(AckTracker &acks, const Deliveries &deliveries) {
+  for (const auto &[recipient, message] : deliveries) {
+    if (requires_ack(message)) {
+      acks.expect(*recipient, AckTracker::Clock::now());
+    }
+    recipient->send(message);
+  }
+}
+
+Deliveries dispatch(
     LobbyManager &lobbies,
+    AckTracker &acks,
     const std::shared_ptr<Client> &client,
     const proto::Message &message
 ) {
-  match::match(
+  return match::match(
       message,
-      [&](const proto::Login &login) { lobbies.handle_login(client, login); },
-      [&](const proto::Place &place) { lobbies.handle_place(client, place); },
-      [&](const proto::Move &move) { lobbies.handle_move(client, move); },
-      [&](const proto::Leave & /*leave*/) { lobbies.handle_leave(*client); },
-      [&](const proto::ListLobbies & /*list*/) { lobbies.handle_list(client); },
-      [&](const auto &) {
-        client->send(proto::Reject{.code = proto::RejectCode::BadState});
+      [&](const proto::Login &login) {
+        return lobbies.handle_login(client, login);
+      },
+      [&](const proto::Ack & /*ack*/) {
+        acks.acknowledge(*client);
+        return Deliveries{};
+      },
+      [&](const proto::Place &place) {
+        return lobbies.handle_place(client, place);
+      },
+      [&](const proto::Move &move) {
+        return lobbies.handle_move(client, move);
+      },
+      [&](const proto::Leave & /*leave*/) {
+        return lobbies.handle_leave(client);
+      },
+      [&](const proto::ListLobbies & /*list*/) {
+        return lobbies.handle_list(client);
+      },
+      [&](const auto &) -> Deliveries {
+        return {
+            {.recipient = client,
+             .message = proto::Reject{.code = proto::RejectCode::BadState}}
+        };
       }
   );
 }
@@ -100,6 +142,21 @@ void read_messages(
 Server::Server(net::TcpListener listener) : listener_(std::move(listener)) {}
 
 void Server::run() {
+  std::jthread const watchdog([this](const std::stop_token &stop) {
+    while (!stop.stop_requested()) {
+      std::this_thread::sleep_for(WATCHDOG_INTERVAL);
+      const auto now = AckTracker::Clock::now();
+      for (const auto &ping : heartbeat_.due(now)) {
+        try {
+          deliver(acks_, {ping});
+        } catch (const std::exception &e) {
+          std::println(std::cerr, "Failed to ping client: {}", e.what());
+        }
+      }
+      acks_.check_and_mark_afk(now);
+    }
+  });
+
   for (auto connection : listener_.incoming()) {
     if (!connection) {
       std::println(
@@ -127,18 +184,21 @@ void Server::handle_client(
   const auto client = std::make_shared<SocketClient>(std::move(stream));
 
   std::println("Accepted connection from {}", address);
-
-  std::string buffer;
-  std::array<char, READ_BUFFER_SIZE> chunk{};
+  heartbeat_.connect(client, AckTracker::Clock::now());
 
   const auto on_message = [&](const proto::Message &message) {
-    dispatch(lobbies_, client, message);
+    heartbeat_.touch(*client, AckTracker::Clock::now());
+    deliver(acks_, dispatch(lobbies_, acks_, client, message));
   };
 
   const auto on_error = [&](const proto::RejectCode &reject) {
-    client->send(proto::Reject{reject});
+    deliver(acks_, {{.recipient = client, .message = proto::Reject{reject}}});
   };
 
+  // Read a chunk, try to parse it as a message (which removes it from the
+  // buffer), and repeat
+  std::string buffer;
+  std::array<char, READ_BUFFER_SIZE> chunk{};
   while (true) {
     const auto read_result = client->stream().read(std::span{chunk});
     if (!read_result) {
@@ -155,7 +215,9 @@ void Server::handle_client(
     read_messages(buffer, on_message, on_error);
   }
 
-  lobbies_.handle_leave(*client);
+  heartbeat_.disconnect(*client);
+  acks_.forget(*client);
+  deliver(acks_, lobbies_.handle_disconnect(client));
   std::println("Connection closed from {}", address);
 }
 

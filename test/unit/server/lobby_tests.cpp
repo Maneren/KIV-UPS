@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <hive/board.hpp>
 #include <hive/types.hpp>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <proto/message.hpp>
@@ -13,23 +14,70 @@
 
 namespace {
 
-class FakeClient : public server::Client {
+// Identity only: the lobby reports deliveries instead of sending them.
+class Seat : public server::Client {
 public:
-  void send(const proto::Message &message) override {
-    messages_.push_back(message);
+  void send(const proto::Message & /*message*/) override {}
+};
+
+using SeatPtr = std::shared_ptr<Seat>;
+
+SeatPtr make_seat() { return std::make_shared<Seat>(); }
+
+// Records every delivery the lobby requests, so tests can inspect what each
+// seat would receive.
+class Lobbies {
+public:
+  explicit Lobbies(
+      server::LobbyManager::GameFactory make_game = [] { return hive::Game{}; }
+  )
+      : manager_(std::move(make_game)) {}
+
+  void handle_login(const SeatPtr &seat, const proto::Login &login) {
+    record(manager_.handle_login(seat, login));
   }
 
-  [[nodiscard]] const std::vector<proto::Message> &messages() const {
-    return messages_;
+  void handle_place(const SeatPtr &seat, const proto::Place &place) {
+    record(manager_.handle_place(seat, place));
+  }
+
+  void handle_move(const SeatPtr &seat, const proto::Move &move) {
+    record(manager_.handle_move(seat, move));
+  }
+
+  void handle_leave(const SeatPtr &seat) {
+    record(manager_.handle_leave(seat));
+  }
+
+  void handle_disconnect(const SeatPtr &seat) {
+    record(manager_.handle_disconnect(seat));
+  }
+
+  void handle_list(const SeatPtr &seat) { record(manager_.handle_list(seat)); }
+
+  [[nodiscard]] std::vector<proto::Message>
+  messages_for(const SeatPtr &seat) const {
+    std::vector<proto::Message> out;
+    for (const auto &delivery : log_) {
+      if (delivery.recipient == seat) {
+        out.push_back(delivery.message);
+      }
+    }
+    return out;
   }
 
 private:
-  std::vector<proto::Message> messages_;
+  void record(server::Deliveries deliveries) {
+    log_.insert(
+        log_.end(),
+        std::make_move_iterator(deliveries.begin()),
+        std::make_move_iterator(deliveries.end())
+    );
+  }
+
+  server::LobbyManager manager_;
+  server::Deliveries log_;
 };
-
-using FakeClientPtr = std::shared_ptr<FakeClient>;
-
-FakeClientPtr make_client() { return std::make_shared<FakeClient>(); }
 
 proto::Login login(const std::string &nick, const std::string &lobby = "demo") {
   return proto::Login{.nick = nick, .lobby = lobby};
@@ -54,152 +102,206 @@ proto::Message listing(std::vector<proto::LobbyEntry> entries) {
   return proto::LobbyList{.entries = std::move(entries)};
 }
 
+proto::Message ack() { return proto::Ack{}; }
+
 } // namespace
 
 TEST(LobbyManagerTest, FirstLoginWaitsForOpponent) {
-  server::LobbyManager lobbies;
-  const auto alice = make_client();
+  Lobbies lobbies;
+  const auto alice = make_seat();
 
   lobbies.handle_login(alice, login("alice"));
 
-  ASSERT_EQ(alice->messages().size(), 1);
-  EXPECT_EQ(alice->messages().at(0), waiting());
+  EXPECT_EQ(lobbies.messages_for(alice), std::vector{waiting()});
 }
 
 TEST(LobbyManagerTest, SecondLoginStartsGameForBothPlayers) {
-  server::LobbyManager lobbies;
-  const auto alice = make_client();
-  const auto bob = make_client();
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
 
   lobbies.handle_login(alice, login("alice"));
   lobbies.handle_login(bob, login("bob"));
 
-  ASSERT_EQ(alice->messages().size(), 2);
-  EXPECT_EQ(alice->messages().at(1), start(hive::Player::White, "bob"));
-
-  ASSERT_EQ(bob->messages().size(), 1);
-  EXPECT_EQ(bob->messages().at(0), start(hive::Player::Black, "alice"));
+  EXPECT_EQ(
+      lobbies.messages_for(alice),
+      (std::vector{waiting(), start(hive::Player::White, "bob")})
+  );
+  EXPECT_EQ(
+      lobbies.messages_for(bob),
+      std::vector{start(hive::Player::Black, "alice")}
+  );
 }
 
 TEST(LobbyManagerTest, ThirdLoginIsRejected) {
-  server::LobbyManager lobbies;
-  const auto alice = make_client();
-  const auto bob = make_client();
-  const auto carol = make_client();
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+  const auto carol = make_seat();
 
   lobbies.handle_login(alice, login("alice"));
   lobbies.handle_login(bob, login("bob"));
   lobbies.handle_login(carol, login("carol"));
 
-  ASSERT_EQ(carol->messages().size(), 1);
-  EXPECT_EQ(carol->messages().at(0), rejection(proto::RejectCode::BadState));
+  EXPECT_EQ(
+      lobbies.messages_for(carol),
+      std::vector{rejection(proto::RejectCode::BadState)}
+  );
 }
 
 TEST(LobbyManagerTest, LobbiesAreIndependent) {
-  server::LobbyManager lobbies;
-  const auto alice = make_client();
-  const auto bob = make_client();
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
 
   lobbies.handle_login(alice, login("alice", "first"));
   lobbies.handle_login(bob, login("bob", "second"));
 
-  ASSERT_EQ(alice->messages().size(), 1);
-  EXPECT_EQ(alice->messages().at(0), waiting());
-  ASSERT_EQ(bob->messages().size(), 1);
-  EXPECT_EQ(bob->messages().at(0), waiting());
+  EXPECT_EQ(lobbies.messages_for(alice), std::vector{waiting()});
+  EXPECT_EQ(lobbies.messages_for(bob), std::vector{waiting()});
 }
 
 TEST(LobbyManagerTest, LeavingWaitingLobbyFreesIt) {
-  server::LobbyManager lobbies;
-  const auto alice = make_client();
-  const auto bob = make_client();
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
 
   lobbies.handle_login(alice, login("alice"));
-  lobbies.handle_leave(*alice);
+  lobbies.handle_leave(alice);
   lobbies.handle_login(bob, login("bob"));
 
-  ASSERT_EQ(bob->messages().size(), 1);
-  EXPECT_EQ(bob->messages().at(0), waiting());
+  EXPECT_EQ(lobbies.messages_for(bob), std::vector{waiting()});
 }
 
-TEST(LobbyManagerTest, LeavingActiveGameForfeitsToOpponent) {
-  server::LobbyManager lobbies;
-  const auto alice = make_client();
-  const auto bob = make_client();
+TEST(LobbyManagerTest, LeavingActiveGameForfeitsToOpponentAndAcksLeaver) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
 
   lobbies.handle_login(alice, login("alice"));
   lobbies.handle_login(bob, login("bob"));
-  lobbies.handle_leave(*bob);
+  lobbies.handle_leave(bob);
 
-  const proto::Message expected{proto::GameOver{
+  const proto::Message forfeit{proto::GameOver{
       .winner = hive::Player::White,
       .reason = proto::EndReason::Forfeit,
   }};
 
-  ASSERT_EQ(alice->messages().size(), 3);
-  EXPECT_EQ(alice->messages().at(2), expected);
+  EXPECT_EQ(
+      lobbies.messages_for(alice),
+      (std::vector{
+          waiting(),
+          start(hive::Player::White, "bob"),
+          forfeit,
+      })
+  );
+  EXPECT_EQ(
+      lobbies.messages_for(bob),
+      (std::vector{start(hive::Player::Black, "alice"), ack()})
+  );
+}
+
+TEST(LobbyManagerTest, LeavingWaitingLobbyIsAcked) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_leave(alice);
+
+  EXPECT_EQ(lobbies.messages_for(alice), (std::vector{waiting(), ack()}));
+}
+
+TEST(LobbyManagerTest, LeavingWithoutLobbyIsRejected) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+
+  lobbies.handle_leave(alice);
+
+  EXPECT_EQ(
+      lobbies.messages_for(alice),
+      std::vector{rejection(proto::RejectCode::BadState)}
+  );
+}
+
+TEST(LobbyManagerTest, DisconnectForfeitsWithoutReplyingToLeaver) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_disconnect(bob);
+
+  EXPECT_EQ(
+      lobbies.messages_for(bob),
+      std::vector{start(hive::Player::Black, "alice")}
+  );
+  const proto::Message forfeit{proto::GameOver{
+      .winner = hive::Player::White,
+      .reason = proto::EndReason::Forfeit,
+  }};
+  EXPECT_EQ(lobbies.messages_for(alice).back(), forfeit);
 }
 
 TEST(LobbyManagerTest, ListWithoutLobbiesReturnsEmptyListing) {
-  server::LobbyManager lobbies;
-  const auto alice = make_client();
+  Lobbies lobbies;
+  const auto alice = make_seat();
 
   lobbies.handle_list(alice);
 
-  ASSERT_EQ(alice->messages().size(), 1);
-  EXPECT_EQ(alice->messages().at(0), listing({}));
+  EXPECT_EQ(lobbies.messages_for(alice), std::vector{listing({})});
 }
 
 TEST(LobbyManagerTest, ListShowsWaitingLobbiesWithOccupants) {
-  server::LobbyManager lobbies;
-  const auto alice = make_client();
-  const auto bob = make_client();
-  const auto lister = make_client();
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+  const auto lister = make_seat();
 
   lobbies.handle_login(alice, login("alice", "alpha"));
   lobbies.handle_login(bob, login("bob", "beta"));
   lobbies.handle_list(lister);
 
-  ASSERT_EQ(lister->messages().size(), 1);
   EXPECT_EQ(
-      lister->messages().at(0),
-      listing({
+      lobbies.messages_for(lister),
+      std::vector{listing({
           {.name = "alpha", .occupants = 1},
           {.name = "beta", .occupants = 1},
-      })
+      })}
   );
 }
 
 TEST(LobbyManagerTest, ListOmitsStartedLobbies) {
-  server::LobbyManager lobbies;
-  const auto alice = make_client();
-  const auto bob = make_client();
-  const auto carol = make_client();
-  const auto lister = make_client();
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+  const auto carol = make_seat();
+  const auto lister = make_seat();
 
   lobbies.handle_login(alice, login("alice", "played"));
   lobbies.handle_login(bob, login("bob", "played"));
   lobbies.handle_login(carol, login("carol", "waiting"));
   lobbies.handle_list(lister);
 
-  ASSERT_EQ(lister->messages().size(), 1);
   EXPECT_EQ(
-      lister->messages().at(0),
-      listing({
+      lobbies.messages_for(lister),
+      std::vector{listing({
           {.name = "waiting", .occupants = 1},
-      })
+      })}
   );
 }
 
 TEST(LobbyManagerTest, DuplicateLoginIsRejected) {
-  server::LobbyManager lobbies;
-  const auto alice = make_client();
+  Lobbies lobbies;
+  const auto alice = make_seat();
 
   lobbies.handle_login(alice, login("alice"));
   lobbies.handle_login(alice, login("alice"));
 
-  ASSERT_EQ(alice->messages().size(), 2);
-  EXPECT_EQ(alice->messages().at(1), rejection(proto::RejectCode::BadState));
+  EXPECT_EQ(
+      lobbies.messages_for(alice),
+      (std::vector{waiting(), rejection(proto::RejectCode::BadState)})
+  );
 }
 
 namespace {
@@ -213,9 +315,9 @@ proto::Message game_over(hive::Player winner, proto::EndReason reason) {
 }
 
 struct Table {
-  server::LobbyManager lobbies;
-  FakeClientPtr white = make_client();
-  FakeClientPtr black = make_client();
+  Lobbies lobbies;
+  SeatPtr white = make_seat();
+  SeatPtr black = make_seat();
 
   explicit Table(
       server::LobbyManager::GameFactory factory = [] { return hive::Game{}; }
@@ -268,16 +370,14 @@ void surround_black_queen(Table &table) {
 
 } // namespace
 
-TEST(LobbyPlayTest, AcceptedPlacementIsEchoedToBothPlayers) {
+TEST(LobbyPlayTest, AcceptedPlacementIsAckedToSenderAndEchoedToOpponent) {
   Table table;
   const auto queen = place_message({0, 0}, hive::PieceKind::Queen);
 
   table.lobbies.handle_place(table.white, std::get<proto::Place>(queen));
 
-  ASSERT_EQ(table.white->messages().size(), 3);
-  EXPECT_EQ(table.white->messages().at(2), queen);
-  ASSERT_EQ(table.black->messages().size(), 2);
-  EXPECT_EQ(table.black->messages().at(1), queen);
+  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), ack());
+  EXPECT_EQ(table.lobbies.messages_for(table.black).back(), queen);
 }
 
 TEST(LobbyPlayTest, PlayingOutOfTurnIsRejected) {
@@ -287,9 +387,9 @@ TEST(LobbyPlayTest, PlayingOutOfTurnIsRejected) {
       table.black, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
   );
 
-  ASSERT_EQ(table.black->messages().size(), 2);
   EXPECT_EQ(
-      table.black->messages().at(1), rejection(proto::RejectCode::NotYourTurn)
+      table.lobbies.messages_for(table.black).back(),
+      rejection(proto::RejectCode::NotYourTurn)
   );
 }
 
@@ -300,11 +400,11 @@ TEST(LobbyPlayTest, IllegalPlacementIsRejectedWithoutRelay) {
       table.white, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
   );
 
-  ASSERT_EQ(table.white->messages().size(), 3);
   EXPECT_EQ(
-      table.white->messages().at(2), rejection(proto::RejectCode::IllegalMove)
+      table.lobbies.messages_for(table.white).back(),
+      rejection(proto::RejectCode::IllegalMove)
   );
-  EXPECT_EQ(table.black->messages().size(), 1);
+  EXPECT_EQ(table.lobbies.messages_for(table.black).size(), 1);
 }
 
 TEST(LobbyPlayTest, MovingFromEmptyTileIsIllegal) {
@@ -316,41 +416,43 @@ TEST(LobbyPlayTest, MovingFromEmptyTileIsIllegal) {
   );
 
   EXPECT_EQ(
-      table.white->messages().at(2), rejection(proto::RejectCode::IllegalMove)
+      table.lobbies.messages_for(table.white).back(),
+      rejection(proto::RejectCode::IllegalMove)
   );
 }
 
 TEST(LobbyPlayTest, PlayingBeforeGameStartsIsRejected) {
-  server::LobbyManager lobbies;
-  const auto alice = make_client();
+  Lobbies lobbies;
+  const auto alice = make_seat();
   lobbies.handle_login(alice, login("alice"));
 
   lobbies.handle_place(
       alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
   );
 
-  ASSERT_EQ(alice->messages().size(), 2);
-  EXPECT_EQ(alice->messages().at(1), rejection(proto::RejectCode::BadState));
+  EXPECT_EQ(
+      lobbies.messages_for(alice).back(), rejection(proto::RejectCode::BadState)
+  );
 }
 
-TEST(LobbyPlayTest, SurroundingQueenSendsGameOverAfterEcho) {
+TEST(LobbyPlayTest, SurroundingQueenSendsGameOverAfterAckAndEcho) {
   Table table{surround_ready_game};
 
   surround_black_queen(table);
 
   const auto over = game_over(hive::Player::White, proto::EndReason::Surround);
-  EXPECT_EQ(table.white->messages().back(), over);
-  EXPECT_EQ(table.black->messages().back(), over);
+  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), over);
+  EXPECT_EQ(table.lobbies.messages_for(table.black).back(), over);
 }
 
 TEST(LobbyPlayTest, LeavingFinishedGameDoesNotForfeitAgain) {
   Table table{surround_ready_game};
   surround_black_queen(table);
-  const auto black_messages = table.black->messages().size();
+  const auto black_messages = table.lobbies.messages_for(table.black).size();
 
-  table.lobbies.handle_leave(*table.white);
+  table.lobbies.handle_leave(table.white);
 
-  EXPECT_EQ(table.black->messages().size(), black_messages);
+  EXPECT_EQ(table.lobbies.messages_for(table.black).size(), black_messages);
 }
 
 namespace {
@@ -390,9 +492,9 @@ hive::Game white_stuck_game() {
 } // namespace
 
 TEST(LobbyPlayTest, StuckPlayerPassesAfterOpponentMove) {
-  server::LobbyManager lobbies{[] { return white_stuck_game(); }};
-  const auto white = make_client();
-  const auto black = make_client();
+  Lobbies lobbies{[] { return white_stuck_game(); }};
+  const auto white = make_seat();
+  const auto black = make_seat();
   lobbies.handle_login(white, login("alice"));
   lobbies.handle_login(black, login("bob"));
 
@@ -404,7 +506,8 @@ TEST(LobbyPlayTest, StuckPlayerPassesAfterOpponentMove) {
   );
 
   EXPECT_EQ(
-      white->messages().back(), rejection(proto::RejectCode::NotYourTurn)
+      lobbies.messages_for(white).back(),
+      rejection(proto::RejectCode::NotYourTurn)
   );
 }
 
@@ -417,20 +520,22 @@ TEST(LobbyPlayTest, PlayingAfterGameOverIsRejected) {
   );
 
   EXPECT_EQ(
-      table.white->messages().back(), rejection(proto::RejectCode::BadState)
+      table.lobbies.messages_for(table.white).back(),
+      rejection(proto::RejectCode::BadState)
   );
 }
 
 TEST(LobbyPlayTest, PlayingAfterLeavingIsRejected) {
   Table table;
-  table.lobbies.handle_leave(*table.black);
+  table.lobbies.handle_leave(table.black);
 
   table.lobbies.handle_place(
       table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
   );
 
   EXPECT_EQ(
-      table.white->messages().back(), rejection(proto::RejectCode::BadState)
+      table.lobbies.messages_for(table.white).back(),
+      rejection(proto::RejectCode::BadState)
   );
 }
 
@@ -449,7 +554,8 @@ TEST(LobbyPlayTest, MovingWithWrongPieceKindIsIllegal) {
   );
 
   EXPECT_EQ(
-      table.white->messages().back(), rejection(proto::RejectCode::IllegalMove)
+      table.lobbies.messages_for(table.white).back(),
+      rejection(proto::RejectCode::IllegalMove)
   );
 }
 
@@ -468,31 +574,33 @@ TEST(LobbyPlayTest, MovingAnotherPlayersPieceIsIllegal) {
   );
 
   EXPECT_EQ(
-      table.white->messages().back(), rejection(proto::RejectCode::IllegalMove)
+      table.lobbies.messages_for(table.white).back(),
+      rejection(proto::RejectCode::IllegalMove)
   );
 }
 
 TEST(LobbyPlayTest, ForfeitFreesLeftoverPlayerToJoinAnotherLobby) {
   Table table;
-  table.lobbies.handle_leave(*table.black);
-  const auto carol = make_client();
+  table.lobbies.handle_leave(table.black);
+  const auto carol = make_seat();
 
   table.lobbies.handle_login(table.white, login("alice", "fresh"));
   table.lobbies.handle_login(carol, login("carol", "fresh"));
 
   EXPECT_EQ(
-      table.white->messages().back(), start(hive::Player::White, "carol")
+      table.lobbies.messages_for(table.white).back(),
+      start(hive::Player::White, "carol")
   );
 }
 
 TEST(LobbyPlayTest, FinishedLobbyNameCanBeReusedAfterBothLeave) {
   Table table{surround_ready_game};
   surround_black_queen(table);
-  table.lobbies.handle_leave(*table.white);
-  table.lobbies.handle_leave(*table.black);
-  const auto carol = make_client();
+  table.lobbies.handle_leave(table.white);
+  table.lobbies.handle_leave(table.black);
+  const auto carol = make_seat();
 
   table.lobbies.handle_login(carol, login("carol"));
 
-  EXPECT_EQ(carol->messages().back(), waiting());
+  EXPECT_EQ(table.lobbies.messages_for(carol), std::vector{waiting()});
 }
