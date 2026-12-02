@@ -1,0 +1,27 @@
+# Alice (White) -- moves first.
+# '>' sends a command, '<' expects an exact reply.
+> HIVE LOGIN 05alice 04demo
+< HIVE LOBBY WAITING
+< HIVE START W 03bob
+> HIVE PLACE 0 0 Q
+< HIVE PLACE 0 0 Q
+< HIVE PLACE 1 0 Q
+> HIVE PLACE -1 0 S
+< HIVE PLACE -1 0 S
+< HIVE PLACE 2 0 A
+> HIVE PLACE -1 1 S
+< HIVE PLACE -1 1 S
+< HIVE PLACE 3 0 A
+> HIVE PLACE -2 0 A
+< HIVE PLACE -2 0 A
+< HIVE MOVE 3 0 0 1 A
+> HIVE PLACE -2 1 B
+< HIVE PLACE -2 1 B
+< HIVE MOVE 2 0 1 -1 A
+> HIVE PLACE -2 2 G
+< HIVE PLACE -2 2 G
+< HIVE PLACE 2 -1 G
+> HIVE PLACE -3 0 A
+< HIVE PLACE -3 0 A
+< HIVE MOVE 2 -1 0 -1 G
+< HIVE OVER B SURROUND
