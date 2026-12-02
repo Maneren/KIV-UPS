@@ -84,8 +84,7 @@ KEY_LOBBY_UP = KeyboardKey.KEY_UP
 KEY_LOBBY_DOWN = KeyboardKey.KEY_DOWN
 KEY_LOBBY_CONFIRM = KeyboardKey.KEY_ENTER
 KEY_LOBBY_CONFIRM_KEYPAD = KeyboardKey.KEY_KP_ENTER
-KEY_LOBBY_BACKSPACE = KeyboardKey.KEY_BACKSPACE
-KEY_LOBBY_REFRESH = KeyboardKey.KEY_R
+KEY_LOBBY_NEXT_FIELD = KeyboardKey.KEY_TAB
 
 _TUTORIAL_TEXT_PATH = Path(__file__).parent / "assets" / "tutorial.txt"
 

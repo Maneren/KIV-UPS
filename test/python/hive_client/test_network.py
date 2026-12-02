@@ -438,3 +438,30 @@ def test_select_lobby_rejects_invalid_name(server: MockHiveServer) -> None:
         assert network.session.reject_code == "BAD_NAME"
     finally:
         network.close()
+
+
+def test_select_lobby_can_change_nick(server: MockHiveServer) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None)
+    network.connect()
+    try:
+        server.wait_for_command(serialize(ListRequest()))
+
+        assert network.select_lobby("alpha", nick="bob")
+        server.wait_for_command(server.login_frame("bob", "alpha"))
+        assert network.nick == "bob"
+    finally:
+        network.close()
+
+
+def test_select_lobby_rejects_invalid_nick(server: MockHiveServer) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None)
+    network.connect()
+    try:
+        server.wait_for_command(serialize(ListRequest()))
+
+        assert not network.select_lobby("alpha", nick="bad nick")
+        assert network.nick == "alice"
+        assert network.session.state is ConnectionState.CHOOSING
+        assert network.session.reject_code == "BAD_NAME"
+    finally:
+        network.close()

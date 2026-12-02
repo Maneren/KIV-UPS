@@ -2,19 +2,37 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from enum import Enum, auto
 from typing import NamedTuple
 
+from pyray import (
+    GuiControl,
+    GuiDefaultProperty,
+    GuiListViewProperty,
+    ffi,
+    gui_button,
+    gui_list_view_ex,
+    gui_set_style,
+    gui_text_box,
+    is_key_pressed,
+)
+
 from hive_client.app.session import LobbyEntry
-from hive_client.domain.names import LOBBY_MAX_LENGTH, NAME_CHARS
+from hive_client.domain.names import (
+    LOBBY_MAX_LENGTH,
+    NAME_CHARS,
+    NICK_MAX_LENGTH,
+)
 from hive_client.ui.draw import fill_rect, stroke_rect
-from hive_client.ui.geometry import PIXEL_ORIGIN, Rect, Vec2, contains
+from hive_client.ui.geometry import PIXEL_ORIGIN, Rect, Vec2
 from hive_client.ui.layout import (
+    LOBBY_BUTTON_GAP,
+    LOBBY_BUTTON_WIDTH,
     LOBBY_EMPTY_HINT_Y,
     LOBBY_FIELD_GAP,
     LOBBY_FIELD_HEIGHT,
-    LOBBY_HELP_GAP,
     LOBBY_HELP_HEIGHT,
+    LOBBY_LABEL_WIDTH,
     LOBBY_MAX_VISIBLE_ROWS,
     LOBBY_NOTICE_OFFSET_Y,
     LOBBY_PADDING,
@@ -23,25 +41,20 @@ from hive_client.ui.layout import (
     LOBBY_TEXT_INSET,
     LOBBY_TITLE_HEIGHT,
 )
-from hive_client.ui.text import (
-    CENTER_LEFT,
-    CENTER_RIGHT,
-    TOP_RIGHT,
-    draw_text_at,
-    text_width,
-)
+from hive_client.ui.text import CENTER_LEFT, TOP_RIGHT, draw_text_at
 from hive_client.ui.theme import (
+    KEY_LOBBY_CONFIRM,
+    KEY_LOBBY_CONFIRM_KEYPAD,
+    KEY_LOBBY_DOWN,
+    KEY_LOBBY_NEXT_FIELD,
+    KEY_LOBBY_UP,
     LOBBY_BORDER_COLOR,
     LOBBY_BORDER_THICKNESS,
     LOBBY_DIM_COLOR,
     LOBBY_ERROR_COLOR,
-    LOBBY_FIELD_BORDER_THICKNESS,
-    LOBBY_FIELD_COLOR,
     LOBBY_MUTED_TEXT_COLOR,
     LOBBY_PANEL_COLOR,
     LOBBY_ROW_FONT_SIZE,
-    LOBBY_SELECTED_COLOR,
-    LOBBY_SELECTED_TEXT_COLOR,
     LOBBY_SMALL_FONT_SIZE,
     LOBBY_TEXT_COLOR,
     LOBBY_TITLE_FONT_SIZE,
@@ -53,20 +66,61 @@ MAX_OCCUPANTS = 2
 
 TITLE = "Choose a lobby"
 EMPTY_HINT = "No open lobbies - type a name to create one."
-NEW_LOBBY_LABEL = "New lobby: "
-HELP_TEXT = "Up/Down select, Enter join, R refresh"
+NICK_LABEL = "Nickname"
+LOBBY_LABEL = "Lobby"
+HELP_TEXT = "Tab switch field, Enter join"
+REFRESH_LABEL = "Refresh"
+JOIN_LABEL = "Join"
+
+
+class _Field(Enum):
+    """Which text field currently receives keyboard input."""
+
+    NICK = auto()
+    LOBBY = auto()
+
+
+class _EditBuffer:
+    """Mutable character buffer backing a raygui text box."""
+
+    def __init__(self, text: str, max_length: int) -> None:
+        self._capacity = max_length + 1
+        self._buffer = ffi.new("char[]", self._capacity)
+        self.value = text
+
+    @property
+    def value(self) -> str:
+        """Return the current buffer contents."""
+        return ffi.string(self._buffer).decode()
+
+    @value.setter
+    def value(self, text: str) -> None:
+        data = text[: self._capacity - 1].encode()
+        ffi.memmove(self._buffer, data + b"\0", len(data) + 1)
+
+    def draw(self, bounds: Rect, *, edit_mode: bool) -> bool:
+        """Draw the text box; return whether it was clicked or finished editing."""
+        return bool(
+            gui_text_box(bounds.to_raylib(), self._buffer, self._capacity, edit_mode),
+        )
+
+    def sanitize(self) -> None:
+        """Drop characters outside the allowed name alphabet."""
+        text = self.value
+        clean = "".join(char for char in text if char in NAME_CHARS)
+        if clean != text:
+            self.value = clean
 
 
 class _Frame(NamedTuple):
-    """Geometry and visible slice of the picker for one frame."""
+    """Geometry of the picker for one frame."""
 
     panel: Rect
-    start: int
-    visible: tuple[LobbyEntry, ...]
+    rows: int
 
     @property
     def list_top(self) -> float:
-        """Return the y coordinate of the first visible row."""
+        """Return the y coordinate of the first list row."""
         return self.panel.pos.y + LOBBY_PADDING + LOBBY_TITLE_HEIGHT
 
     @property
@@ -74,137 +128,251 @@ class _Frame(NamedTuple):
         """Return the x coordinate of the text column inside the panel."""
         return self.panel.pos.x + LOBBY_PADDING
 
+    @property
+    def list_rect(self) -> Rect:
+        """Return the bounds of the raygui lobby list."""
+        return self._strip(self.list_top, self.rows * LOBBY_ROW_HEIGHT)
 
-@dataclass
+    def field(self, index: int) -> Rect:
+        """Return the bounds of the ``index``-th text field."""
+        top = (
+            self.list_top
+            + self.rows * LOBBY_ROW_HEIGHT
+            + LOBBY_FIELD_GAP
+            + index * (LOBBY_FIELD_HEIGHT + LOBBY_FIELD_GAP)
+        )
+        return self._strip(top, LOBBY_FIELD_HEIGHT)
+
+    @property
+    def actions(self) -> Rect:
+        """Return the bounds of the help text and buttons row."""
+        top = (
+            self.list_top
+            + self.rows * LOBBY_ROW_HEIGHT
+            + LOBBY_FIELD_GAP
+            + 2 * (LOBBY_FIELD_HEIGHT + LOBBY_FIELD_GAP)
+        )
+        return self._strip(top, LOBBY_HELP_HEIGHT)
+
+    def _strip(self, top: float, height: float) -> Rect:
+        inset = Vec2(LOBBY_PADDING, 0.0)
+        return Rect(
+            Vec2(self.panel.pos.x, top) + inset,
+            Vec2(self.panel.size.x, height) - 2 * inset,
+        )
+
+
 class LobbyPicker:
-    """Selection and typed-name state of the lobby overlay."""
+    """Selection, nick, and typed-name state of the lobby overlay."""
 
-    entries: list[LobbyEntry] = field(default_factory=list)
-    selected: int = 0
-    typed: str = ""
-    notice: str | None = None
+    def __init__(self, nick: str) -> None:
+        """Create a picker whose nick field starts at ``nick``."""
+        self.entries: list[LobbyEntry] = []
+        self.selected = 0
+        self.scroll = 0
+        self.notice: str | None = None
+        self.refresh_requested = False
+        self._editing: _Field | None = _Field.LOBBY
+        self._nick = _EditBuffer(nick, NICK_MAX_LENGTH)
+        self._lobby = _EditBuffer("", LOBBY_MAX_LENGTH)
+
+    @property
+    def nick(self) -> str:
+        """Return the nick currently entered in the picker."""
+        return self._nick.value
 
     def update(self, entries: list[LobbyEntry]) -> None:
         """Replace the visible entries, keeping the selection in range."""
         self.entries = list(entries)
         self.selected = min(self.selected, max(0, len(self.entries) - 1))
+        self.scroll = min(
+            self.scroll, max(0, len(self.entries) - LOBBY_MAX_VISIBLE_ROWS)
+        )
 
     def move(self, delta: int) -> None:
         """Move the selection by ``delta``, wrapping around."""
-        if self.entries:
-            self.selected = (self.selected + delta) % len(self.entries)
+        if not self.entries:
+            return
+        self.selected = (self.selected + delta) % len(self.entries)
+        self._reveal_selected()
 
-    def type_char(self, char: str) -> None:
-        """Append ``char`` to the new-lobby name when it is valid."""
-        if len(self.typed) < LOBBY_MAX_LENGTH and char in NAME_CHARS:
-            self.typed += char
-
-    def backspace(self) -> None:
-        """Remove the last character of the new-lobby name."""
-        self.typed = self.typed[:-1]
+    def consume_refresh(self) -> bool:
+        """Return whether refresh was requested since the last call."""
+        requested = self.refresh_requested
+        self.refresh_requested = False
+        return requested
 
     def chosen(self) -> str | None:
-        """Return the typed name, or the selected lobby when none is typed."""
-        if self.typed:
-            return self.typed
-        if self.entries:
+        """Return the typed lobby name, or the selected lobby when none is typed."""
+        typed = self._lobby.value
+        if typed:
+            return typed
+        if 0 <= self.selected < len(self.entries):
             return self.entries[self.selected][0]
         return None
 
-    def click(self, position: Vec2, screen: Vec2) -> str | None:
-        """Select and return the lobby under ``position`` when a row is clicked."""
+    def frame(self, screen: Vec2) -> str | None:
+        """Draw the picker, handle its input, and return a lobby to join."""
+        _configure_style()
         frame = _frame(self, screen)
-        for offset, (name, _) in enumerate(frame.visible):
-            if contains(_row_rect(frame, offset), position):
-                self.selected = frame.start + offset
-                return name
-        return None
+        fill_rect(Rect(PIXEL_ORIGIN, screen), LOBBY_DIM_COLOR)
+        fill_rect(frame.panel, LOBBY_PANEL_COLOR)
+        stroke_rect(frame.panel, LOBBY_BORDER_COLOR, LOBBY_BORDER_THICKNESS)
 
+        _draw_heading(frame.panel, self.notice)
+        _handle_list_keys(self)
+        clicked = self._draw_list(frame)
+        self._draw_fields(frame)
+        return clicked or self._draw_actions(frame)
 
-def draw_lobby_picker(picker: LobbyPicker, screen: Vec2) -> None:
-    """Draw the dimmed background, panel, entries, and text field."""
-    frame = _frame(picker, screen)
-    fill_rect(Rect(PIXEL_ORIGIN, screen), LOBBY_DIM_COLOR)
-    fill_rect(frame.panel, LOBBY_PANEL_COLOR)
-    stroke_rect(frame.panel, LOBBY_BORDER_COLOR, LOBBY_BORDER_THICKNESS)
+    def _draw_list(self, frame: _Frame) -> str | None:
+        if not self.entries:
+            draw_text_at(
+                EMPTY_HINT,
+                Vec2(frame.content_x, frame.list_top + LOBBY_EMPTY_HINT_Y),
+                LOBBY_SMALL_FONT_SIZE,
+                LOBBY_MUTED_TEXT_COLOR,
+            )
 
-    _draw_heading(frame.panel, picker.notice)
-    if not frame.visible:
+        active = ffi.new("int *", self.selected if self.entries else -1)
+        scroll = ffi.new("int *", self.scroll)
+        changed = gui_list_view_ex(
+            frame.list_rect.to_raylib(),
+            _row_labels(self.entries),
+            len(self.entries),
+            scroll,
+            active,
+            None,
+        )
+        self.scroll = scroll[0]
+        if not self.entries or active[0] < 0:
+            return None
+
+        self.selected = active[0]
+        return self.entries[self.selected][0] if changed else None
+
+    def _draw_fields(self, frame: _Frame) -> None:
+        for index, (label, field, kind) in enumerate(
+            (
+                (NICK_LABEL, self._nick, _Field.NICK),
+                (LOBBY_LABEL, self._lobby, _Field.LOBBY),
+            ),
+        ):
+            bounds = frame.field(index)
+            draw_text_at(
+                label,
+                Vec2(bounds.pos.x + LOBBY_TEXT_INSET, bounds.center.y),
+                LOBBY_ROW_FONT_SIZE,
+                LOBBY_MUTED_TEXT_COLOR,
+                anchor=CENTER_LEFT,
+            )
+            edit_mode = self._editing is kind
+            text_bounds = Rect(
+                Vec2(bounds.pos.x + LOBBY_LABEL_WIDTH, bounds.pos.y),
+                Vec2(bounds.size.x - LOBBY_LABEL_WIDTH, bounds.size.y),
+            )
+            if field.draw(text_bounds, edit_mode=edit_mode):
+                self._editing = None if edit_mode else kind
+
+        if is_key_pressed(KEY_LOBBY_NEXT_FIELD):
+            self._editing = (
+                _Field.LOBBY if self._editing is _Field.NICK else _Field.NICK
+            )
+
+        self._nick.sanitize()
+        self._lobby.sanitize()
+
+    def _draw_actions(self, frame: _Frame) -> str | None:
+        actions = frame.actions
+        refresh_pos = Vec2(
+            actions.right - 2 * LOBBY_BUTTON_WIDTH - LOBBY_BUTTON_GAP,
+            actions.pos.y,
+        )
+        refresh_rect = Rect(
+            refresh_pos,
+            Vec2(LOBBY_BUTTON_WIDTH, actions.size.y),
+        )
+        join_rect = Rect(
+            Vec2(actions.right - LOBBY_BUTTON_WIDTH, actions.pos.y),
+            Vec2(LOBBY_BUTTON_WIDTH, actions.size.y),
+        )
+
         draw_text_at(
-            EMPTY_HINT,
-            Vec2(frame.content_x, frame.list_top + LOBBY_EMPTY_HINT_Y),
+            HELP_TEXT,
+            Vec2(actions.pos.x, actions.center.y),
             LOBBY_SMALL_FONT_SIZE,
             LOBBY_MUTED_TEXT_COLOR,
+            anchor=CENTER_LEFT,
         )
 
-    for offset, (name, occupants) in enumerate(frame.visible):
-        _draw_row(
-            _row_rect(frame, offset),
-            name,
-            occupants,
-            selected=frame.start + offset == picker.selected,
+        if gui_button(refresh_rect.to_raylib(), REFRESH_LABEL):
+            self.refresh_requested = True
+
+        join = bool(gui_button(join_rect.to_raylib(), JOIN_LABEL))
+        confirm = is_key_pressed(KEY_LOBBY_CONFIRM) or is_key_pressed(
+            KEY_LOBBY_CONFIRM_KEYPAD,
+        )
+        return self.chosen() if join or confirm else None
+
+    def _reveal_selected(self) -> None:
+        if self.selected < self.scroll:
+            self.scroll = self.selected
+        elif self.selected >= self.scroll + LOBBY_MAX_VISIBLE_ROWS:
+            self.scroll = self.selected - LOBBY_MAX_VISIBLE_ROWS + 1
+        self.scroll = max(
+            0,
+            min(self.scroll, len(self.entries) - LOBBY_MAX_VISIBLE_ROWS),
         )
 
-    field_rect = _field_rect(frame)
-    _draw_field(field_rect, picker.typed)
-    draw_text_at(
-        HELP_TEXT,
-        Vec2(frame.content_x, field_rect.bottom + LOBBY_HELP_GAP),
-        LOBBY_SMALL_FONT_SIZE,
-        LOBBY_MUTED_TEXT_COLOR,
+
+def draw_lobby_picker(picker: LobbyPicker, screen: Vec2) -> str | None:
+    """Draw the lobby overlay and return a lobby to join, if requested."""
+    return picker.frame(screen)
+
+
+def _configure_style() -> None:
+    gui_set_style(GuiControl.DEFAULT, GuiDefaultProperty.TEXT_SIZE, LOBBY_ROW_FONT_SIZE)
+    gui_set_style(
+        GuiControl.LISTVIEW,
+        GuiListViewProperty.LIST_ITEMS_HEIGHT,
+        int(LOBBY_ROW_HEIGHT),
     )
+    gui_set_style(GuiControl.LISTVIEW, GuiListViewProperty.LIST_ITEMS_SPACING, 0)
 
 
-def _window_start(total: int, selected: int) -> int:
-    if total <= LOBBY_MAX_VISIBLE_ROWS:
-        return 0
-    half = LOBBY_MAX_VISIBLE_ROWS // 2
-    return min(max(0, selected - half), total - LOBBY_MAX_VISIBLE_ROWS)
+def _handle_list_keys(picker: LobbyPicker) -> None:
+    if is_key_pressed(KEY_LOBBY_UP):
+        picker.move(-1)
+    if is_key_pressed(KEY_LOBBY_DOWN):
+        picker.move(1)
 
 
-def _panel_height(visible_rows: int) -> float:
+def _row_labels(entries: list[LobbyEntry]) -> list[str]:
+    return [f"{name}  {occupants}/{MAX_OCCUPANTS}" for name, occupants in entries]
+
+
+def _panel_height(rows: int) -> float:
     return (
         2 * LOBBY_PADDING
         + LOBBY_TITLE_HEIGHT
-        + max(visible_rows, 1) * LOBBY_ROW_HEIGHT
-        + LOBBY_FIELD_GAP
-        + LOBBY_FIELD_HEIGHT
-        + LOBBY_HELP_GAP
+        + rows * LOBBY_ROW_HEIGHT
+        + 3 * LOBBY_FIELD_GAP
+        + 2 * LOBBY_FIELD_HEIGHT
         + LOBBY_HELP_HEIGHT
     )
 
 
-def _panel_rect(screen: Vec2, visible_rows: int) -> Rect:
+def _panel_rect(screen: Vec2, rows: int) -> Rect:
     size = Vec2(
         min(LOBBY_PANEL_MAX_WIDTH, screen.x - 2 * LOBBY_PADDING),
-        _panel_height(visible_rows),
+        _panel_height(rows),
     )
     return Rect((screen - size) / 2, size)
 
 
-def _strip(panel: Rect, top: float, height: float) -> Rect:
-    """Return a full-width strip of ``panel`` at ``top``, padded at the sides."""
-    inset = Vec2(LOBBY_PADDING, 0.0)
-    return Rect(Vec2(panel.pos.x, top) + inset, Vec2(panel.size.x, height) - 2 * inset)
-
-
 def _frame(picker: LobbyPicker, screen: Vec2) -> _Frame:
-    start = _window_start(len(picker.entries), picker.selected)
-    visible = tuple(picker.entries[start : start + LOBBY_MAX_VISIBLE_ROWS])
-    return _Frame(_panel_rect(screen, len(visible)), start, visible)
-
-
-def _row_rect(frame: _Frame, offset: int) -> Rect:
-    return _strip(
-        frame.panel,
-        frame.list_top + offset * LOBBY_ROW_HEIGHT,
-        LOBBY_ROW_HEIGHT,
-    )
-
-
-def _field_rect(frame: _Frame) -> Rect:
-    top = frame.list_top + max(len(frame.visible), 1) * LOBBY_ROW_HEIGHT
-    return _strip(frame.panel, top + LOBBY_FIELD_GAP, LOBBY_FIELD_HEIGHT)
+    rows = max(1, min(len(picker.entries), LOBBY_MAX_VISIBLE_ROWS))
+    return _Frame(_panel_rect(screen, rows), rows)
 
 
 def _draw_heading(panel: Rect, notice: str | None) -> None:
@@ -223,46 +391,3 @@ def _draw_heading(panel: Rect, notice: str | None) -> None:
             LOBBY_ERROR_COLOR,
             anchor=TOP_RIGHT,
         )
-
-
-def _draw_row(row: Rect, name: str, occupants: int, *, selected: bool) -> None:
-    if selected:
-        fill_rect(row, LOBBY_SELECTED_COLOR)
-
-    color = LOBBY_SELECTED_TEXT_COLOR if selected else LOBBY_TEXT_COLOR
-    draw_text_at(
-        name,
-        Vec2(row.pos.x + LOBBY_TEXT_INSET, row.center.y),
-        LOBBY_ROW_FONT_SIZE,
-        color,
-        anchor=CENTER_LEFT,
-    )
-    draw_text_at(
-        f"{occupants}/{MAX_OCCUPANTS}",
-        Vec2(row.right - LOBBY_TEXT_INSET, row.center.y),
-        LOBBY_SMALL_FONT_SIZE,
-        color,
-        anchor=CENTER_RIGHT,
-    )
-
-
-def _draw_field(field_rect: Rect, typed: str) -> None:
-    fill_rect(field_rect, LOBBY_FIELD_COLOR)
-    stroke_rect(field_rect, LOBBY_BORDER_COLOR, LOBBY_FIELD_BORDER_THICKNESS)
-
-    label_pos = Vec2(field_rect.pos.x + LOBBY_TEXT_INSET, field_rect.center.y)
-    draw_text_at(
-        NEW_LOBBY_LABEL,
-        label_pos,
-        LOBBY_ROW_FONT_SIZE,
-        LOBBY_MUTED_TEXT_COLOR,
-        anchor=CENTER_LEFT,
-    )
-    typed_x = label_pos.x + text_width(NEW_LOBBY_LABEL, LOBBY_ROW_FONT_SIZE)
-    draw_text_at(
-        typed + "_",
-        Vec2(typed_x, label_pos.y),
-        LOBBY_ROW_FONT_SIZE,
-        LOBBY_TEXT_COLOR,
-        anchor=CENTER_LEFT,
-    )

@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from functools import partial
-
 from pyray import (
     ConfigFlags,
     MouseButton,
     close_window,
-    get_char_pressed,
     get_mouse_position,
     get_screen_height,
     get_screen_width,
@@ -30,15 +27,7 @@ from hive_client.ui.layout import WINDOW_SIZE
 from hive_client.ui.lobby_picker import LobbyPicker, draw_lobby_picker
 from hive_client.ui.renderer import RenderContext, draw_frame
 from hive_client.ui.status import status_line
-from hive_client.ui.theme import (
-    KEY_LOBBY_BACKSPACE,
-    KEY_LOBBY_CONFIRM,
-    KEY_LOBBY_CONFIRM_KEYPAD,
-    KEY_LOBBY_DOWN,
-    KEY_LOBBY_REFRESH,
-    KEY_LOBBY_UP,
-    KEY_TUTORIAL_TOGGLE,
-)
+from hive_client.ui.theme import KEY_TUTORIAL_TOGGLE
 
 __all__ = ["run"]
 
@@ -46,13 +35,12 @@ WINDOW_TITLE = "Hive Game"
 MIN_WINDOW_WIDTH = 480
 MIN_WINDOW_HEIGHT = 360
 TARGET_FPS = 60
-MAX_TYPED_CHARS_PER_FRAME = 16
 
 
 def run(network: NetworkGame, size: Vec2 = WINDOW_SIZE) -> None:
     """Open the client window and run the render loop for ``network``."""
     _open_window(size)
-    picker = LobbyPicker()
+    picker = LobbyPicker(network.nick)
     tutorial_visible = True
 
     while not window_should_close():
@@ -61,17 +49,21 @@ def run(network: NetworkGame, size: Vec2 = WINDOW_SIZE) -> None:
         screen = Vec2(float(get_screen_width()), float(get_screen_height()))
         board_center = Rect(PIXEL_ORIGIN, screen).center
         mouse = _mouse_position()
+        choosing = _choosing(network)
 
-        if _choosing(network):
-            _handle_lobby_picker(network, picker, screen, mouse)
+        if choosing:
+            picker.update(network.lobbies)
+            picker.notice = network.session.reject_code
         else:
             if is_key_pressed(KEY_TUTORIAL_TOGGLE):
                 tutorial_visible = not tutorial_visible
             handle_mouse(network.controller, _mouse_event(mouse), board_center)
 
-        choosing = _choosing(network)
-        if choosing:
-            picker.notice = network.session.reject_code
+        chosen: str | None = None
+
+        def draw_overlay(current_screen: Vec2) -> None:
+            nonlocal chosen
+            chosen = draw_lobby_picker(picker, current_screen)
 
         draw_frame(
             RenderContext(
@@ -81,9 +73,15 @@ def run(network: NetworkGame, size: Vec2 = WINDOW_SIZE) -> None:
                 mouse=mouse,
                 tutorial_visible=tutorial_visible,
                 status=status_line(network.session_status()),
-                overlay=partial(draw_lobby_picker, picker) if choosing else None,
+                overlay=draw_overlay if choosing else None,
             ),
         )
+
+        if choosing:
+            if picker.consume_refresh():
+                network.refresh_lobbies()
+            if chosen is not None:
+                network.select_lobby(chosen, nick=picker.nick)
 
     close_window()
 
@@ -97,40 +95,6 @@ def _open_window(size: Vec2) -> None:
 
 def _choosing(network: NetworkGame) -> bool:
     return network.session.state is ConnectionState.CHOOSING
-
-
-def _handle_lobby_picker(
-    network: NetworkGame,
-    picker: LobbyPicker,
-    screen: Vec2,
-    mouse: Vec2,
-) -> None:
-    picker.update(network.lobbies)
-
-    for _ in range(MAX_TYPED_CHARS_PER_FRAME):
-        char = get_char_pressed()
-        if char == 0:
-            break
-        picker.type_char(chr(char))
-
-    if is_key_pressed(KEY_LOBBY_BACKSPACE):
-        picker.backspace()
-    if is_key_pressed(KEY_LOBBY_UP):
-        picker.move(-1)
-    if is_key_pressed(KEY_LOBBY_DOWN):
-        picker.move(1)
-    if is_key_pressed(KEY_LOBBY_REFRESH):
-        network.refresh_lobbies()
-
-    chosen = None
-    if is_mouse_button_pressed(MouseButton.MOUSE_BUTTON_LEFT):
-        chosen = picker.click(mouse, screen)
-    if chosen is None and (
-        is_key_pressed(KEY_LOBBY_CONFIRM) or is_key_pressed(KEY_LOBBY_CONFIRM_KEYPAD)
-    ):
-        chosen = picker.chosen()
-    if chosen is not None:
-        network.select_lobby(chosen)
 
 
 def _mouse_position() -> Vec2:

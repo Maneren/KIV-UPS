@@ -18,7 +18,7 @@ from hive_client.app.session import (
 )
 from hive_client.domain.game import GameResult
 from hive_client.domain.moves import Move
-from hive_client.domain.names import LOBBY_MAX_LENGTH, is_valid_name
+from hive_client.domain.names import LOBBY_MAX_LENGTH, NICK_MAX_LENGTH, is_valid_name
 from hive_client.domain.pieces import Player
 from hive_client.wire.codec import player_from_colour, to_domain_move, to_wire_command
 from hive_client.wire.messages import (
@@ -95,18 +95,23 @@ class NetworkGame:
         except (OSError, RuntimeError) as exc:
             self.session.fail(f"connection failed: {exc}")
 
-    def select_lobby(self, lobby: str) -> bool:
-        """Join ``lobby`` after the picker chose it."""
+    def select_lobby(self, lobby: str, *, nick: str | None = None) -> bool:
+        """Join ``lobby`` after the picker chose it, optionally changing the nick."""
         if self.session.state is not ConnectionState.CHOOSING:
             return False
 
         name = lobby.strip()
-        if not is_valid_name(name, LOBBY_MAX_LENGTH):
+        nickname = self.nick if nick is None else nick.strip()
+        if not is_valid_name(name, LOBBY_MAX_LENGTH) or not is_valid_name(
+            nickname,
+            NICK_MAX_LENGTH,
+        ):
             self.session.reject_code = "BAD_NAME"
             return False
-        if not self._send(Login(nick=self.nick, lobby=name)):
+        if not self._send(Login(nick=nickname, lobby=name)):
             return False
 
+        self.nick = nickname
         self.session.lobby = name
         self.session.reject_code = None
         self.session.awaiting_join = True
