@@ -122,7 +122,9 @@ def _handle_lobby_picker(
     if is_key_pressed(KEY_LOBBY_REFRESH):
         network.refresh_lobbies()
 
-    chosen = picker.click(mouse, screen)
+    chosen = None
+    if is_mouse_button_pressed(MouseButton.MOUSE_BUTTON_LEFT):
+        chosen = picker.click(mouse, screen)
     if chosen is None and (
         is_key_pressed(KEY_LOBBY_CONFIRM) or is_key_pressed(KEY_LOBBY_CONFIRM_KEYPAD)
     ):
