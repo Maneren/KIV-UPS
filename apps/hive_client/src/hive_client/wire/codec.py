@@ -24,6 +24,7 @@ from hive_client.wire.messages import (
     Login,
     MoveCommand,
     Over,
+    Ping,
     PlaceCommand,
     Reject,
     Rematch,
@@ -166,6 +167,7 @@ _NO_ARGUMENT_COMMANDS: dict[str, Callable[[], IncomingMessage]] = {
     "LEAVE": Leave,
     "LIST": ListRequest,
     "ACK": Ack,
+    "PING": Ping,
 }
 
 _PARSERS: dict[str, Callable[[list[str]], IncomingMessage]] = {
@@ -211,6 +213,14 @@ def _parse_frame(line: str) -> IncomingMessage:
     return parse_command(tokens)
 
 
+_BARE_KEYWORDS: dict[type, str] = {
+    Rematch: "REMATCH",
+    Leave: "LEAVE",
+    ListRequest: "LIST",
+    Ack: "ACK",
+}
+
+
 def serialize(cmd: Command) -> str:
     """Serialize a command dataclass into its wire representation."""
     match cmd:
@@ -220,13 +230,10 @@ def serialize(cmd: Command) -> str:
             return _serialize_place(cmd)
         case MoveCommand():
             return _serialize_move(cmd)
-        case Rematch():
-            return f"{MAGIC} REMATCH"
-        case Leave():
-            return f"{MAGIC} LEAVE"
-        case ListRequest():
-            return f"{MAGIC} LIST"
-    raise TypeError(f"cannot serialize {cmd!r}")
+    keyword = _BARE_KEYWORDS.get(type(cmd))
+    if keyword is None:
+        raise TypeError(f"cannot serialize {cmd!r}")
+    return f"{MAGIC} {keyword}"
 
 
 def _serialize_login(cmd: Login) -> str:

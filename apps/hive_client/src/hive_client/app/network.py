@@ -32,6 +32,7 @@ from hive_client.wire.messages import (
     Login,
     MoveCommand,
     Over,
+    Ping,
     PlaceCommand,
     Reject,
     Start,
@@ -185,15 +186,20 @@ class NetworkGame:
         match message:
             case Start():
                 self._start(message)
+                self._send(Ack())
             case PlaceCommand() | MoveCommand():
                 self.moves.receive(self.game, to_domain_move(message))
+                self._send(Ack())
             case Ack():
                 self.moves.confirm(self.game)
                 self.session.reject_code = None
+            case Ping():
+                self._send(Ack())
             case Reject():
                 self._reject(message.code)
             case Over():
                 self._finish(message)
+                self._send(Ack())
             case LobbyStatus():
                 self._lobby_status(message)
             case Lobbies():

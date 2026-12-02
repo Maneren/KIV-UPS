@@ -103,8 +103,10 @@ Deliveries dispatch(
       },
       [&](const auto &) -> Deliveries {
         return {
-            {.recipient = client,
-             .message = proto::Reject{.code = proto::RejectCode::BadState}}
+            {
+                .recipient = client,
+                .message = proto::Reject{.code = proto::RejectCode::BadState},
+            },
         };
       }
   );

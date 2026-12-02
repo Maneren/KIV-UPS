@@ -24,6 +24,7 @@ __all__ = [
     "Login",
     "MoveCommand",
     "Over",
+    "Ping",
     "PlaceCommand",
     "Reject",
     "Rematch",
@@ -79,7 +80,12 @@ class ListRequest:
 
 @dataclass(frozen=True)
 class Ack:
-    """Server -> client: generic accept."""
+    """Either direction: generic accept, answering a message that needs no reply."""
+
+
+@dataclass(frozen=True)
+class Ping:
+    """Server -> client: heartbeat, answered with an ACK."""
 
 
 @dataclass(frozen=True)
@@ -120,9 +126,9 @@ class Lobbies:
     entries: list[tuple[str, int]] = field(default_factory=list)
 
 
-Command = Login | PlaceCommand | MoveCommand | Rematch | Leave | ListRequest
+Command = Login | PlaceCommand | MoveCommand | Rematch | Leave | ListRequest | Ack
 
 # Server -> client messages (not sent by the client).
-ServerMessage = Ack | Reject | Start | Over | LobbyStatus | Lobbies
+ServerMessage = Ack | Ping | Reject | Start | Over | LobbyStatus | Lobbies
 
 IncomingMessage = Command | ServerMessage

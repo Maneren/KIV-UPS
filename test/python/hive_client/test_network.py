@@ -174,6 +174,32 @@ def test_ack_clears_pending(server: MockHiveServer, network: NetworkGame) -> Non
     assert network.moves.pending is None
 
 
+def test_ping_is_acked(server: MockHiveServer, network: NetworkGame) -> None:
+    server.send_message("HIVE PING")
+
+    poll_until(network, lambda: "HIVE ACK" in server.frames)
+
+
+def test_start_is_acked(server: MockHiveServer, network: NetworkGame) -> None:
+    start_game(server, network, "B")
+
+    server.wait_for_command("HIVE ACK")
+
+
+def test_remote_move_is_acked(server: MockHiveServer, network: NetworkGame) -> None:
+    start_game(server, network, "B")
+    server.send_message("HIVE PLACE 0 0 Q")
+
+    poll_until(network, lambda: "HIVE ACK" in server.frames)
+
+
+def test_over_is_acked(server: MockHiveServer, network: NetworkGame) -> None:
+    start_game(server, network, "W")
+    server.send_message("HIVE OVER B FORFEIT")
+
+    poll_until(network, lambda: "HIVE ACK" in server.frames)
+
+
 def test_reject_restores_snapshot(
     server: MockHiveServer,
     network: NetworkGame,
