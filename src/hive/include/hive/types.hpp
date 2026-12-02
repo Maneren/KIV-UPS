@@ -119,7 +119,7 @@ using PlayerPiecesMap = std::map<PieceKind, size_t>;
 template <> struct std::formatter<hive::Player> : utils::formatter_base {
   static auto format(auto &obj, auto &ctx) {
     const auto index = static_cast<uint_fast8_t>(obj);
-    constexpr static std::array<std::string_view, 2> names{"White", "Black"};
+    constexpr static std::array<std::string_view, 2> names{"Black", "White"};
 
     return std::format_to(
         ctx.out(), "{}", index < 2 ? names.at(index) : "UNKNOWN"

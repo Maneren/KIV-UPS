@@ -80,7 +80,7 @@ wait_listening() {
 			kill -0 "$SERVER_PID" 2>/dev/null
 			return
 		fi
-		sleep 0.05
+		sleep 0.01
 	done
 	return 1
 }
@@ -115,7 +115,7 @@ poll_reply() { # side -> 0 if a reply was read and matched the next expectation
 	local -n rfd="${side}_OUT" steps="${side}_STEPS" pos="${side}_POS"
 	local want=${steps[pos]:2}
 	REPLY=
-	IFS= read -r -t 0.05 -u "$rfd" REPLY || return 1
+	IFS= read -r -t 0.01 -u "$rfd" REPLY || return 1
 	REPLY=${REPLY%$'\r'}
 	printf '  %-5s < %s\n' "$side" "$REPLY"
 	[[ "$REPLY" == "$want" ]] || die "$side
@@ -149,6 +149,7 @@ send_next() { # side
 	local line=${steps[pos]}
 	((pos += 1))
 	send "$side" "${line:2}"
+	sleep 0.01
 }
 
 expect_any() {

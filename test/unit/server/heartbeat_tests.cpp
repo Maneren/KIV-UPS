@@ -3,12 +3,15 @@
 #include <memory>
 #include <proto/message.hpp>
 #include <server/heartbeat.hpp>
+#include <string>
 
 namespace {
 
 // Identity only: the heartbeat reports pings instead of sending them.
 class Seat : public server::Client {
 public:
+  [[nodiscard]] std::string name() const override { return "seat"; }
+
   void send(const proto::Message & /*message*/) override {}
 };
 

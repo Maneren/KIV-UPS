@@ -17,6 +17,8 @@ namespace {
 // Identity only: the lobby reports deliveries instead of sending them.
 class Seat : public server::Client {
 public:
+  [[nodiscard]] std::string name() const override { return "seat"; }
+
   void send(const proto::Message & /*message*/) override {}
 };
 

@@ -1,12 +1,12 @@
 #include <cli/cli.hpp>
 #include <cstdlib>
 #include <exception>
-#include <iostream>
 #include <net/listener.hpp>
 #include <net/socket_addr.hpp>
-#include <print>
+#include <server/log.hpp>
 #include <server/server.hpp>
 #include <span>
+#include <spdlog/spdlog.h>
 #include <string>
 #include <utility>
 
@@ -16,14 +16,14 @@ int run(const int argc, const char *const *argv) {
   const auto args = cli::Parser().parse(argc, argv);
 
   if (!args) {
-    std::println(std::cerr, "Invalid arguments: {}", args.error().what());
+    server::log::error("Invalid arguments: {}", args.error().what());
     return EXIT_FAILURE;
   }
 
   const auto positional = args->positional();
 
   if (positional.size() >= 2) {
-    std::println("Usage: {} [address]", args->executable_name());
+    server::log::error("Usage: {} [address]", args->executable_name());
     return EXIT_FAILURE;
   }
 
@@ -32,20 +32,18 @@ int run(const int argc, const char *const *argv) {
   const auto address = net::SocketAddr::from_string(addr_str);
 
   if (!address) {
-    std::println(std::cerr, "Invalid address: {}", addr_str);
+    server::log::error("Invalid address: {}", addr_str);
     return EXIT_FAILURE;
   }
 
   auto listener = net::TcpListener::bind(*address);
 
   if (!listener) {
-    std::println(
-        std::cerr, "Failed to bind to {}: {}", addr_str, listener.error()
-    );
+    server::log::error("Failed to bind to {}: {}", addr_str, listener.error());
     return EXIT_FAILURE;
   }
 
-  std::println("Listening on {}", *address);
+  server::log::info("Listening on {}", *address);
 
   server::Server server{std::move(*listener)};
   server.run();
@@ -55,10 +53,11 @@ int run(const int argc, const char *const *argv) {
 } // namespace
 
 int main(const int argc, const char *const *argv) {
+  spdlog::set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] %v");
   try {
     return run(argc, argv);
   } catch (const std::exception &e) {
-    std::cerr << "Unexpected error: " << e.what() << "\n";
+    server::log::critical("Unexpected error: {}", e.what());
     return EXIT_FAILURE;
   }
 }

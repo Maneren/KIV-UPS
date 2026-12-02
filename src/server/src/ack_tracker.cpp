@@ -1,6 +1,6 @@
-#include <mutex>
 #include <server/ack_tracker.hpp>
-#include <server/lobby.hpp>
+
+#include <server/log.hpp>
 
 namespace server {
 
@@ -21,7 +21,9 @@ void AckTracker::acknowledge(const Client &client) {
   if (pending->second.empty()) {
     pending_.erase(pending);
   }
-  afk_.erase(&client);
+  if (afk_.erase(&client) > 0) {
+    log::info("{} is no longer AFK", client.name());
+  }
 }
 
 void AckTracker::forget(const Client &client) {
@@ -33,8 +35,11 @@ void AckTracker::forget(const Client &client) {
 void AckTracker::check_and_mark_afk(TimePoint now) {
   const std::scoped_lock lock(mutex_);
   for (const auto &[client, deadlines] : pending_) {
-    if (!deadlines.empty() && deadlines.front() <= now) {
-      afk_.insert(client);
+    if (!deadlines.empty() && deadlines.front() <= now &&
+        afk_.insert(client).second) {
+      log::warn(
+          "{} is AFK: no ACK within {}s", client->name(), TIMEOUT.count()
+      );
     }
   }
 }

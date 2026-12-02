@@ -2,20 +2,19 @@
 #include <format>
 #include <functional>
 #include <server/ack_tracker.hpp>
+#include <server/log.hpp>
 #include <server/server.hpp>
 #include <utils/match.hpp>
 
 #include <array>
 #include <chrono>
 #include <cstddef>
-#include <iostream>
 #include <memory>
 #include <mutex>
 #include <net/listener.hpp>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
 #include <optional>
-#include <print>
 #include <proto/message.hpp>
 #include <server/lobby.hpp>
 #include <span>
@@ -33,13 +32,24 @@ namespace {
 constexpr std::size_t READ_BUFFER_SIZE = 128;
 constexpr auto WATCHDOG_INTERVAL = std::chrono::seconds(1);
 
+// A serialized frame without its trailing newline, for logging.
+std::string wire_line(const std::string &frame) {
+  return frame.substr(0, frame.size() - 1);
+}
+
 class SocketClient : public Client {
 public:
-  explicit SocketClient(net::TcpStream stream) : stream_(std::move(stream)) {}
+  SocketClient(net::TcpStream stream, net::SocketAddr address)
+      : stream_(std::move(stream)), address_(std::move(address)) {}
+
+  [[nodiscard]] std::string name() const override {
+    return std::format("{}", address_);
+  }
 
   void send(const proto::Message &message) override {
     const std::scoped_lock lock(write_mutex_);
     const auto frame = serde::serialize(message);
+    log::debug("-> {}: {}", name(), wire_line(frame));
     const auto written = stream_.write_all(std::as_bytes(std::span{frame}));
     if (!written) {
       throw std::runtime_error(
@@ -52,6 +62,7 @@ public:
 
 private:
   net::TcpStream stream_;
+  net::SocketAddr address_;
   std::mutex write_mutex_;
 };
 
@@ -152,18 +163,17 @@ void Server::run() {
         try {
           deliver(acks_, {ping});
         } catch (const std::exception &e) {
-          std::println(std::cerr, "Failed to ping client: {}", e.what());
+          log::warn("Failed to ping {}: {}", ping.recipient->name(), e.what());
         }
       }
       acks_.check_and_mark_afk(now);
     }
   });
 
+  log::info("Accepting connections");
   for (auto connection : listener_.incoming()) {
     if (!connection) {
-      std::println(
-          std::cerr, "Failed to accept connection: {}", connection.error()
-      );
+      log::error("Failed to accept connection: {}", connection.error());
       break;
     }
 
@@ -172,9 +182,7 @@ void Server::run() {
       try {
         handle_client(std::move(stream), address);
       } catch (const std::exception &e) {
-        std::println(
-            std::cerr, "Error handling client {}: {}", address, e.what()
-        );
+        log::error("Error handling client {}: {}", address, e.what());
       }
     });
   }
@@ -183,17 +191,22 @@ void Server::run() {
 void Server::handle_client(
     net::TcpStream stream, const net::SocketAddr &address
 ) {
-  const auto client = std::make_shared<SocketClient>(std::move(stream));
+  const auto client =
+      std::make_shared<SocketClient>(std::move(stream), address);
 
-  std::println("Accepted connection from {}", address);
+  log::info("Accepted connection from {}", address);
   heartbeat_.connect(client, AckTracker::Clock::now());
 
   const auto on_message = [&](const proto::Message &message) {
     heartbeat_.touch(*client, AckTracker::Clock::now());
+    log::debug(
+        "<- {}: {}", client->name(), wire_line(serde::serialize(message))
+    );
     deliver(acks_, dispatch(lobbies_, acks_, client, message));
   };
 
   const auto on_error = [&](const proto::RejectCode &reject) {
+    log::warn("{}: malformed input, rejecting", client->name());
     deliver(acks_, {{.recipient = client, .message = proto::Reject{reject}}});
   };
 
@@ -204,7 +217,7 @@ void Server::handle_client(
   while (true) {
     const auto read_result = client->stream().read(std::span{chunk});
     if (!read_result) {
-      std::println("Failed to read from {}: {}", address, read_result.error());
+      log::warn("Failed to read from {}: {}", address, read_result.error());
       break;
     }
 
@@ -220,7 +233,7 @@ void Server::handle_client(
   heartbeat_.disconnect(*client);
   acks_.forget(*client);
   deliver(acks_, lobbies_.handle_disconnect(client));
-  std::println("Connection closed from {}", address);
+  log::info("Connection closed from {}", address);
 }
 
 } // namespace server

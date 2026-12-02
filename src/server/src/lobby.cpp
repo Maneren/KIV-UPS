@@ -7,6 +7,7 @@
 #include <mutex>
 #include <optional>
 #include <proto/message.hpp>
+#include <server/log.hpp>
 #include <utility>
 #include <vector>
 
@@ -39,6 +40,7 @@ Deliveries LobbyManager::handle_login(
     lobby.name = login.lobby;
     lobby.members.emplace_back(client, login.nick, hive::Player::White);
     membership_.emplace(client.get(), login.lobby);
+    log::info("{} opened lobby '{}'", login.nick, login.lobby);
 
     return {
         {
@@ -64,6 +66,12 @@ Deliveries LobbyManager::handle_login(
 
   const auto &host = lobby.members.at(0);
   const auto &guest = lobby.members.at(1);
+  log::info(
+      "Game started in lobby '{}': {} (white) vs {} (black)",
+      lobby.name,
+      host.nick,
+      guest.nick
+  );
 
   return {
       {
@@ -133,6 +141,9 @@ Deliveries LobbyManager::play(
   }
 
   if (const auto winner = lobby.game.winner()) {
+    log::info(
+        "Game in lobby '{}' over: {} wins by surround", lobby.name, *winner
+    );
     for (const auto &member : lobby.members) {
       out.push_back({
           .recipient = member.client,
@@ -182,6 +193,7 @@ Deliveries LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
     }
   }
 
+  log::debug("Listing {} open lobbies", entries.size());
   std::ranges::sort(entries, {}, &proto::LobbyEntry::name);
   return {
       {.recipient = client,
@@ -199,6 +211,9 @@ LobbyManager::forfeit(const Client &client, LobbyMap::iterator lobby_it) {
 
   Deliveries out;
   if (!lobby.game.is_over() && opponent != lobby.members.end()) {
+    log::info(
+        "Game in lobby '{}' forfeited: {} wins", lobby.name, opponent->nick
+    );
     out.push_back({
         .recipient = opponent->client,
         .message = proto::GameOver{
@@ -239,8 +254,10 @@ std::optional<Deliveries> LobbyManager::detach(const Client &client) {
     return forfeit(client, lobby_it);
   }
 
+  log::info("{} left lobby '{}'", pos->nick, lobby.name);
   lobby.members.erase(pos);
   if (lobby.members.empty()) {
+    log::debug("Lobby '{}' is empty, removing it", lobby.name);
     lobbies_.erase(lobby_it);
   }
   return Deliveries{};

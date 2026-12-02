@@ -4,6 +4,7 @@
 #include <ranges>
 #include <server/heartbeat.hpp>
 #include <server/lobby.hpp>
+#include <server/log.hpp>
 
 namespace server {
 
@@ -35,6 +36,7 @@ Deliveries Heartbeat::due(TimePoint now) {
   for (auto &connection : connections_ | std::views::values) {
     if (!connection.pinged && now - connection.last_received >= IDLE_LIMIT) {
       connection.pinged = true;
+      log::debug("{} idle, sending PING", connection.client->name());
       out.push_back({.recipient = connection.client, .message = proto::Ping{}});
     }
   }

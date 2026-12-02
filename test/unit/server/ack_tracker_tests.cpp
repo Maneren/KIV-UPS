@@ -3,12 +3,15 @@
 #include <memory>
 #include <proto/message.hpp>
 #include <server/ack_tracker.hpp>
+#include <string>
 
 namespace {
 
 // Identity only: the tracker never sends to clients.
 class Seat : public server::Client {
 public:
+  [[nodiscard]] std::string name() const override { return "seat"; }
+
   void send(const proto::Message & /*message*/) override {}
 };
 

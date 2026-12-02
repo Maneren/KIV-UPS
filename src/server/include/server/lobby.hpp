@@ -24,6 +24,7 @@ public:
   Client &operator=(Client &&) = delete;
   virtual ~Client() = default;
 
+  [[nodiscard]] virtual std::string name() const = 0;
   virtual void send(const proto::Message &message) = 0;
 };
 

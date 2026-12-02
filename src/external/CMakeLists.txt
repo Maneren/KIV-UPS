@@ -26,3 +26,4 @@ foreach(CMAKE_FILE ${EXTERNAL_CMAKE_FILES})
 endforeach()
 
 FetchContent_MakeAvailable(GTest)
+FetchContent_MakeAvailable(spdlog)
