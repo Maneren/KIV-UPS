@@ -1,27 +1,26 @@
-#include <exception>
-#include <format>
-#include <net/tcp_iostream.hpp>
-#include <server/ack_tracker.hpp>
-#include <server/log.hpp>
-#include <server/server.hpp>
-#include <utils/match.hpp>
-
 #include <array>
 #include <chrono>
+#include <exception>
+#include <format>
 #include <memory>
 #include <mutex>
 #include <net/listener.hpp>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
+#include <net/tcp_iostream.hpp>
 #include <optional>
 #include <proto/message.hpp>
+#include <server/ack_tracker.hpp>
 #include <server/lobby.hpp>
+#include <server/log.hpp>
+#include <server/server.hpp>
 #include <span>
 #include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <thread>
 #include <utility>
+#include <utils/match.hpp>
 #include <utils/serde.hpp>
 #include <variant>
 
@@ -31,7 +30,7 @@ namespace {
 constexpr auto WATCHDOG_INTERVAL = std::chrono::seconds(1);
 
 // A serialized frame without its trailing newline, for logging.
-std::string wire_line(const std::string &frame) {
+std::string_view wire_line(const std::string_view frame) {
   return frame.substr(0, frame.size() - 1);
 }
 
