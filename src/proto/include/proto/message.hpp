@@ -21,11 +21,12 @@ namespace proto {
 
 constexpr std::string_view MAGIC = "HIVE";
 constexpr char SEPARATOR = ' ';
+constexpr std::size_t MIN_NICK_LEN = 3;
 constexpr std::size_t MAX_NICK_LEN = 16;
 constexpr std::size_t MAX_LOBBY_LEN = 32;
 constexpr std::size_t MAX_BODY_LEN = 9999;
 constexpr std::size_t MAX_LINE = 16UZ * 1024UZ;
-constexpr unsigned MAX_COUNT = 99;
+constexpr unsigned MAX_LOBBY_COUNT = 99;
 
 enum class RejectCode : std::uint8_t {
   BadSyntax,
@@ -205,10 +206,12 @@ using Message = std::variant<
 
 namespace wire {
 
-constexpr bool is_name_char(char c) {
+constexpr bool is_name_edge_char(char c) {
   return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
          (c >= '0' && c <= '9') || c == '_' || c == '-';
 }
+
+constexpr bool is_name_char(char c) { return is_name_edge_char(c) || c == ' '; }
 
 inline auto write_sep(auto it) { return std::format_to(it, "{}", SEPARATOR); }
 inline bool read_sep(auto &ctx) { return ctx.assert_prefix(SEPARATOR); }
@@ -251,17 +254,19 @@ inline auto write_name(std::string_view name, auto it) {
   return std::format_to(it, "{:02}{}", name.size(), name);
 }
 
-inline std::optional<std::string> read_name(auto &ctx, std::size_t max_len) {
+inline std::optional<std::string> read_name(auto &ctx) {
   serde::DeserializationTransaction tx(ctx);
   const auto len = read_fixed2(ctx);
-  if (!len.has_value() || *len == 0 || *len > max_len) {
+  if (!len.has_value() || *len < proto::MIN_NICK_LEN ||
+      *len > proto::MAX_NICK_LEN) {
     return std::nullopt;
   }
   if (ctx.size() < *len) {
     return std::nullopt;
   }
   const auto view = std::string_view(ctx.data(), *len);
-  if (!std::ranges::all_of(view, is_name_char)) {
+  if (!std::ranges::all_of(view, is_name_char) ||
+      !is_name_edge_char(view.front()) || !is_name_edge_char(view.back())) {
     return std::nullopt;
   }
   std::string out(view);
@@ -472,11 +477,11 @@ template <> struct serde::deserializer<proto::Login> {
     if (!proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
-    auto nick = proto::wire::read_name(ctx, proto::MAX_NICK_LEN);
+    auto nick = proto::wire::read_name(ctx);
     if (!nick.has_value() || !proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
-    auto lobby = proto::wire::read_name(ctx, proto::MAX_LOBBY_LEN);
+    auto lobby = proto::wire::read_name(ctx);
     if (!lobby.has_value()) {
       return std::nullopt;
     }
@@ -504,11 +509,11 @@ template <> struct serde::deserializer<proto::Reconnect> {
     if (!proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
-    auto nick = proto::wire::read_name(ctx, proto::MAX_NICK_LEN);
+    auto nick = proto::wire::read_name(ctx);
     if (!nick.has_value() || !proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
-    auto lobby = proto::wire::read_name(ctx, proto::MAX_LOBBY_LEN);
+    auto lobby = proto::wire::read_name(ctx);
     if (!lobby.has_value()) {
       return std::nullopt;
     }
@@ -703,7 +708,7 @@ template <> struct serde::deserializer<proto::GameStart> {
     if (!color.has_value() || !proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
-    auto opponent = proto::wire::read_name(ctx, proto::MAX_NICK_LEN);
+    auto opponent = proto::wire::read_name(ctx);
     if (!opponent.has_value()) {
       return std::nullopt;
     }
@@ -767,7 +772,7 @@ template <> struct serde::deserializer<proto::Stack> {
       return std::nullopt;
     }
     auto count = proto::wire::read_fixed2(ctx);
-    if (!count.has_value() || *count > proto::MAX_COUNT) {
+    if (!count.has_value() || *count > proto::MAX_LOBBY_COUNT) {
       return std::nullopt;
     }
     proto::Stack out{.pos = *pos, .pieces = {}};
@@ -834,7 +839,7 @@ template <> struct serde::deserializer<proto::Resume> {
     if (!color.has_value() || !proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
-    auto opponent = proto::wire::read_name(ctx, proto::MAX_NICK_LEN);
+    auto opponent = proto::wire::read_name(ctx);
     if (!opponent.has_value() || !proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
@@ -855,7 +860,7 @@ template <> struct serde::deserializer<proto::Resume> {
       return std::nullopt;
     }
     auto count = proto::wire::read_fixed2(ctx);
-    if (!count.has_value() || *count > proto::MAX_COUNT) {
+    if (!count.has_value() || *count > proto::MAX_LOBBY_COUNT) {
       return std::nullopt;
     }
     proto::Resume out{
@@ -912,7 +917,7 @@ template <> struct serde::deserializer<proto::LobbyStatus> {
         return std::nullopt;
       }
       auto pos = proto::wire::read_fixed2(ctx);
-      if (!pos.has_value() || *pos < 1 || *pos > proto::MAX_COUNT) {
+      if (!pos.has_value() || *pos < 1 || *pos > proto::MAX_LOBBY_COUNT) {
         return std::nullopt;
       }
       tx.commit();
@@ -935,12 +940,12 @@ template <typename O> struct serde::serializer<proto::LobbyEntry, O> {
 template <> struct serde::deserializer<proto::LobbyEntry> {
   static std::optional<proto::LobbyEntry> deserialize(auto &ctx) {
     serde::DeserializationTransaction tx(ctx);
-    auto name = proto::wire::read_name(ctx, proto::MAX_LOBBY_LEN);
+    auto name = proto::wire::read_name(ctx);
     if (!name.has_value() || !proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
     auto occupants = proto::wire::read_fixed2(ctx);
-    if (!occupants.has_value() || *occupants > proto::MAX_COUNT) {
+    if (!occupants.has_value() || *occupants > proto::MAX_LOBBY_COUNT) {
       return std::nullopt;
     }
     tx.commit();
@@ -973,7 +978,7 @@ template <> struct serde::deserializer<proto::LobbyList> {
       return std::nullopt;
     }
     auto count = proto::wire::read_fixed2(ctx);
-    if (!count.has_value() || *count > proto::MAX_COUNT) {
+    if (!count.has_value() || *count > proto::MAX_LOBBY_COUNT) {
       return std::nullopt;
     }
     proto::LobbyList out;
@@ -1034,6 +1039,9 @@ template <> struct serde::deserializer<proto::Message> {
       return std::nullopt;
     }
     std::string_view raw = ctx;
+    if (raw.empty()) {
+      return std::nullopt;
+    }
     if (raw.back() == '\n') {
       raw.remove_suffix(1);
     }

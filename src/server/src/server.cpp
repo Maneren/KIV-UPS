@@ -8,7 +8,6 @@
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
 #include <net/tcp_iostream.hpp>
-#include <optional>
 #include <proto/message.hpp>
 #include <server/ack_tracker.hpp>
 #include <server/lobby.hpp>
@@ -184,42 +183,42 @@ void Server::handle_client(
   log::info("Accepted connection from {}", address);
   heartbeat_.connect(client);
 
-  const auto on_message = [&](const proto::Message &message) {
+  const auto on_message = [&](const std::string &raw,
+                              const proto::Message &message) {
     heartbeat_.touch(*client);
-    log::debug(
-        "<- {}: {}", client->name(), wire_line(serde::serialize(message))
-    );
+    log::debug("<- {}: {}", client->name(), raw);
     deliver(acks_, dispatch(lobbies_, acks_, client, message));
   };
 
   const auto on_error = [&](const proto::RejectCode &reject) {
-    log::warn("{}: malformed input, rejecting", client->name());
     deliver(acks_, {{.recipient = client, .message = proto::Reject{reject}}});
   };
 
   std::string line;
   line.reserve(proto::MAX_LINE);
   net::TcpIostream iostream{client->stream()};
-  while (true) {
-    std::getline(iostream, line);
 
-    if (iostream.eof()) {
-      log::debug("EOF from {}", address);
-      break;
+  for (auto line_rng : iostream | std::views::lazy_split('\n')) {
+    // Read the line into the buffer, but don't read past the maximum line
+    // length.
+    line.assign_range(line_rng | std::views::take(proto::MAX_LINE));
+
+    if (line.empty()) {
+      continue;
     }
 
-    if (iostream.fail()) {
-      log::warn("Failed to read from {}", address);
-      break;
-    }
-
-    if (auto message = serde::deserialize<proto::Message>(line)) {
-      on_message(*message);
+    if (line.size() == proto::MAX_LINE) {
+      log::warn("{}: too long input, rejecting", client->name());
+      on_error(proto::RejectCode::BadSyntax);
+    } else if (auto message = serde::deserialize<proto::Message>(line)) {
+      on_message(line, *message);
     } else {
+      log::warn("{}: malformed input, rejecting", client->name());
       on_error(proto::RejectCode::BadSyntax);
     }
   }
 
+  log::debug("EOF from {}", address);
   heartbeat_.disconnect(*client);
   acks_.forget(*client);
   deliver(acks_, lobbies_.handle_disconnect(client));

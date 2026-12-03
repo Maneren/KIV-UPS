@@ -9,7 +9,6 @@ namespace {
 
 void expect_round_trip(const proto::Message &msg) {
   const auto frame = serde::serialize(msg);
-  std::println("frame: {}", frame);
   const auto decoded = serde::deserialize<proto::Message>(frame);
   ASSERT_TRUE(decoded.has_value()) << frame;
   EXPECT_EQ(*decoded, msg);
@@ -22,16 +21,18 @@ void expect_invalid(std::string_view frame) {
 } // namespace
 
 TEST(ProtoTest, LoginWireFormat) {
-  const proto::Message msg{proto::Login{.nick = "alice", .lobby = "my-lobby"}};
-  EXPECT_EQ(serde::serialize(msg), "HIVE LOGIN 05alice 08my-lobby\n");
+  const proto::Message msg{
+      proto::Login{.nick = "alice huang", .lobby = "my-lobby"}
+  };
+  EXPECT_EQ(serde::serialize(msg), "HIVE LOGIN 11alice huang 08my-lobby\n");
   expect_round_trip(msg);
 }
 
 TEST(ProtoTest, ReconnectWireFormat) {
   const proto::Message msg{
-      proto::Reconnect{.nick = "alice", .lobby = "my-lobby"}
+      proto::Reconnect{.nick = "alice_huang", .lobby = "my-lobby"}
   };
-  EXPECT_EQ(serde::serialize(msg), "HIVE RECONNECT 05alice 08my-lobby\n");
+  EXPECT_EQ(serde::serialize(msg), "HIVE RECONNECT 11alice_huang 08my-lobby\n");
   expect_round_trip(msg);
 }
 
@@ -198,6 +199,8 @@ TEST(ProtoTest, NegativeCoordinatesRoundTrip) {
 TEST(ProtoTest, InvalidFramesRejected) {
   expect_invalid("");
   expect_invalid("HIVE");
+  expect_invalid("HIVE ");
+  expect_invalid("HIVE \n");
   expect_invalid("HIVX0004 ACK\n");
   expect_invalid("hive0004 ACK\n");
   expect_invalid("HIVE00X4 ACK\n");
@@ -242,8 +245,11 @@ TEST(ProtoTest, InvalidNamesRejected) {
   expect_invalid("HIVE LOGIN 05al!ce 08my-lobby\n");
   expect_invalid("HIVE LOGIN 00 08my-lobby\n");
   expect_invalid("HIVE LOGIN 05alice 00\n");
-  expect_invalid("HIVE START W 04bo b\n");
+  // Nick can't start/end with a space
+  expect_invalid("HIVE START W 04bob \n");
+  expect_invalid("HIVE START W 04 bob\n");
   // Length prefix must match limits from PROTOCOL.md.
+  expect_invalid("HIVE LOGIN 01a 01l\n");
   expect_invalid("HIVE LOGIN 17abcdefghijklmnopq 01l\n");
   expect_invalid("HIVE LOGIN 05alice 33abcdefghijklmnopqrstuvwxyz1234567\n");
 }

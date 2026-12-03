@@ -4,7 +4,6 @@
 #include <gtest/gtest.h>
 #include <hive/board.hpp>
 #include <hive/types.hpp>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <proto/message.hpp>
@@ -265,6 +264,30 @@ TEST(LobbyManagerTest, DisconnectKeepsGameUntilGraceExpires) {
   EXPECT_EQ(lobbies.messages_for(alice).size(), 2);
 }
 
+// handle_disconnect keeps a reference into connections_ and then erases that
+// entry before writing the disconnected presence. Run under ASan/UBSan this
+// reports heap-use-after-free; without sanitizers the test still exercises the
+// reconnect path that the dangling reference corrupts.
+TEST(LobbyManagerTest, DisconnectKeepsSessionReadableForReconnect) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_disconnect(bob, T0);
+
+  const auto bob_again = make_seat();
+  lobbies.handle_reconnect(bob_again, reconnect("bob"));
+
+  const auto &messages = lobbies.messages_for(bob_again);
+  ASSERT_EQ(messages.size(), 1);
+  const auto *resume = std::get_if<proto::Resume>(&messages.front());
+  ASSERT_NE(resume, nullptr);
+  EXPECT_EQ(resume->color, hive::Player::Black);
+  EXPECT_EQ(resume->opponent, "alice");
+}
+
 TEST(LobbyManagerTest, ExpiredDisconnectForfeitsWithoutReplyingToLeaver) {
   Lobbies lobbies;
   const auto alice = make_seat();
@@ -519,6 +542,25 @@ TEST(LobbyManagerTest, ListOmitsStartedLobbies) {
           {.name = "waiting", .occupants = 1},
       })}
   );
+}
+
+// The wire format has a two-digit entry count (00-99). Emitting more entries
+// silently corrupts the frame, so the listing must be capped or paginated.
+TEST(LobbyManagerTest, ListNeverExceedsProtocolCountField) {
+  Lobbies lobbies;
+  const auto lister = make_seat();
+
+  for (unsigned i = 0; i <= proto::MAX_LOBBY_COUNT; ++i) {
+    const auto name = std::to_string(i);
+    lobbies.handle_login(make_seat(), login("u" + name, "l" + name));
+  }
+  lobbies.handle_list(lister);
+
+  const auto &messages = lobbies.messages_for(lister);
+  ASSERT_EQ(messages.size(), 1);
+  const auto *list = std::get_if<proto::LobbyList>(&messages.front());
+  ASSERT_NE(list, nullptr);
+  EXPECT_LE(list->entries.size(), proto::MAX_LOBBY_COUNT);
 }
 
 TEST(LobbyManagerTest, DuplicateLoginIsRejected) {

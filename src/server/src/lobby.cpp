@@ -59,6 +59,10 @@ Deliveries LobbyManager::handle_login(
   connections_.emplace(client.get(), session);
 
   if (existing == lobbies_.end()) {
+    if (sessions_.size() >= proto::MAX_LOBBY_COUNT) {
+      return reject(client, proto::RejectCode::BadState);
+    }
+
     auto &lobby = lobbies_.try_emplace(login.lobby).first->second;
     lobby.name = login.lobby;
     lobby.members.push_back({.session = session, .color = hive::Player::White});
@@ -429,14 +433,14 @@ Deliveries LobbyManager::handle_disconnect(
     return {};
   }
 
-  const auto &session = connection->second;
+  const auto session = connection->second;
   const auto *connected = std::get_if<Connected>(&session->presence);
+  connections_.erase(connection);
+
   if (connected == nullptr || connected->client.get() != client.get()) {
-    connections_.erase(connection);
     return {};
   }
 
-  connections_.erase(connection);
   session->presence = Disconnected{.since = now};
   log::info(
       "{} disconnected; holding session for {}s",
