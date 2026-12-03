@@ -146,6 +146,28 @@ if(SANITIZERS)
         if(SANITIZER_FLAGS)
             add_compile_options(${SANITIZER_FLAGS})
             add_link_options(${SANITIZER_FLAGS})
+
+            # Clang does not link the sanitizer runtime into shared libraries or
+            # modules; the symbols are normally provided by the executable. A
+            # Python extension has no such executable, so embed the runtime to
+            # make the module importable.
+            if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+                foreach(runtime asan asan_cxx)
+                    execute_process(
+                        COMMAND
+                            "${CMAKE_CXX_COMPILER}"
+                            -print-file-name=libclang_rt.${runtime}.a
+                        OUTPUT_VARIABLE _sanitizer_runtime
+                        OUTPUT_STRIP_TRAILING_WHITESPACE
+                    )
+                    if(EXISTS "${_sanitizer_runtime}")
+                        list(
+                            APPEND CXX_SANITIZER_RUNTIME_LIBS
+                            "${_sanitizer_runtime}"
+                        )
+                    endif()
+                endforeach()
+            endif()
         else()
             message(
                 WARNING

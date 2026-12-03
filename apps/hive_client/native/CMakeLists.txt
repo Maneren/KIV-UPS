@@ -6,6 +6,7 @@ FetchContent_MakeAvailable(nanobind)
 nanobind_add_module(hive_native NB_SUPPRESS_WARNINGS bindings.cpp)
 
 target_link_libraries(hive_native PRIVATE hive)
+link_sanitizer_runtime(hive_native)
 target_compile_features(hive_native PRIVATE cxx_std_23)
 target_compile_options(hive_native PRIVATE ${CXX_WARNING_FLAGS})
 

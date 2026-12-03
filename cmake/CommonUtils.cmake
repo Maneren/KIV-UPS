@@ -76,6 +76,37 @@ function(set_compiler_and_linker_flags TARGET)
     endif()
 endfunction()
 
+# Makes a shared library or module self-contained when built with sanitizers.
+# Python extensions have no sanitized executable to provide the runtime, so
+# Clang's runtime is embedded statically. GCC links its runtime dynamically, but
+# loads it after the interpreter; allow that ordering for dlopen'ed modules.
+function(link_sanitizer_runtime TARGET)
+    if(NOT SANITIZERS OR MSVC)
+        return()
+    endif()
+
+    if(CXX_SANITIZER_RUNTIME_LIBS)
+        target_link_libraries(
+            ${TARGET}
+            PRIVATE
+                "$<LINK_LIBRARY:WHOLE_ARCHIVE,${CXX_SANITIZER_RUNTIME_LIBS}>"
+        )
+        return()
+    endif()
+
+    set(_asan_options "${CMAKE_CURRENT_BINARY_DIR}/${TARGET}_asan_options.cpp")
+    file(
+        WRITE "${_asan_options}"
+        [=[
+extern "C" __attribute__((visibility("default")))
+const char* __asan_default_options() {
+    return "verify_asan_link_order=0";
+}
+]=]
+    )
+    target_sources(${TARGET} PRIVATE "${_asan_options}")
+endfunction()
+
 function(add_include_directories TARGET VISIBILITY DIRS)
     if(DIRS)
         target_include_directories(${TARGET} ${VISIBILITY} ${DIRS})
