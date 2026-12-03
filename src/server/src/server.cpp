@@ -55,6 +55,13 @@ public:
     }
   }
 
+  void close() override {
+    const auto result = stream_.shutdown(net::Shutdown::Both);
+    if (!result) {
+      log::debug("Failed to close {}: {}", name(), result.error());
+    }
+  }
+
   [[nodiscard]] net::TcpStream &stream() noexcept { return stream_; }
 
 private:
@@ -68,15 +75,17 @@ private:
 bool requires_ack(const proto::Message &message) {
   return std::holds_alternative<proto::GameStart>(message) ||
          std::holds_alternative<proto::GameOver>(message) ||
+         std::holds_alternative<proto::Resume>(message) ||
          std::holds_alternative<proto::Place>(message) ||
          std::holds_alternative<proto::Move>(message) ||
          std::holds_alternative<proto::Ping>(message);
 }
 
 void deliver(watchdog::AckTracker &acks, const Deliveries &deliveries) {
+  const auto now = watchdog::Clock::now();
   for (const auto &[recipient, message] : deliveries) {
     if (requires_ack(message)) {
-      acks.expect(*recipient);
+      acks.expect(*recipient, now);
     }
     recipient->send(message);
   }
@@ -92,6 +101,9 @@ Deliveries dispatch(
       message,
       [&](const proto::Login &login) {
         return lobbies.handle_login(client, login);
+      },
+      [&](const proto::Reconnect &reconnect) {
+        return lobbies.handle_reconnect(client, reconnect);
       },
       [&](const proto::Ack & /*ack*/) {
         acks.acknowledge(*client);
@@ -137,6 +149,11 @@ void Server::run() {
         }
       }
       acks_.check_and_mark_afk(now);
+      try {
+        deliver(acks_, lobbies_.expire_disconnected(now));
+      } catch (const std::exception &e) {
+        log::warn("Failed to expire disconnected sessions: {}", e.what());
+      }
     }
   });
 

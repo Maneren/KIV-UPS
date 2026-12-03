@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <hive/game.hpp>
 #include <hive/types.hpp>
 #include <optional>
 #include <ranges>
@@ -19,6 +20,7 @@
 namespace proto {
 
 constexpr std::string_view MAGIC = "HIVE";
+constexpr char SEPARATOR = ' ';
 constexpr std::size_t MAX_NICK_LEN = 16;
 constexpr std::size_t MAX_LOBBY_LEN = 32;
 constexpr std::size_t MAX_BODY_LEN = 9999;
@@ -52,6 +54,15 @@ struct Login {
   std::string lobby;
 
   bool operator==(const Login &) const = default;
+};
+
+struct Reconnect {
+  static constexpr std::string_view KEYWORD = "RECONNECT";
+
+  std::string nick;
+  std::string lobby;
+
+  bool operator==(const Reconnect &) const = default;
 };
 
 struct Place {
@@ -129,6 +140,27 @@ struct GameOver {
   bool operator==(const GameOver &) const = default;
 };
 
+struct Stack {
+  hive::TilePointer pos;
+  std::vector<hive::Piece> pieces;
+
+  bool operator==(const Stack &) const = default;
+};
+
+struct Resume {
+  static constexpr std::string_view KEYWORD = "RESUME";
+
+  hive::Player color;
+  std::string opponent;
+  hive::Player current;
+  hive::GameResult result;
+  std::size_t white_turns;
+  std::size_t black_turns;
+  std::vector<Stack> stacks;
+
+  bool operator==(const Resume &) const = default;
+};
+
 struct LobbyStatus {
   static constexpr std::string_view KEYWORD = "LOBBY";
 
@@ -156,6 +188,7 @@ struct LobbyList {
 
 using Message = std::variant<
     Login,
+    Reconnect,
     Place,
     Move,
     RematchVote,
@@ -166,6 +199,7 @@ using Message = std::variant<
     Reject,
     GameStart,
     GameOver,
+    Resume,
     LobbyStatus,
     LobbyList>;
 
@@ -176,9 +210,8 @@ constexpr bool is_name_char(char c) {
          (c >= '0' && c <= '9') || c == '_' || c == '-';
 }
 
-inline auto write_sep(auto it) { return std::format_to(it, " "); }
-
-inline bool read_sep(auto &ctx) { return ctx.assert_prefix(' '); }
+inline auto write_sep(auto it) { return std::format_to(it, "{}", SEPARATOR); }
+inline bool read_sep(auto &ctx) { return ctx.assert_prefix(SEPARATOR); }
 
 // Fixed two-digit count, 00-99.
 inline auto write_fixed2(unsigned value, auto it) {
@@ -195,6 +228,21 @@ inline std::optional<unsigned> read_fixed2(auto &ctx) {
     return std::nullopt;
   }
   ctx.remove_prefix(2);
+  return value;
+}
+
+// Variable-width decimal number
+inline auto write_number(std::integral auto value, auto it) {
+  return std::format_to(it, "{}", value);
+}
+
+template <std::integral T> inline std::optional<T> read_number(auto &ctx) {
+  const auto token = ctx.substr(0, ctx.find(SEPARATOR));
+  const auto value = utils::parse_number<T>(token);
+  if (!value.has_value()) {
+    return std::nullopt;
+  }
+  ctx.remove_prefix(token.size());
   return value;
 }
 
@@ -222,34 +270,19 @@ inline std::optional<std::string> read_name(auto &ctx, std::size_t max_len) {
   return out;
 }
 
-inline auto write_coord(hive::Coordinate value, auto it) {
-  return std::format_to(it, "{}", value);
-}
-
 inline auto write_pos(hive::TilePointer pos, auto it) {
-  it = write_coord(pos.p, it);
+  it = write_number(pos.p, it);
   it = write_sep(it);
-  return write_coord(pos.q, it);
-}
-
-// Variable-width int32 coordinate
-inline std::optional<hive::Coordinate> read_coord(auto &ctx) {
-  const auto token = ctx.substr(0, ctx.find(' '));
-  const auto value = utils::parse_number<hive::Coordinate>(token);
-  if (!value.has_value()) {
-    return std::nullopt;
-  }
-  ctx.remove_prefix(token.size());
-  return value;
+  return write_number(pos.q, it);
 }
 
 inline std::optional<hive::TilePointer> read_pos(auto &ctx) {
   serde::DeserializationTransaction tx(ctx);
-  auto p = read_coord(ctx);
+  auto p = read_number<hive::Coordinate>(ctx);
   if (!p.has_value() || !read_sep(ctx)) {
     return std::nullopt;
   }
-  auto q = read_coord(ctx);
+  auto q = read_number<hive::Coordinate>(ctx);
   if (!q.has_value()) {
     return std::nullopt;
   }
@@ -288,6 +321,13 @@ inline constexpr std::pair<std::string_view, EndReason> END_REASON[] = {
     {"FORFEIT", EndReason::Forfeit},
 };
 
+inline constexpr std::pair<std::string_view, hive::GameResult> RESULT[] = {
+    {"ONGOING", hive::GameResult::Ongoing},
+    {"WHITE", hive::GameResult::WhiteWins},
+    {"BLACK", hive::GameResult::BlackWins},
+    {"DRAW", hive::GameResult::Draw},
+};
+
 inline constexpr std::pair<std::string_view, LobbyState> LOBBY_STATE[] = {
     {"WAITING", LobbyState::Waiting},
     {"QUEUED", LobbyState::Queued},
@@ -320,6 +360,30 @@ template <typename O> struct serde::serializer<hive::PieceKind, O> {
 template <> struct serde::deserializer<hive::PieceKind> {
   static std::optional<hive::PieceKind> deserialize(auto &ctx) {
     return serde::read_keyword<hive::PieceKind>(ctx, proto::keywords::PIECE);
+  }
+};
+
+template <typename O> struct serde::serializer<hive::Piece, O> {
+  static auto serialize_to(const hive::Piece &msg, auto &ctx) {
+    auto it = serde::write_keyword(msg.kind, ctx.out(), proto::keywords::PIECE);
+    it = proto::wire::write_sep(it);
+    return serde::write_keyword(msg.owner, it, proto::keywords::PLAYER);
+  }
+};
+
+template <> struct serde::deserializer<hive::Piece> {
+  static std::optional<hive::Piece> deserialize(auto &ctx) {
+    serde::DeserializationTransaction tx(ctx);
+    auto kind = serde::deserialize<hive::PieceKind>(ctx);
+    if (!kind.has_value() || !proto::wire::read_sep(ctx)) {
+      return std::nullopt;
+    }
+    auto owner = serde::deserialize<hive::Player>(ctx);
+    if (!owner.has_value()) {
+      return std::nullopt;
+    }
+    tx.commit();
+    return hive::Piece{.kind = *kind, .owner = *owner};
   }
 };
 
@@ -360,6 +424,18 @@ template <> struct serde::deserializer<proto::EndReason> {
     return serde::read_keyword<proto::EndReason>(
         ctx, proto::keywords::END_REASON
     );
+  }
+};
+
+template <typename O> struct serde::serializer<hive::GameResult, O> {
+  static auto serialize_to(hive::GameResult msg, auto &ctx) {
+    return serde::write_keyword(msg, ctx.out(), proto::keywords::RESULT);
+  }
+};
+
+template <> struct serde::deserializer<hive::GameResult> {
+  static std::optional<hive::GameResult> deserialize(auto &ctx) {
+    return serde::read_keyword<hive::GameResult>(ctx, proto::keywords::RESULT);
   }
 };
 
@@ -406,6 +482,38 @@ template <> struct serde::deserializer<proto::Login> {
     }
     tx.commit();
     return proto::Login{.nick = *nick, .lobby = *lobby};
+  }
+};
+
+template <typename O> struct serde::serializer<proto::Reconnect, O> {
+  static auto serialize_to(const proto::Reconnect &msg, auto &ctx) {
+    auto it = ctx.out();
+    it = std::format_to(it, "{} ", proto::Reconnect::KEYWORD);
+    it = proto::wire::write_name(msg.nick, it);
+    it = proto::wire::write_sep(it);
+    return proto::wire::write_name(msg.lobby, it);
+  }
+};
+
+template <> struct serde::deserializer<proto::Reconnect> {
+  static std::optional<proto::Reconnect> deserialize(auto &ctx) {
+    serde::DeserializationTransaction tx(ctx);
+    if (!ctx.assert_prefix(proto::Reconnect::KEYWORD)) {
+      return std::nullopt;
+    }
+    if (!proto::wire::read_sep(ctx)) {
+      return std::nullopt;
+    }
+    auto nick = proto::wire::read_name(ctx, proto::MAX_NICK_LEN);
+    if (!nick.has_value() || !proto::wire::read_sep(ctx)) {
+      return std::nullopt;
+    }
+    auto lobby = proto::wire::read_name(ctx, proto::MAX_LOBBY_LEN);
+    if (!lobby.has_value()) {
+      return std::nullopt;
+    }
+    tx.commit();
+    return proto::Reconnect{.nick = *nick, .lobby = *lobby};
   }
 };
 
@@ -631,6 +739,147 @@ template <> struct serde::deserializer<proto::GameOver> {
     }
     tx.commit();
     return proto::GameOver{.winner = *winner, .reason = *reason};
+  }
+};
+
+template <typename O> struct serde::serializer<proto::Stack, O> {
+  static auto serialize_to(const proto::Stack &msg, auto &ctx) {
+    auto it = ctx.out();
+    it = proto::wire::write_pos(msg.pos, it);
+    it = proto::wire::write_sep(it);
+    it =
+        proto::wire::write_fixed2(static_cast<unsigned>(msg.pieces.size()), it);
+    for (const auto &piece : msg.pieces) {
+      it = proto::wire::write_sep(it);
+      it = serde::write_keyword(piece.kind, it, proto::keywords::PIECE);
+      it = proto::wire::write_sep(it);
+      it = serde::write_keyword(piece.owner, it, proto::keywords::PLAYER);
+    }
+    return it;
+  }
+};
+
+template <> struct serde::deserializer<proto::Stack> {
+  static std::optional<proto::Stack> deserialize(auto &ctx) {
+    serde::DeserializationTransaction tx(ctx);
+    auto pos = serde::deserialize<hive::TilePointer>(ctx);
+    if (!pos.has_value() || !proto::wire::read_sep(ctx)) {
+      return std::nullopt;
+    }
+    auto count = proto::wire::read_fixed2(ctx);
+    if (!count.has_value() || *count > proto::MAX_COUNT) {
+      return std::nullopt;
+    }
+    proto::Stack out{.pos = *pos, .pieces = {}};
+    out.pieces.reserve(*count);
+    for (const auto _ : std::views::iota(0U, *count)) {
+      if (!proto::wire::read_sep(ctx)) {
+        return std::nullopt;
+      }
+      auto piece = serde::deserialize<hive::Piece>(ctx);
+      if (!piece.has_value()) {
+        return std::nullopt;
+      }
+      out.pieces.push_back(*piece);
+    }
+    tx.commit();
+    return out;
+  }
+};
+
+template <typename O> struct serde::serializer<proto::Resume, O> {
+  static auto serialize_to(const proto::Resume &msg, auto &ctx) {
+    auto it = ctx.out();
+    it = std::format_to(it, "{} ", proto::Resume::KEYWORD);
+    it = serde::write_keyword(msg.color, it, proto::keywords::PLAYER);
+    it = proto::wire::write_sep(it);
+    it = proto::wire::write_name(msg.opponent, it);
+    it = proto::wire::write_sep(it);
+    it = serde::write_keyword(msg.current, it, proto::keywords::PLAYER);
+    it = proto::wire::write_sep(it);
+    it = serde::write_keyword(msg.result, it, proto::keywords::RESULT);
+    it = proto::wire::write_sep(it);
+    it = proto::wire::write_number(msg.white_turns, it);
+    it = proto::wire::write_sep(it);
+    it = proto::wire::write_number(msg.black_turns, it);
+    it = proto::wire::write_sep(it);
+    it =
+        proto::wire::write_fixed2(static_cast<unsigned>(msg.stacks.size()), it);
+    for (const auto &stack : msg.stacks) {
+      it = proto::wire::write_sep(it);
+      it = proto::wire::write_pos(stack.pos, it);
+      it = proto::wire::write_sep(it);
+      it = proto::wire::write_fixed2(
+          static_cast<unsigned>(stack.pieces.size()), it
+      );
+      for (const auto &piece : stack.pieces) {
+        it = proto::wire::write_sep(it);
+        it = serde::write_keyword(piece.kind, it, proto::keywords::PIECE);
+        it = proto::wire::write_sep(it);
+        it = serde::write_keyword(piece.owner, it, proto::keywords::PLAYER);
+      }
+    }
+    return it;
+  }
+};
+
+template <> struct serde::deserializer<proto::Resume> {
+  static std::optional<proto::Resume> deserialize(auto &ctx) {
+    serde::DeserializationTransaction tx(ctx);
+    if (!ctx.assert_prefix(proto::Resume::KEYWORD) ||
+        !proto::wire::read_sep(ctx)) {
+      return std::nullopt;
+    }
+    auto color = serde::deserialize<hive::Player>(ctx);
+    if (!color.has_value() || !proto::wire::read_sep(ctx)) {
+      return std::nullopt;
+    }
+    auto opponent = proto::wire::read_name(ctx, proto::MAX_NICK_LEN);
+    if (!opponent.has_value() || !proto::wire::read_sep(ctx)) {
+      return std::nullopt;
+    }
+    auto current = serde::deserialize<hive::Player>(ctx);
+    if (!current.has_value() || !proto::wire::read_sep(ctx)) {
+      return std::nullopt;
+    }
+    auto result = serde::deserialize<hive::GameResult>(ctx);
+    if (!result.has_value() || !proto::wire::read_sep(ctx)) {
+      return std::nullopt;
+    }
+    auto white_turns = proto::wire::read_number<std::size_t>(ctx);
+    if (!white_turns.has_value() || !proto::wire::read_sep(ctx)) {
+      return std::nullopt;
+    }
+    auto black_turns = proto::wire::read_number<std::size_t>(ctx);
+    if (!black_turns.has_value() || !proto::wire::read_sep(ctx)) {
+      return std::nullopt;
+    }
+    auto count = proto::wire::read_fixed2(ctx);
+    if (!count.has_value() || *count > proto::MAX_COUNT) {
+      return std::nullopt;
+    }
+    proto::Resume out{
+        .color = *color,
+        .opponent = *opponent,
+        .current = *current,
+        .result = *result,
+        .white_turns = *white_turns,
+        .black_turns = *black_turns,
+        .stacks = {},
+    };
+    out.stacks.reserve(*count);
+    for (const auto _ : std::views::iota(0U, *count)) {
+      if (!proto::wire::read_sep(ctx)) {
+        return std::nullopt;
+      }
+      auto stack = serde::deserialize<proto::Stack>(ctx);
+      if (!stack.has_value()) {
+        return std::nullopt;
+      }
+      out.stacks.push_back(std::move(*stack));
+    }
+    tx.commit();
+    return out;
   }
 };
 

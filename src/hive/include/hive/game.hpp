@@ -25,6 +25,7 @@ public:
   [[nodiscard]] const Board &board() const noexcept;
   [[nodiscard]] Player current_player() const noexcept;
   [[nodiscard]] GameResult result() const noexcept;
+  [[nodiscard]] std::size_t turns_taken(Player player) const noexcept;
   [[nodiscard]] bool is_over() const noexcept;
   [[nodiscard]] std::optional<Player> winner() const noexcept;
 
@@ -57,7 +58,6 @@ private:
   void check_win();
 
   [[nodiscard]] PlayerPiecesMap placeable_pieces() const;
-  [[nodiscard]] std::size_t turns_taken(Player player) const noexcept;
 
   Board _board;
   Player _current_player{Player::White};

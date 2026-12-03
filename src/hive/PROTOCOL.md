@@ -10,6 +10,7 @@ magic     ::= "HIVE" sep
 nick_len  ::= digit digit -- 01-16
 lobby_len ::= digit digit -- 01-32
 count     ::= digit digit -- 00-99
+uint      ::= digit+      -- variable-width unsigned, e.g. turn counts
 nick      ::= SEQUENCE { nick_len, alpha_num* }
 lobby     ::= SEQUENCE { lobby_len, alpha_num* }
 
@@ -39,6 +40,10 @@ rej_code ::= "BAD_SYNTAX"    -- malformed message (bad name lens,
            / "BAD_STATE"     -- message illegal in this state
 end_reason ::= "SURROUND" -- queen surrounded
              / "FORFEIT"  -- opponent left / disconnected
+result ::= "ONGOING" -- game still running
+         / "WHITE"   -- white wins
+         / "BLACK"   -- black wins
+         / "DRAW"
 lobby_state ::= "WAITING"       -- host waiting for guest
               / "QUEUED"        -- queued, `count` = 1-based pos
               / "PROMOTED"      -- promoted queue -> active seat
@@ -47,6 +52,14 @@ lobby_state ::= "WAITING"       -- host waiting for guest
 -- create/join lobby
 login ::= SEQUENCE {
     "LOGIN",
+    sep,
+    nick,
+    sep,
+    lobby
+}
+-- resume a session whose TCP connection was lost
+reconnect ::= SEQUENCE {
+    "RECONNECT",
     sep,
     nick,
     sep,
@@ -97,6 +110,25 @@ over ::= SEQUENCE {
     sep,
     end_reason
 }
+-- full game state sent after RECONNECT; stacks are bottom-to-top
+resume ::= SEQUENCE {
+    "RESUME",
+    sep,
+    color,              -- reconnecting player's colour
+    sep,
+    nick,               -- opponent
+    sep,
+    color,              -- player to move
+    sep,
+    result,
+    sep,
+    uint,               -- turns taken by white
+    sep,
+    uint,               -- turns taken by black
+    sep,
+    count,              -- number of stacks
+    ( sep, pos, sep, count, ( sep, piece, sep, color )* )*
+}
 -- status (`count` only with QUEUED)
 lobby_status ::= SEQUENCE {
     "LOBBY",
@@ -114,9 +146,8 @@ list_resp ::= SEQUENCE {
 }
 
 command ::= alternative {
-  login, place, move, rematch, leave, list_req,
-  ack, reject, start, over, lobby_status, list_resp,
-  place
+  login, reconnect, place, move, rematch, leave, list_req,
+  ack, reject, start, over, resume, lobby_status, list_resp
 }
 
 message ::= SEQUENCE { magic, command, "\n" }
@@ -135,6 +166,12 @@ message ::= SEQUENCE { magic, command, "\n" }
   seconds. A client that misses the deadline is marked AFK until it sends an
   `ACK`.
 - `OVER` carries the winning colour and the end reason.
+- A session is identified by its nick, not by the TCP connection. When the
+  connection closes, the server keeps the session for 30 seconds. Sending
+  `RECONNECT` with the same nick and lobby within that window resumes the
+  session and replies with `LOBBY` (still waiting) or `RESUME` (game started).
+  After the grace period the player leaves or forfeits as usual.
+- A reconnecting client must answer `RESUME` with `ACK`, like `START`.
 
 ## Session state machine
 
@@ -187,6 +224,7 @@ stateDiagram-v2
     GAME_OVER --> IN_GAME : rematch
 
     note right of CONNECTED
-      TCP disconnect from any state ends the session and potentially returns to Connected.
+      TCP disconnect keeps the session alive for 30 seconds. RECONNECT from
+      any state reattaches the new connection; expiry behaves like LEAVE.
     end note
 ```

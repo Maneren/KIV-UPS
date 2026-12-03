@@ -4,12 +4,12 @@
 #include <optional>
 #include <proto/message.hpp>
 #include <utils/serde.hpp>
-#include <variant>
 
 namespace {
 
 void expect_round_trip(const proto::Message &msg) {
   const auto frame = serde::serialize(msg);
+  std::println("frame: {}", frame);
   const auto decoded = serde::deserialize<proto::Message>(frame);
   ASSERT_TRUE(decoded.has_value()) << frame;
   EXPECT_EQ(*decoded, msg);
@@ -24,6 +24,14 @@ void expect_invalid(std::string_view frame) {
 TEST(ProtoTest, LoginWireFormat) {
   const proto::Message msg{proto::Login{.nick = "alice", .lobby = "my-lobby"}};
   EXPECT_EQ(serde::serialize(msg), "HIVE LOGIN 05alice 08my-lobby\n");
+  expect_round_trip(msg);
+}
+
+TEST(ProtoTest, ReconnectWireFormat) {
+  const proto::Message msg{
+      proto::Reconnect{.nick = "alice", .lobby = "my-lobby"}
+  };
+  EXPECT_EQ(serde::serialize(msg), "HIVE RECONNECT 05alice 08my-lobby\n");
   expect_round_trip(msg);
 }
 
@@ -59,6 +67,46 @@ TEST(ProtoTest, GameOverWireFormat) {
       .reason = proto::EndReason::Surround,
   }};
   EXPECT_EQ(serde::serialize(msg), "HIVE OVER W SURROUND\n");
+  expect_round_trip(msg);
+}
+
+TEST(ProtoTest, ResumeWireFormat) {
+  const proto::Message msg{proto::Resume{
+      .color = hive::Player::White,
+      .opponent = "bob",
+      .current = hive::Player::Black,
+      .result = hive::GameResult::Ongoing,
+      .white_turns = 1,
+      .black_turns = 0,
+      .stacks = {
+          proto::Stack{
+              .pos = {.p = 0, .q = 0},
+              .pieces = {
+                  hive::Piece{
+                      .kind = hive::PieceKind::Queen,
+                      .owner = hive::Player::White,
+                  },
+              },
+          },
+      },
+  }};
+  EXPECT_EQ(
+      serde::serialize(msg), "HIVE RESUME W 03bob B ONGOING 1 0 01 0 0 01 Q W\n"
+  );
+  expect_round_trip(msg);
+}
+
+TEST(ProtoTest, ResumeEmptyBoardWireFormat) {
+  const proto::Message msg{proto::Resume{
+      .color = hive::Player::Black,
+      .opponent = "alice",
+      .current = hive::Player::White,
+      .result = hive::GameResult::WhiteWins,
+      .white_turns = 12,
+      .black_turns = 11,
+      .stacks = {},
+  }};
+  EXPECT_EQ(serde::serialize(msg), "HIVE RESUME B 05alice W WHITE 12 11 00\n");
   expect_round_trip(msg);
 }
 

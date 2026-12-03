@@ -7,6 +7,7 @@
 #include <mutex>
 #include <optional>
 #include <proto/message.hpp>
+#include <ranges>
 #include <server/log.hpp>
 #include <utility>
 #include <vector>
@@ -24,22 +25,43 @@ reject(const std::shared_ptr<Client> &client, proto::RejectCode code) {
 LobbyManager::LobbyManager(GameFactory make_game)
     : make_game_(std::move(make_game)) {}
 
+std::shared_ptr<Client> LobbyManager::connection_of(const Session &session) {
+  if (const auto *connected = std::get_if<Connected>(&session.presence)) {
+    return connected->client;
+  }
+  return {};
+}
+
 Deliveries LobbyManager::handle_login(
     const std::shared_ptr<Client> &client, const proto::Login &login
 ) {
   const std::scoped_lock lock(mutex_);
 
-  if (membership_.contains(client.get())) {
+  if (connections_.contains(client.get()) || sessions_.contains(login.nick)) {
     return reject(client, proto::RejectCode::BadState);
   }
 
   const auto existing = lobbies_.find(login.lobby);
 
+  if (existing != lobbies_.end() &&
+      (existing->second.in_game ||
+       existing->second.members.size() >= MAX_PLAYERS)) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  auto session = std::make_shared<Session>(Session{
+      .nick = login.nick,
+      .lobby = login.lobby,
+      .presence = Connected{.client = client},
+  });
+
+  sessions_.emplace(session->nick, session);
+  connections_.emplace(client.get(), session);
+
   if (existing == lobbies_.end()) {
     auto &lobby = lobbies_.try_emplace(login.lobby).first->second;
     lobby.name = login.lobby;
-    lobby.members.emplace_back(client, login.nick, hive::Player::White);
-    membership_.emplace(client.get(), login.lobby);
+    lobby.members.push_back({.session = session, .color = hive::Player::White});
     log::info("{} opened lobby '{}'", login.nick, login.lobby);
 
     return {
@@ -54,13 +76,7 @@ Deliveries LobbyManager::handle_login(
   }
 
   auto &lobby = existing->second;
-
-  if (lobby.in_game || lobby.members.size() >= MAX_PLAYERS) {
-    return reject(client, proto::RejectCode::BadState);
-  }
-
-  lobby.members.emplace_back(client, login.nick, hive::Player::Black);
-  membership_.emplace(client.get(), login.lobby);
+  lobby.members.push_back({.session = session, .color = hive::Player::Black});
   lobby.in_game = true;
   lobby.game = make_game_();
 
@@ -69,20 +85,92 @@ Deliveries LobbyManager::handle_login(
   log::info(
       "Game started in lobby '{}': {} (white) vs {} (black)",
       lobby.name,
-      host.nick,
-      guest.nick
+      host.session->nick,
+      guest.session->nick
   );
 
+  Deliveries out;
+  if (auto host_client = connection_of(*host.session)) {
+    out.push_back({
+        .recipient = std::move(host_client),
+        .message = proto::GameStart{
+            .color = host.color, .opponent = guest.session->nick
+        },
+    });
+  }
+  if (auto guest_client = connection_of(*guest.session)) {
+    out.push_back({
+        .recipient = std::move(guest_client),
+        .message = proto::GameStart{
+            .color = guest.color, .opponent = host.session->nick
+        },
+    });
+  }
+  return out;
+}
+
+Deliveries LobbyManager::handle_reconnect(
+    const std::shared_ptr<Client> &client, const proto::Reconnect &reconnect
+) {
+  const std::scoped_lock lock(mutex_);
+
+  if (connections_.contains(client.get())) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  const auto found = sessions_.find(reconnect.nick);
+  if (found == sessions_.end()) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  const auto &session = found->second;
+  if (session->lobby != reconnect.lobby) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  const auto lobby_it = lobbies_.find(session->lobby);
+  if (lobby_it == lobbies_.end() ||
+      find_member(lobby_it->second, session.get()) == nullptr) {
+    sessions_.erase(found);
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  if (auto *connected = std::get_if<Connected>(&session->presence)) {
+    const auto old = connected->client;
+    if (old.get() == client.get()) {
+      return reject(client, proto::RejectCode::BadState);
+    }
+    connections_.erase(old.get());
+    log::warn(
+        "Connection for '{}' taken over by {}", session->nick, client->name()
+    );
+    old->close();
+  }
+
+  session->presence = Connected{.client = client};
+  connections_.emplace(client.get(), session);
+
+  auto &lobby = lobby_it->second;
+  if (!lobby.in_game) {
+    log::info(
+        "{} reconnected to waiting lobby '{}'", session->nick, lobby.name
+    );
+    return {
+        {
+            .recipient = client,
+            .message = proto::LobbyStatus{
+                .state = proto::LobbyState::Waiting,
+                .position = std::nullopt,
+            },
+        },
+    };
+  }
+
+  log::info("{} reconnected to lobby '{}'", session->nick, lobby.name);
   return {
       {
-          .recipient = host.client,
-          .message =
-              proto::GameStart{.color = host.color, .opponent = guest.nick},
-      },
-      {
-          .recipient = guest.client,
-          .message =
-              proto::GameStart{.color = guest.color, .opponent = host.nick},
+          .recipient = client,
+          .message = resume_message(*session, lobby),
       },
   };
 }
@@ -106,16 +194,19 @@ Deliveries LobbyManager::play(
 ) {
   const std::scoped_lock lock(mutex_);
 
-  const auto membership = membership_.find(client.get());
-  const auto lobby_it = membership == membership_.end()
-                            ? lobbies_.end()
-                            : lobbies_.find(membership->second);
+  const auto connection = connections_.find(client.get());
+  if (connection == connections_.end()) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  const auto &session = connection->second;
+  const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end() || !lobby_it->second.in_game) {
     return reject(client, proto::RejectCode::BadState);
   }
 
   auto &lobby = lobby_it->second;
-  const auto *sender = find_member(lobby, client.get());
+  const auto *sender = find_member(lobby, session.get());
   if (sender == nullptr || lobby.game.is_over()) {
     return reject(client, proto::RejectCode::BadState);
   }
@@ -133,9 +224,13 @@ Deliveries LobbyManager::play(
 
   Deliveries out;
   for (const auto &member : lobby.members) {
-    const bool is_sender = member.client.get() == client.get();
+    auto recipient = connection_of(*member.session);
+    if (!recipient) {
+      continue;
+    }
+    const bool is_sender = member.session == session;
     out.push_back({
-        .recipient = member.client,
+        .recipient = std::move(recipient),
         .message = is_sender ? proto::Message{proto::Ack{}} : echo,
     });
   }
@@ -145,8 +240,12 @@ Deliveries LobbyManager::play(
         "Game in lobby '{}' over: {} wins by surround", lobby.name, *winner
     );
     for (const auto &member : lobby.members) {
+      auto recipient = connection_of(*member.session);
+      if (!recipient) {
+        continue;
+      }
       out.push_back({
-          .recipient = member.client,
+          .recipient = std::move(recipient),
           .message = proto::GameOver{
               .winner = *winner,
               .reason = proto::EndReason::Surround,
@@ -158,19 +257,53 @@ Deliveries LobbyManager::play(
 }
 
 LobbyManager::Member *
-LobbyManager::find_member(Lobby &lobby, const Client *client) {
+LobbyManager::find_member(Lobby &lobby, const Session *session) {
   const auto found =
-      std::ranges::find(lobby.members, client, [](const Member &member) {
-        return member.client.get();
+      std::ranges::find(lobby.members, session, [](const Member &member) {
+        return member.session.get();
       });
   return found == lobby.members.end() ? nullptr : &*found;
 }
 
 void LobbyManager::close_lobby(LobbyMap::iterator lobby_it) {
   for (const auto &member : lobby_it->second.members) {
-    membership_.erase(member.client.get());
+    if (const auto *connected =
+            std::get_if<Connected>(&member.session->presence)) {
+      connections_.erase(connected->client.get());
+    }
+    sessions_.erase(member.session->nick);
   }
   lobbies_.erase(lobby_it);
+}
+
+proto::Message
+LobbyManager::resume_message(const Session &session, const Lobby &lobby) {
+  const auto self =
+      std::ranges::find_if(lobby.members, [&session](const Member &member) {
+        return member.session.get() == &session;
+      });
+  const auto opponent =
+      std::ranges::find_if(lobby.members, [&session](const Member &member) {
+        return member.session.get() != &session;
+      });
+
+  std::vector<proto::Stack> stacks;
+  const auto views = lobby.game.board().stacks();
+  stacks.reserve(views.size());
+  for (const auto &stack : views) {
+    stacks.push_back({.pos = stack.ptr, .pieces = stack.pieces});
+  }
+
+  return proto::Resume{
+      .color = self->color,
+      .opponent = opponent == lobby.members.end() ? std::string{}
+                                                  : opponent->session->nick,
+      .current = lobby.game.current_player(),
+      .result = lobby.game.result(),
+      .white_turns = lobby.game.turns_taken(hive::Player::White),
+      .black_turns = lobby.game.turns_taken(hive::Player::Black),
+      .stacks = std::move(stacks),
+  };
 }
 
 Deliveries LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
@@ -204,60 +337,69 @@ Deliveries LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
 }
 
 Deliveries
-LobbyManager::forfeit(const Client &client, LobbyMap::iterator lobby_it) {
+LobbyManager::forfeit(const Session &session, LobbyMap::iterator lobby_it) {
   const auto &lobby = lobby_it->second;
   const auto opponent =
-      std::ranges::find_if(lobby.members, [&client](auto &entry) {
-        return entry.client.get() != &client;
+      std::ranges::find_if(lobby.members, [&session](const Member &member) {
+        return member.session.get() != &session;
       });
 
   Deliveries out;
   if (!lobby.game.is_over() && opponent != lobby.members.end()) {
-    log::info(
-        "Game in lobby '{}' forfeited: {} wins", lobby.name, opponent->nick
-    );
-    out.push_back({
-        .recipient = opponent->client,
-        .message = proto::GameOver{
-            .winner = opponent->color,
-            .reason = proto::EndReason::Forfeit,
-        },
-    });
+    if (auto recipient = connection_of(*opponent->session)) {
+      log::info(
+          "Game in lobby '{}' forfeited: {} wins",
+          lobby.name,
+          opponent->session->nick
+      );
+      out.push_back({
+          .recipient = std::move(recipient),
+          .message = proto::GameOver{
+              .winner = opponent->color,
+              .reason = proto::EndReason::Forfeit,
+          },
+      });
+    }
   }
 
   close_lobby(lobby_it);
   return out;
 }
 
-// Removes the client from its lobby, returning the messages for the others.
-// Yields nullopt if the client is not in any lobby.
-std::optional<Deliveries> LobbyManager::detach(const Client &client) {
-  const auto member = membership_.find(&client);
-  if (member == membership_.end()) {
+// Removes the client's session from its lobby immediately. Yields nullopt if
+// the connection is not bound to a session.
+std::optional<Deliveries> LobbyManager::leave(const Client &client) {
+  const auto connection = connections_.find(&client);
+  if (connection == connections_.end()) {
     return std::nullopt;
   }
 
-  const auto lobby_it = lobbies_.find(member->second);
-  membership_.erase(member);
+  const auto session = connection->second;
+  connections_.erase(connection);
 
+  const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end()) {
+    sessions_.erase(session->nick);
     return Deliveries{};
   }
 
   auto &lobby = lobby_it->second;
-  const auto pos = std::ranges::find(lobby.members, &client, [](auto &entry) {
-    return entry.client.get();
-  });
+  const auto pos =
+      std::ranges::find(lobby.members, session.get(), [](const Member &member) {
+        return member.session.get();
+      });
   if (pos == lobby.members.end()) {
+    sessions_.erase(session->nick);
     return Deliveries{};
   }
 
   if (lobby.in_game) {
-    return forfeit(client, lobby_it);
+    return forfeit(*session, lobby_it);
   }
 
-  log::info("{} left lobby '{}'", pos->nick, lobby.name);
+  log::info("{} left lobby '{}'", session->nick, lobby.name);
   lobby.members.erase(pos);
+  sessions_.erase(session->nick);
   if (lobby.members.empty()) {
     log::debug("Lobby '{}' is empty, removing it", lobby.name);
     lobbies_.erase(lobby_it);
@@ -268,7 +410,7 @@ std::optional<Deliveries> LobbyManager::detach(const Client &client) {
 Deliveries LobbyManager::handle_leave(const std::shared_ptr<Client> &client) {
   const std::scoped_lock lock(mutex_);
 
-  auto out = detach(*client);
+  auto out = leave(*client);
   if (!out) {
     return reject(client, proto::RejectCode::BadState);
   }
@@ -277,10 +419,85 @@ Deliveries LobbyManager::handle_leave(const std::shared_ptr<Client> &client) {
   return std::move(*out);
 }
 
-Deliveries
-LobbyManager::handle_disconnect(const std::shared_ptr<Client> &client) {
+Deliveries LobbyManager::handle_disconnect(
+    const std::shared_ptr<Client> &client, watchdog::TimePoint now
+) {
   const std::scoped_lock lock(mutex_);
-  return detach(*client).value_or(Deliveries{});
+
+  const auto connection = connections_.find(client.get());
+  if (connection == connections_.end()) {
+    return {};
+  }
+
+  const auto &session = connection->second;
+  const auto *connected = std::get_if<Connected>(&session->presence);
+  if (connected == nullptr || connected->client.get() != client.get()) {
+    connections_.erase(connection);
+    return {};
+  }
+
+  connections_.erase(connection);
+  session->presence = Disconnected{.since = now};
+  log::info(
+      "{} disconnected; holding session for {}s",
+      session->nick,
+      RECONNECT_GRACE.count()
+  );
+  return {};
+}
+
+Deliveries LobbyManager::expire_disconnected(watchdog::TimePoint now) {
+  const std::scoped_lock lock(mutex_);
+
+  std::vector<std::shared_ptr<Session>> expired;
+  for (const auto &session : sessions_ | std::views::values) {
+    const auto *disconnected = std::get_if<Disconnected>(&session->presence);
+    if (disconnected != nullptr &&
+        now - disconnected->since >= RECONNECT_GRACE) {
+      expired.push_back(session);
+    }
+  }
+
+  Deliveries out;
+  for (const auto &session : expired) {
+    const auto lobby_it = lobbies_.find(session->lobby);
+    if (lobby_it == lobbies_.end()) {
+      sessions_.erase(session->nick);
+      continue;
+    }
+
+    auto &lobby = lobby_it->second;
+    const auto pos = std::ranges::find(
+        lobby.members, session.get(), [](const Member &member) {
+          return member.session.get();
+        }
+    );
+    if (pos == lobby.members.end()) {
+      sessions_.erase(session->nick);
+      continue;
+    }
+
+    if (!lobby.in_game) {
+      log::info(
+          "Session for '{}' expired in waiting lobby '{}'",
+          session->nick,
+          lobby.name
+      );
+      lobby.members.erase(pos);
+      sessions_.erase(session->nick);
+      if (lobby.members.empty()) {
+        lobbies_.erase(lobby_it);
+      }
+      continue;
+    }
+
+    log::info("Session for '{}' expired; forfeiting", session->nick);
+    auto forfeited = forfeit(*session, lobby_it);
+    for (auto &delivery : forfeited) {
+      out.push_back(std::move(delivery));
+    }
+  }
+  return out;
 }
 
 } // namespace server

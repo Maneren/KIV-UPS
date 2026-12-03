@@ -1,4 +1,5 @@
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <gtest/gtest.h>
 #include <hive/board.hpp>
@@ -10,6 +11,7 @@
 #include <server/lobby.hpp>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -20,9 +22,16 @@ public:
   [[nodiscard]] std::string name() const override { return "seat"; }
 
   void send(const proto::Message & /*message*/) override {}
+  void close() override { closed = true; }
+
+  bool closed = false;
 };
 
 using SeatPtr = std::shared_ptr<Seat>;
+using TimePoint = server::watchdog::TimePoint;
+
+const TimePoint T0{};
+constexpr auto GRACE = server::LobbyManager::RECONNECT_GRACE;
 
 SeatPtr make_seat() { return std::make_shared<Seat>(); }
 
@@ -47,12 +56,21 @@ public:
     record(manager_.handle_move(seat, move));
   }
 
+  void
+  handle_reconnect(const SeatPtr &seat, const proto::Reconnect &reconnect) {
+    record(manager_.handle_reconnect(seat, reconnect));
+  }
+
   void handle_leave(const SeatPtr &seat) {
     record(manager_.handle_leave(seat));
   }
 
-  void handle_disconnect(const SeatPtr &seat) {
-    record(manager_.handle_disconnect(seat));
+  void handle_disconnect(const SeatPtr &seat, TimePoint now = T0) {
+    record(manager_.handle_disconnect(seat, now));
+  }
+
+  void expire_disconnected(TimePoint now = T0) {
+    record(manager_.expire_disconnected(now));
   }
 
   void handle_list(const SeatPtr &seat) { record(manager_.handle_list(seat)); }
@@ -70,11 +88,10 @@ public:
 
 private:
   void record(server::Deliveries deliveries) {
-    log_.insert(
-        log_.end(),
-        std::make_move_iterator(deliveries.begin()),
-        std::make_move_iterator(deliveries.end())
-    );
+    for (auto &delivery : deliveries) {
+      EXPECT_NE(delivery.recipient, nullptr);
+      log_.push_back(std::move(delivery));
+    }
   }
 
   server::LobbyManager manager_;
@@ -83,6 +100,11 @@ private:
 
 proto::Login login(const std::string &nick, const std::string &lobby = "demo") {
   return proto::Login{.nick = nick, .lobby = lobby};
+}
+
+proto::Reconnect
+reconnect(const std::string &nick, const std::string &lobby = "demo") {
+  return proto::Reconnect{.nick = nick, .lobby = lobby};
 }
 
 proto::Message waiting() {
@@ -225,24 +247,230 @@ TEST(LobbyManagerTest, LeavingWithoutLobbyIsRejected) {
   );
 }
 
-TEST(LobbyManagerTest, DisconnectForfeitsWithoutReplyingToLeaver) {
+TEST(LobbyManagerTest, DisconnectKeepsGameUntilGraceExpires) {
   Lobbies lobbies;
   const auto alice = make_seat();
   const auto bob = make_seat();
 
   lobbies.handle_login(alice, login("alice"));
   lobbies.handle_login(bob, login("bob"));
-  lobbies.handle_disconnect(bob);
+  lobbies.handle_disconnect(bob, T0);
 
   EXPECT_EQ(
       lobbies.messages_for(bob),
       std::vector{start(hive::Player::Black, "alice")}
   );
+  EXPECT_EQ(lobbies.messages_for(alice).size(), 2);
+  lobbies.expire_disconnected(T0 + GRACE - std::chrono::milliseconds(1));
+  EXPECT_EQ(lobbies.messages_for(alice).size(), 2);
+}
+
+TEST(LobbyManagerTest, ExpiredDisconnectForfeitsWithoutReplyingToLeaver) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_disconnect(bob, T0);
+  lobbies.expire_disconnected(T0 + GRACE);
+
   const proto::Message forfeit{proto::GameOver{
       .winner = hive::Player::White,
       .reason = proto::EndReason::Forfeit,
   }};
   EXPECT_EQ(lobbies.messages_for(alice).back(), forfeit);
+  EXPECT_EQ(
+      lobbies.messages_for(bob).size(),
+      1 // only the initial START; the leaver is not notified again
+  );
+}
+
+TEST(LobbyManagerTest, ReconnectWithinGraceResumesColourAndBoard) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_place(
+      alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+  );
+  lobbies.handle_disconnect(bob, T0);
+
+  const auto bob_again = make_seat();
+  lobbies.handle_reconnect(bob_again, reconnect("bob"));
+
+  const auto &messages = lobbies.messages_for(bob_again);
+  ASSERT_EQ(messages.size(), 1);
+  const auto *resume = std::get_if<proto::Resume>(&messages.front());
+  ASSERT_NE(resume, nullptr);
+  EXPECT_EQ(resume->color, hive::Player::Black);
+  EXPECT_EQ(resume->opponent, "alice");
+  EXPECT_EQ(resume->current, hive::Player::Black);
+  EXPECT_EQ(resume->result, hive::GameResult::Ongoing);
+  EXPECT_EQ(resume->white_turns, 1);
+  EXPECT_EQ(resume->black_turns, 0);
+  ASSERT_EQ(resume->stacks.size(), 1);
+  EXPECT_EQ(
+      resume->stacks.front().pieces,
+      (std::vector{hive::Piece{
+          .kind = hive::PieceKind::Queen, .owner = hive::Player::White
+      }})
+  );
+}
+
+TEST(LobbyManagerTest, ReconnectedPlayerCanKeepPlaying) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_place(
+      alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+  );
+  lobbies.handle_disconnect(bob, T0);
+
+  const auto bob_again = make_seat();
+  lobbies.handle_reconnect(bob_again, reconnect("bob"));
+  lobbies.handle_place(
+      bob_again, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+  );
+
+  EXPECT_EQ(lobbies.messages_for(bob_again).back(), ack());
+  EXPECT_EQ(
+      lobbies.messages_for(alice).back(),
+      (proto::Message{
+          proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+      })
+  );
+}
+
+TEST(LobbyManagerTest, ReconnectAfterGraceExpiredIsRejected) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_disconnect(bob, T0);
+  lobbies.expire_disconnected(T0 + GRACE);
+
+  const auto bob_again = make_seat();
+  lobbies.handle_reconnect(bob_again, reconnect("bob"));
+
+  EXPECT_EQ(
+      lobbies.messages_for(bob_again),
+      std::vector{rejection(proto::RejectCode::BadState)}
+  );
+}
+
+TEST(LobbyManagerTest, ReconnectToWrongLobbyIsRejected) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_disconnect(bob, T0);
+
+  const auto bob_again = make_seat();
+  lobbies.handle_reconnect(bob_again, reconnect("bob", "elsewhere"));
+
+  EXPECT_EQ(
+      lobbies.messages_for(bob_again),
+      std::vector{rejection(proto::RejectCode::BadState)}
+  );
+}
+
+TEST(LobbyManagerTest, ReconnectTakesOverLiveConnection) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+
+  const auto bob_again = make_seat();
+  lobbies.handle_reconnect(bob_again, reconnect("bob"));
+
+  EXPECT_TRUE(bob->closed);
+  EXPECT_EQ(
+      lobbies.messages_for(bob).size(),
+      1 // only the initial START
+  );
+  ASSERT_EQ(lobbies.messages_for(bob_again).size(), 1);
+  EXPECT_TRUE(
+      std::holds_alternative<proto::Resume>(
+          lobbies.messages_for(bob_again).front()
+      )
+  );
+
+  // The stale connection's cleanup must not detach the new connection.
+  lobbies.handle_disconnect(bob, T0);
+  lobbies.handle_place(
+      alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+  );
+  lobbies.handle_place(
+      bob_again, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+  );
+  EXPECT_EQ(lobbies.messages_for(bob_again).back(), ack());
+}
+
+TEST(LobbyManagerTest, JoiningDetachedHostStartsGameForGuest) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_disconnect(alice, T0);
+  lobbies.handle_login(bob, login("bob"));
+
+  EXPECT_EQ(
+      lobbies.messages_for(bob),
+      std::vector{start(hive::Player::Black, "alice")}
+  );
+
+  const auto alice_again = make_seat();
+  lobbies.handle_reconnect(alice_again, reconnect("alice"));
+  const auto &messages = lobbies.messages_for(alice_again);
+  ASSERT_EQ(messages.size(), 1);
+  const auto *resume = std::get_if<proto::Resume>(&messages.front());
+  ASSERT_NE(resume, nullptr);
+  EXPECT_EQ(resume->color, hive::Player::White);
+  EXPECT_EQ(resume->opponent, "bob");
+}
+
+TEST(LobbyManagerTest, ExpiringBothDisconnectedPlayersClosesLobby) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_disconnect(alice, T0);
+  lobbies.handle_disconnect(bob, T0);
+  lobbies.expire_disconnected(T0 + GRACE);
+
+  const auto carol = make_seat();
+  lobbies.handle_login(carol, login("carol"));
+
+  EXPECT_EQ(lobbies.messages_for(carol), std::vector{waiting()});
+}
+
+TEST(LobbyManagerTest, ExpiredWaitingSessionFreesLobby) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_disconnect(alice, T0);
+  lobbies.expire_disconnected(T0 + GRACE);
+
+  lobbies.handle_login(bob, login("bob"));
+
+  EXPECT_EQ(lobbies.messages_for(bob), std::vector{waiting()});
 }
 
 TEST(LobbyManagerTest, ListWithoutLobbiesReturnsEmptyListing) {
