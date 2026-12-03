@@ -169,27 +169,6 @@ using Message = std::variant<
     LobbyStatus,
     LobbyList>;
 
-struct Frame {
-  std::string data;
-
-  bool operator==(const Frame &) const = default;
-};
-
-struct IncompleteFrame {
-  bool operator==(const IncompleteFrame &) const = default;
-};
-
-struct DroppedFrame {
-  bool operator==(const DroppedFrame &) const = default;
-};
-
-using TakeResult = std::variant<Frame, IncompleteFrame, DroppedFrame>;
-
-// Read up to MAX_LINE bytes from the buffer until a newline is found.
-//
-// Removes the read bytes from the buffer.
-TakeResult take_frame(std::string &buffer);
-
 namespace wire {
 
 constexpr bool is_name_char(char c) {
@@ -773,9 +752,6 @@ template <typename O> struct serde::serializer<proto::Message, O> {
 };
 
 template <> struct serde::deserializer<proto::Message> {
-  using BodyParser =
-      std::optional<proto::Message> (*)(serde::DeserializationContext &);
-
   // Compile-time loop over types in a variant.
   // Source - https://stackoverflow.com/a/57643845
   // Posted by Piotr Skotnicki, modified by community.
@@ -809,13 +785,12 @@ template <> struct serde::deserializer<proto::Message> {
       return std::nullopt;
     }
     std::string_view raw = ctx;
-    if (raw.empty() || raw.back() != '\n') {
-      return std::nullopt;
+    if (raw.back() == '\n') {
+      raw.remove_suffix(1);
     }
     if (raw.size() > proto::MAX_LINE || raw.size() - 1 > proto::MAX_BODY_LEN) {
       return std::nullopt;
     }
-    raw.remove_suffix(1);
     const auto word = raw.substr(0, raw.find(' '));
     return try_parse(word, raw);
   }

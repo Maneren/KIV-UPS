@@ -150,11 +150,9 @@ TEST(ProtoTest, NegativeCoordinatesRoundTrip) {
 TEST(ProtoTest, InvalidFramesRejected) {
   expect_invalid("");
   expect_invalid("HIVE");
-  expect_invalid("HIVE ACK");
   expect_invalid("HIVX0004 ACK\n");
   expect_invalid("hive0004 ACK\n");
   expect_invalid("HIVE00X4 ACK\n");
-  expect_invalid("HIVE PLACE 0 0 Q");
   expect_invalid("HIVE PLACE 0 0 Q \n");
   expect_invalid("HIVE PLACE  0 0 Q\n");
   expect_invalid("HIVE XXXX\n");
@@ -210,81 +208,4 @@ TEST(ProtoTest, InvalidWireRoundTrip) {
   EXPECT_FALSE(
       serde::deserialize<proto::Message>(serde::serialize(bad_nick)).has_value()
   );
-}
-
-TEST(ProtoTest, TakeFramePartialAndCoalesced) {
-  std::string buffer = "HIVE PL";
-  EXPECT_TRUE(
-      std::holds_alternative<proto::IncompleteFrame>(proto::take_frame(buffer))
-  );
-  EXPECT_TRUE(buffer == "HIVE PL");
-
-  buffer += "ACE 0 0 Q\nHIVE ACK\n";
-  auto first = proto::take_frame(buffer);
-  ASSERT_TRUE(std::holds_alternative<proto::Frame>(first));
-  EXPECT_EQ(std::get<proto::Frame>(first).data, "HIVE PLACE 0 0 Q\n");
-
-  auto second = proto::take_frame(buffer);
-  ASSERT_TRUE(std::holds_alternative<proto::Frame>(second));
-  EXPECT_EQ(std::get<proto::Frame>(second).data, "HIVE ACK\n");
-  EXPECT_TRUE(buffer.empty());
-
-  EXPECT_TRUE(
-      std::holds_alternative<proto::IncompleteFrame>(proto::take_frame(buffer))
-  );
-}
-
-TEST(ProtoTest, TakeFrameIsPureFraming) {
-  // Framing splits on '\n' only; magic validation lives in deserialization.
-  std::string buffer = "GARBAGE\nHIVE ACK\n";
-  auto first = proto::take_frame(buffer);
-  ASSERT_TRUE(std::holds_alternative<proto::Frame>(first));
-  EXPECT_EQ(std::get<proto::Frame>(first).data, "GARBAGE\n");
-  EXPECT_FALSE(
-      serde::deserialize<proto::Message>(std::get<proto::Frame>(first).data)
-          .has_value()
-  );
-  auto next = proto::take_frame(buffer);
-  ASSERT_TRUE(std::holds_alternative<proto::Frame>(next));
-  EXPECT_EQ(std::get<proto::Frame>(next).data, "HIVE ACK\n");
-  EXPECT_TRUE(buffer.empty());
-
-  std::string no_space = "HIVEACK\nHIVE ACK\n";
-  first = proto::take_frame(no_space);
-  ASSERT_TRUE(std::holds_alternative<proto::Frame>(first));
-  EXPECT_FALSE(
-      serde::deserialize<proto::Message>(std::get<proto::Frame>(first).data)
-          .has_value()
-  );
-  next = proto::take_frame(no_space);
-  ASSERT_TRUE(std::holds_alternative<proto::Frame>(next));
-  EXPECT_EQ(std::get<proto::Frame>(next).data, "HIVE ACK\n");
-
-  std::string blank = "\nHIVE ACK\n";
-  first = proto::take_frame(blank);
-  ASSERT_TRUE(std::holds_alternative<proto::Frame>(first));
-  EXPECT_EQ(std::get<proto::Frame>(first).data, "\n");
-  EXPECT_FALSE(
-      serde::deserialize<proto::Message>(std::get<proto::Frame>(first).data)
-          .has_value()
-  );
-  next = proto::take_frame(blank);
-  ASSERT_TRUE(std::holds_alternative<proto::Frame>(next));
-  EXPECT_EQ(std::get<proto::Frame>(next).data, "HIVE ACK\n");
-}
-
-TEST(ProtoTest, TakeFrameEnforcesLineCap) {
-  std::string buffer(proto::MAX_LINE + 1, 'X');
-  EXPECT_TRUE(
-      std::holds_alternative<proto::DroppedFrame>(proto::take_frame(buffer))
-  );
-  EXPECT_TRUE(buffer.empty());
-
-  auto capped = "HIVE " + std::string(proto::MAX_LINE, 'X') + "\nHIVE ACK\n";
-  EXPECT_TRUE(
-      std::holds_alternative<proto::DroppedFrame>(proto::take_frame(capped))
-  );
-  auto next = proto::take_frame(capped);
-  ASSERT_TRUE(std::holds_alternative<proto::Frame>(next));
-  EXPECT_EQ(std::get<proto::Frame>(next).data, "HIVE ACK\n");
 }

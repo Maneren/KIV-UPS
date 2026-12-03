@@ -27,8 +27,8 @@ private:
 
   net::TcpListener listener_;
   LobbyManager lobbies_;
-  AckTracker acks_;
-  Heartbeat heartbeat_;
+  watchdog::AckTracker acks_;
+  watchdog::Heartbeat heartbeat_;
   // Declared last so its destructor joins the workers before the lobby state
   // is destroyed.
   threadpool::Threadpool pool_;

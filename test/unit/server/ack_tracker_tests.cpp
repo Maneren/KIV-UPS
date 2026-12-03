@@ -1,6 +1,4 @@
-#include <chrono>
 #include <gtest/gtest.h>
-#include <memory>
 #include <proto/message.hpp>
 #include <server/ack_tracker.hpp>
 #include <string>
@@ -17,9 +15,9 @@ public:
 
 using namespace std::chrono_literals;
 
-using server::AckTracker;
+using server::watchdog::AckTracker;
 
-const AckTracker::TimePoint T0{};
+const server::watchdog::TimePoint T0{};
 
 } // namespace
 

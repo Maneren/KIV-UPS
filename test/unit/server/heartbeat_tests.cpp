@@ -1,4 +1,3 @@
-#include <chrono>
 #include <gtest/gtest.h>
 #include <memory>
 #include <proto/message.hpp>
@@ -17,9 +16,9 @@ public:
 
 using namespace std::chrono_literals;
 
-using server::Heartbeat;
+using server::watchdog::Heartbeat;
 
-const Heartbeat::TimePoint T0{};
+const server::watchdog::TimePoint T0{};
 
 std::shared_ptr<Seat> make_seat() { return std::make_shared<Seat>(); }
 

@@ -2,7 +2,7 @@
 
 #include <server/log.hpp>
 
-namespace server {
+namespace server::watchdog {
 
 void AckTracker::expect(const Client &client, TimePoint now) {
   const std::scoped_lock lock(mutex_);
@@ -49,4 +49,4 @@ bool AckTracker::is_afk(const Client &client) const {
   return afk_.contains(&client);
 }
 
-} // namespace server
+} // namespace server::watchdog

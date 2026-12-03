@@ -6,7 +6,7 @@
 #include <server/lobby.hpp>
 #include <server/log.hpp>
 
-namespace server {
+namespace server::watchdog {
 
 void Heartbeat::connect(const std::shared_ptr<Client> &client, TimePoint now) {
   const std::scoped_lock lock(mutex_);
@@ -43,4 +43,4 @@ Deliveries Heartbeat::due(TimePoint now) {
   return out;
 }
 
-} // namespace server
+} // namespace server::watchdog

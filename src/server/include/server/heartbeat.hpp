@@ -3,24 +3,23 @@
 #include <chrono>
 #include <memory>
 #include <mutex>
-#include <server/ack_tracker.hpp>
 #include <server/lobby.hpp>
+#include <server/watchdog.hpp>
 #include <unordered_map>
 
-namespace server {
+namespace server::watchdog {
 
 // Pings each connected client once it has been idle for IDLE_LIMIT. Any
 // message received from the client ends the idle period.
 class Heartbeat {
 public:
-  using TimePoint = AckTracker::TimePoint;
-
   static constexpr auto IDLE_LIMIT = std::chrono::seconds(10);
 
-  void connect(const std::shared_ptr<Client> &client, TimePoint now);
-  void touch(const Client &client, TimePoint now);
+  void
+  connect(const std::shared_ptr<Client> &client, TimePoint now = Clock::now());
+  void touch(const Client &client, TimePoint now = Clock::now());
   void disconnect(const Client &client);
-  Deliveries due(TimePoint now);
+  Deliveries due(TimePoint now = Clock::now());
 
 private:
   struct Connection {
@@ -33,4 +32,4 @@ private:
   std::unordered_map<const Client *, Connection> connections_;
 };
 
-} // namespace server
+} // namespace server::watchdog
