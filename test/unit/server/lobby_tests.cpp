@@ -691,14 +691,16 @@ namespace {
 // black one, so after Black's next move White has no legal action and must
 // pass.
 hive::Game white_stuck_game() {
-  constexpr std::array<hive::PieceKind, 9> kinds{
+  constexpr std::array<hive::PieceKind, 11> kinds{
       hive::PieceKind::Queen,
       hive::PieceKind::Grasshopper,
       hive::PieceKind::Grasshopper,
+      hive::PieceKind::Grasshopper,
       hive::PieceKind::Beetle,
       hive::PieceKind::Beetle,
       hive::PieceKind::Spider,
       hive::PieceKind::Spider,
+      hive::PieceKind::Ant,
       hive::PieceKind::Ant,
       hive::PieceKind::Ant,
   };

@@ -423,6 +423,8 @@ _PIECE_ORDER = (
     PieceKind.Beetle,
     PieceKind.Grasshopper,
     PieceKind.Grasshopper,
+    PieceKind.Grasshopper,
+    PieceKind.Ant,
     PieceKind.Ant,
     PieceKind.Ant,
 )

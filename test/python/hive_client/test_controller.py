@@ -200,7 +200,7 @@ def test_view_palette_uses_local_player() -> None:
 
     assert view.current_player is Player.White
     assert view.palette_player is Player.Black
-    assert view.remaining[PieceKind.Ant] == 1
+    assert view.remaining[PieceKind.Ant] == 2
 
 
 def test_movable_tiles_only_include_current_players_movable_pieces() -> None:

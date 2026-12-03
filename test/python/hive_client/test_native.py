@@ -105,8 +105,8 @@ def test_board_queries() -> None:
         PieceKind.Queen: 0,
         PieceKind.Spider: 2,
         PieceKind.Beetle: 2,
-        PieceKind.Grasshopper: 2,
-        PieceKind.Ant: 2,
+        PieceKind.Grasshopper: 3,
+        PieceKind.Ant: 3,
     }
     assert game.can_place(PieceKind.Ant)
     assert game.can_place(PieceKind.Queen)

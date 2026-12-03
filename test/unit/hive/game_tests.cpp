@@ -337,14 +337,16 @@ TEST(GameTest, PassIfStuckWhenLegalMovesExist) {
 
 TEST(GameTest, PassIfStuckSwitchesPlayer) {
   Board board;
-  constexpr std::array<PieceKind, 9> KINDS{
+  constexpr std::array<PieceKind, 11> KINDS{
       PieceKind::Queen,
       PieceKind::Grasshopper,
       PieceKind::Grasshopper,
+      PieceKind::Grasshopper,
       PieceKind::Beetle,
       PieceKind::Beetle,
       PieceKind::Spider,
       PieceKind::Spider,
+      PieceKind::Ant,
       PieceKind::Ant,
       PieceKind::Ant,
   };

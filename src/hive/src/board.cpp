@@ -386,10 +386,10 @@ std::vector<TilePointer> Board::ant_steps(TilePointer ant) const {
 // NOLINTNEXTLINE(bugprone-throwing-static-initialization)
 const PlayerPiecesMap Board::DEFAULT_PLAYER_PIECES = {
     {PieceKind::Queen, 1},
-    {PieceKind::Grasshopper, 2},
+    {PieceKind::Grasshopper, 3},
     {PieceKind::Beetle, 2},
     {PieceKind::Spider, 2},
-    {PieceKind::Ant, 2},
+    {PieceKind::Ant, 3},
 };
 
 } // namespace hive
