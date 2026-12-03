@@ -18,7 +18,7 @@ _END_REASON_TEXT: dict[str, str] = {
 }
 
 
-def status_line(status: SessionStatus) -> str:
+def status_line(status: SessionStatus) -> str:  # noqa: PLR0911
     """Return the one-line status message shown under the board."""
     match status.state:
         case ConnectionState.CONNECTING:
@@ -31,6 +31,8 @@ def status_line(status: SessionStatus) -> str:
             return _playing_text(status)
         case ConnectionState.FINISHED:
             return _finished_text(status)
+        case ConnectionState.RECONNECTING:
+            return "Connection lost: reconnecting..."
         case ConnectionState.ERROR:
             return f"Connection error: {status.error or 'unknown'}"
 

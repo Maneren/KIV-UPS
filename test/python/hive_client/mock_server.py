@@ -15,14 +15,14 @@ __all__ = ["MockHiveServer"]
 
 
 class MockHiveServer:
-    """Accept one client and record newline-delimited frames."""
+    """Accept clients in sequence and record newline-delimited frames."""
 
     def __init__(self) -> None:
         """Bind to an ephemeral loopback port and start accepting."""
         self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._listener.bind(("127.0.0.1", 0))
-        self._listener.listen(1)
+        self._listener.listen(5)
         self._listener.settimeout(0.1)
         self.host, self.port = self._listener.getsockname()
 
@@ -50,6 +50,21 @@ class MockHiveServer:
     def login_frame(self, nick: str, lobby: str) -> str:
         """Return the serialized login frame for ``nick`` in ``lobby``."""
         return serialize(Login(nick=nick, lobby=lobby))
+
+    def wait_for_connection(self, timeout: float = 2.0) -> None:
+        """Block until a client is connected."""
+        self._wait_for_connection(timeout)
+
+    def drop_connection(self) -> None:
+        """Close the active connection, as if the network failed."""
+        with self._condition:
+            connection, self._connection = self._connection, None
+            self._condition.notify_all()
+
+        if connection is not None:
+            with contextlib.suppress(OSError):
+                connection.shutdown(socket.SHUT_RDWR)
+            connection.close()
 
     def wait_for_command(self, expected: str, timeout: float = 2.0) -> None:
         """Block until ``expected`` arrives, consuming frames in order."""
@@ -103,37 +118,48 @@ class MockHiveServer:
             return self._connection
 
     def _serve(self) -> None:
-        connection = self._accept()
-        if connection is None:
-            return
+        while not self._closed:
+            connection = self._accept()
+            if connection is None:
+                return
 
-        with self._condition:
-            self._connection = connection
-            self._condition.notify_all()
+            with self._condition:
+                if self._closed:
+                    connection.close()
+                    return
+                self._connection = connection
+                self._condition.notify_all()
 
-        buffer = ""
-        connection.settimeout(0.1)
-        try:
-            while not self._closed:
-                try:
-                    chunk = connection.recv(4096)
-                except TimeoutError:
-                    continue
-                except OSError:
-                    break
+            self._read_connection(connection)
 
-                if not chunk:
-                    break
+            with self._condition:
+                if self._connection is connection:
+                    self._connection = None
+                self._condition.notify_all()
 
-                buffer += chunk.decode("ascii")
-                while "\n" in buffer:
-                    line, buffer = buffer.split("\n", 1)
-                    with self._condition:
-                        self._frames.append(line)
-                        self._condition.notify_all()
-        finally:
             with contextlib.suppress(OSError):
                 connection.close()
+
+    def _read_connection(self, connection: socket.socket) -> None:
+        buffer = ""
+        connection.settimeout(0.1)
+        while not self._closed:
+            try:
+                chunk = connection.recv(4096)
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+
+            if not chunk:
+                return
+
+            buffer += chunk.decode("ascii")
+            while "\n" in buffer:
+                line, buffer = buffer.split("\n", 1)
+                with self._condition:
+                    self._frames.append(line)
+                    self._condition.notify_all()
 
     def _accept(self) -> socket.socket | None:
         while not self._closed:

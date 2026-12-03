@@ -26,9 +26,15 @@ class HiveClient:
         self._buffer = ""
 
     def connect(self, timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
-        """Open a TCP connection to the server."""
+        """Open a TCP connection to the server, replacing any stale socket."""
+        self.close()
         self._sock = socket.create_connection((self._host, self._port), timeout)
         self._sock.settimeout(None)  # blocking after connect
+
+    @property
+    def connected(self) -> bool:
+        """Return whether a socket is currently open."""
+        return self._sock is not None
 
     def close(self) -> None:
         """Close the TCP connection (idempotent)."""

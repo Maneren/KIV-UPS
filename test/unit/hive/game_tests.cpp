@@ -215,6 +215,43 @@ TEST(GameTest, SetResultOverridesOutcome) {
   EXPECT_FALSE(game.winner().has_value());
 }
 
+TEST(GameTest, FromSnapshotRestoresBoardAndMetadata) {
+  Board board;
+  board.apply_move(place(0, 0, PieceKind::Queen), Player::White);
+  board.apply_move(place(0, 0, PieceKind::Beetle), Player::Black);
+
+  const auto game = Game::from_snapshot(
+      GameSnapshot{
+          .board = std::move(board),
+          .current = Player::White,
+          .result = GameResult::BlackWins,
+          .turns = {2, 3},
+      }
+  );
+
+  EXPECT_EQ(game.current_player(), Player::White);
+  EXPECT_EQ(game.result(), GameResult::BlackWins);
+  EXPECT_EQ(game.turns_taken(Player::White), 3);
+  EXPECT_EQ(game.turns_taken(Player::Black), 2);
+  EXPECT_EQ(game.board().get_top(tile(0, 0)).owner, Player::Black);
+  EXPECT_EQ(game.board().get_top(tile(0, 0)).kind, PieceKind::Beetle);
+}
+
+TEST(GameTest, FromSnapshotRestoresTurnLimit) {
+  const auto game = Game::from_snapshot(
+      GameSnapshot{
+          .board = Board{},
+          .current = Player::White,
+          .result = GameResult::Ongoing,
+          .turns = {2, 3},
+      }
+  );
+
+  EXPECT_TRUE(game.queen_required());
+  EXPECT_TRUE(game.can_place(PieceKind::Queen));
+  EXPECT_FALSE(game.can_place(PieceKind::Ant));
+}
+
 TEST(GameTest, CannotMoveBeforeQueenPlaced) {
   Game game;
   game.apply(place(0, 0, PieceKind::Ant));

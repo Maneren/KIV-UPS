@@ -170,6 +170,75 @@ def test_reset_restores_opening_state() -> None:
     assert game.placement_targets() == [ORIGIN]
 
 
+def test_from_snapshot_restores_stacks_and_turns() -> None:
+    stacks = [
+        (
+            ORIGIN,
+            [
+                Piece(PieceKind.Queen, Player.White),
+                Piece(PieceKind.Beetle, Player.Black),
+            ],
+        )
+    ]
+
+    game = hive_native.Game.from_snapshot(
+        stacks,
+        Player.White,
+        GameResult.ONGOING,
+        3,
+        2,
+    )
+
+    assert game.stacks() == stacks
+    assert game.current_player is Player.White
+    assert game.result is GameResult.ONGOING
+    assert game.top(ORIGIN) == Piece(PieceKind.Beetle, Player.Black)
+    assert game.remaining(Player.White)[PieceKind.Queen] == 0
+    assert not game.can_place(PieceKind.Queen)
+
+
+def test_from_snapshot_restores_supply_for_placement_legality() -> None:
+    game = hive_native.Game.from_snapshot(
+        [
+            (ORIGIN, [Piece(PieceKind.Queen, Player.White)]),
+            (TilePointer(1, 0), [Piece(PieceKind.Queen, Player.Black)]),
+        ],
+        Player.White,
+        GameResult.ONGOING,
+        1,
+        1,
+    )
+
+    assert game.remaining(Player.White)[PieceKind.Queen] == 0
+    assert TilePointer(2, 0) not in game.placement_targets()
+
+
+def test_from_snapshot_restores_turn_counters() -> None:
+    game = hive_native.Game.from_snapshot(
+        [],
+        Player.White,
+        GameResult.ONGOING,
+        3,
+        2,
+    )
+
+    assert game.can_place(PieceKind.Queen)
+    assert not game.can_place(PieceKind.Ant)
+
+
+def test_from_snapshot_restores_result() -> None:
+    game = hive_native.Game.from_snapshot(
+        [],
+        Player.Black,
+        GameResult.WHITE_WINS,
+        0,
+        0,
+    )
+
+    assert game.result is GameResult.WHITE_WINS
+    assert game.current_player is Player.Black
+
+
 def test_set_result_overrides_outcome() -> None:
     game = hive_native.Game()
 

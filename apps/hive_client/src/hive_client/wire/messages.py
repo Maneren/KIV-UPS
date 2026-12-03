@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from hive_client.domain.pieces import PieceKind
+from hive_client.domain.game import GameResult
+from hive_client.domain.geometry import TilePointer
+from hive_client.domain.pieces import Piece, PieceKind, Player
 
 __all__ = [
     "MAGIC",
@@ -26,9 +28,12 @@ __all__ = [
     "Over",
     "Ping",
     "PlaceCommand",
+    "Reconnect",
     "Reject",
     "Rematch",
+    "Resume",
     "ServerMessage",
+    "Stack",
     "Start",
 ]
 
@@ -38,6 +43,14 @@ MAGIC = "HIVE"
 @dataclass(frozen=True)
 class Login:
     """Client -> server: join or create a lobby with a nick."""
+
+    nick: str
+    lobby: str
+
+
+@dataclass(frozen=True)
+class Reconnect:
+    """Client -> server: resume a session whose TCP connection was lost."""
 
     nick: str
     lobby: str
@@ -126,9 +139,32 @@ class Lobbies:
     entries: list[tuple[str, int]] = field(default_factory=list)
 
 
-Command = Login | PlaceCommand | MoveCommand | Rematch | Leave | ListRequest | Ack
+@dataclass(frozen=True)
+class Stack:
+    """One board stack, ordered bottom-to-top."""
+
+    pos: TilePointer
+    pieces: tuple[Piece, ...]
+
+
+@dataclass(frozen=True)
+class Resume:
+    """Server -> client: full game state after a successful reconnect."""
+
+    color: Player
+    opponent: str
+    current: Player
+    result: GameResult
+    white_turns: int
+    black_turns: int
+    stacks: tuple[Stack, ...] = ()
+
+
+Command = (
+    Login | Reconnect | PlaceCommand | MoveCommand | Rematch | Leave | ListRequest | Ack
+)
 
 # Server -> client messages (not sent by the client).
-ServerMessage = Ack | Ping | Reject | Start | Over | LobbyStatus | Lobbies
+ServerMessage = Ack | Ping | Reject | Start | Over | Resume | LobbyStatus | Lobbies
 
 IncomingMessage = Command | ServerMessage

@@ -5,6 +5,7 @@
 #include <hive/game.hpp>
 #include <hive/types.hpp>
 #include <nanobind/nanobind.h>
+#include <utility>
 #include <utils/match.hpp>
 #include <vector>
 
@@ -12,6 +13,7 @@ namespace nb = nanobind;
 
 namespace {
 
+using hive::Board;
 using hive::Coordinate;
 using hive::Game;
 using hive::GameResult;
@@ -51,6 +53,13 @@ TilePointer read_tile(const nb::object &value) {
   return {
       .p = read_int<Coordinate>(value.attr("p"), "p"),
       .q = read_int<Coordinate>(value.attr("q"), "q"),
+  };
+}
+
+Piece read_piece(const nb::object &value) {
+  return {
+      .kind = read_enum<PieceKind>(value.attr("kind"), MAX_PIECE_KIND, "kind"),
+      .owner = read_enum<Player>(value.attr("owner"), MAX_PLAYER, "owner"),
   };
 }
 
@@ -285,7 +294,51 @@ NB_MODULE(hive_native, m) {
       .def("pass_if_stuck", &Game::pass_if_stuck)
       .def("clone", &Game::clone)
       .def("reset", &Game::reset)
-      .def("set_result", [](Game &game, const nb::object &result) {
-        game.set_result(read_enum<GameResult>(result, MAX_RESULT, "result"));
-      });
+      .def(
+          "set_result",
+          [](Game &game, const nb::object &result) {
+            game.set_result(
+                read_enum<GameResult>(result, MAX_RESULT, "result")
+            );
+          }
+      )
+      .def_static(
+          "from_snapshot",
+          [](const nb::list &stacks,
+             const nb::object &current_player,
+             const nb::object &result,
+             std::size_t white_turns,
+             std::size_t black_turns) {
+            Board board;
+            for (const auto &raw_stack : stacks) {
+              const auto stack = nb::cast<nb::tuple>(raw_stack);
+              if (stack.size() != 2) {
+                throw nb::value_error(
+                    "each stack must be a (position, pieces) pair"
+                );
+              }
+              const auto pos = read_tile(nb::borrow<nb::object>(stack[0]));
+              for (const auto &raw_piece : nb::cast<nb::list>(stack[1])) {
+                const auto piece =
+                    read_piece(nb::borrow<nb::object>(raw_piece));
+                board.apply_move(
+                    hive::make_placement(pos, piece.kind), piece.owner
+                );
+              }
+            }
+
+            hive::GameSnapshot snapshot{
+                .board = std::move(board),
+                .current = read_enum<Player>(
+                    current_player, MAX_PLAYER, "current_player"
+                ),
+                .result = read_enum<GameResult>(result, MAX_RESULT, "result"),
+            };
+            snapshot.turns.at(static_cast<std::size_t>(Player::White)) =
+                white_turns;
+            snapshot.turns.at(static_cast<std::size_t>(Player::Black)) =
+                black_turns;
+            return Game::from_snapshot(std::move(snapshot));
+          }
+      );
 }

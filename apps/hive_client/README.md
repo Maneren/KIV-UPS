@@ -25,6 +25,13 @@ source of truth for the board and turn state. Local moves are validated by the
 native engine and applied optimistically; the client rolls them back if the
 server rejects them with `REJECT`.
 
+If the TCP connection drops during a lobby or game, the client reconnects
+automatically for up to 25 seconds (the server keeps the session for 30). It
+sends `RECONNECT` with the same nick and lobby, then restores the game from the
+server's `RESUME` snapshot. If the session cannot be resumed, the client returns
+to the lobby picker instead of silently starting a new session or requiring a
+restart.
+
 ## Architecture
 
 Game rules live in C++ (`src/hive`) and are exposed to Python through the

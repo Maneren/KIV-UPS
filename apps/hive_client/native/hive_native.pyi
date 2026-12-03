@@ -27,3 +27,13 @@ class Game:
     def clone(self) -> Game: ...
     def reset(self) -> None: ...
     def set_result(self, result: GameResult, /) -> None: ...
+    @classmethod
+    def from_snapshot(
+        cls,
+        stacks: list[tuple[TilePointer, list[Piece]]],
+        current_player: Player,
+        result: GameResult,
+        white_turns: int,
+        black_turns: int,
+        /,
+    ) -> Game: ...

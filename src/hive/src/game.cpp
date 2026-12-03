@@ -27,6 +27,13 @@ Game::Game(Board board, Player current)
   check_win();
 }
 
+Game Game::from_snapshot(GameSnapshot snapshot) {
+  Game game(std::move(snapshot.board), snapshot.current);
+  game._result = snapshot.result;
+  game._turns = snapshot.turns;
+  return game;
+}
+
 const Board &Game::board() const noexcept { return _board; }
 
 Player Game::current_player() const noexcept { return _current_player; }

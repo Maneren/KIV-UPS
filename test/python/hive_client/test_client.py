@@ -3,8 +3,16 @@
 import socket
 
 import pytest
-from hive_client.domain import Move as DomainMove
-from hive_client.domain import PieceKind, TilePointer
+from hive_client.domain import (
+    GameResult,
+    Piece,
+    PieceKind,
+    Player,
+    TilePointer,
+)
+from hive_client.domain import (
+    Move as DomainMove,
+)
 from hive_client.wire.codec import (
     parse_command,
     serialize,
@@ -19,8 +27,11 @@ from hive_client.wire.messages import (
     MoveCommand,
     Over,
     PlaceCommand,
+    Reconnect,
     Reject,
     Rematch,
+    Resume,
+    Stack,
     Start,
 )
 from hive_client.wire.transport import HiveClient
@@ -80,6 +91,66 @@ def test_serialize_place() -> None:
 def test_serialize_login() -> None:
     wire = serialize(Login(nick="Alice", lobby="lobby"))
     assert wire == "HIVE LOGIN 05Alice 05lobby"
+
+
+def test_parse_reconnect() -> None:
+    cmd = parse_command(["RECONNECT", "05Alice", "05lobby"])
+    assert cmd == Reconnect(nick="Alice", lobby="lobby")
+
+
+def test_parse_resume() -> None:
+    cmd = parse_command(
+        [
+            "RESUME",
+            "W",
+            "03bob",
+            "B",
+            "ONGOING",
+            "1",
+            "0",
+            "01",
+            "0",
+            "0",
+            "01",
+            "Q",
+            "W",
+        ]
+    )
+
+    assert cmd == Resume(
+        color=Player.White,
+        opponent="bob",
+        current=Player.Black,
+        result=GameResult.ONGOING,
+        white_turns=1,
+        black_turns=0,
+        stacks=(
+            Stack(
+                pos=TilePointer(0, 0),
+                pieces=(Piece(PieceKind.Queen, Player.White),),
+            ),
+        ),
+    )
+
+
+def test_parse_resume_finished_with_empty_board() -> None:
+    cmd = parse_command(["RESUME", "B", "05alice", "W", "WHITE", "12", "11", "00"])
+
+    assert isinstance(cmd, Resume)
+    assert cmd.result is GameResult.WHITE_WINS
+    assert cmd.stacks == ()
+    assert cmd.white_turns == 12
+    assert cmd.black_turns == 11
+
+
+def test_parse_resume_rejects_unknown_result() -> None:
+    with pytest.raises(ValueError, match="unknown result"):
+        parse_command(["RESUME", "W", "03bob", "B", "TIED", "0", "0", "00"])
+
+
+def test_serialize_reconnect() -> None:
+    wire = serialize(Reconnect(nick="Alice", lobby="lobby"))
+    assert wire == "HIVE RECONNECT 05Alice 05lobby"
 
 
 def test_serialize_rematch() -> None:

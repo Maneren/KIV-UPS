@@ -1,4 +1,4 @@
-"""Network-session tests driven by a single-client mock server."""
+"""Network-session tests driven by a reconnecting mock server."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 
 import hive_native
 import pytest
-from hive_client.app.network import NetworkGame
+from hive_client.app.network import RECONNECT_WINDOW, NetworkGame
 from hive_client.app.session import ConnectionState
 from hive_client.domain import (
     GameResult,
@@ -19,7 +19,7 @@ from hive_client.domain import (
 )
 from hive_client.ui.status import status_line
 from hive_client.wire.codec import serialize, to_wire_command
-from hive_client.wire.messages import ListRequest
+from hive_client.wire.messages import ListRequest, Reconnect
 from mock_server import MockHiveServer
 
 ORIGIN = TilePointer(0, 0)
@@ -273,16 +273,104 @@ def test_close_during_game_sends_leave(
     server.wait_for_command("HIVE LEAVE")
 
 
-def test_disconnect_sets_error(
+def test_disconnect_reconnects_and_resumes_game(
     server: MockHiveServer,
     network: NetworkGame,
 ) -> None:
-    server.close()
+    start_game(server, network, "W")
+    server.wait_for_command("HIVE ACK")
 
-    poll_until(network, lambda: network.session.state is ConnectionState.ERROR)
+    server.drop_connection()
+    poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
+    assert status_line(network.session_status()) == ("Connection lost: reconnecting...")
 
+    server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
+    server.send_message("HIVE RESUME W 03bob B ONGOING 1 0 01 0 0 01 Q W")
+    poll_until(network, lambda: network.session.state is ConnectionState.PLAYING)
+
+    assert network.controller.local_player is Player.White
+    assert network.session.opponent == "bob"
+    assert network.game.top(ORIGIN) == Piece(PieceKind.Queen, Player.White)
+    assert not network.controller.accepts_input()
+
+    server.send_message("HIVE PLACE 1 0 Q")
+    poll_until(network, network.controller.accepts_input)
+    server.wait_for_command("HIVE ACK")
+
+
+def test_disconnect_in_lobby_reconnects_to_lobby(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    server.drop_connection()
+    poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
+
+    server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
+    server.send_message("HIVE LOBBY WAITING")
+    poll_until(network, lambda: network.session.state is ConnectionState.LOBBY)
+
+    assert status_line(network.session_status()) == ("Lobby demo: waiting for opponent")
+
+
+def test_reconnect_rejection_returns_to_lobby_picker(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    server.drop_connection()
+    poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
+
+    server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
+    server.send_message("HIVE REJECT BAD_STATE")
+    poll_until(network, lambda: network.session.state is ConnectionState.CHOOSING)
+
+    assert network.session.reject_code == "RECONNECT_BAD_STATE"
+    assert status_line(network.session_status()) == (
+        "Could not join lobby (RECONNECT_BAD_STATE)"
+    )
+    assert server.frames.count(server.login_frame("alice", "demo")) == 1
+
+
+def test_reconnect_discards_pending_move(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    move = Move.place(ORIGIN, PieceKind.Queen)
+    assert network.submit_move(move)
+    server.wait_for_command(serialize(to_wire_command(move)))
+
+    server.drop_connection()
+    poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
+    server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
+    server.send_message("HIVE RESUME W 03bob B ONGOING 0 0 00")
+    poll_until(network, lambda: network.session.state is ConnectionState.PLAYING)
+
+    assert network.moves.pending is None
+    assert network.game.stacks() == []
+
+
+def test_reconnect_times_out_without_server() -> None:
+    now = [0.0]
+    with MockHiveServer() as server:
+        network = NetworkGame(
+            server.host,
+            server.port,
+            "alice",
+            "demo",
+            clock=lambda: now[0],
+        )
+        network.connect()
+        server.close()
+
+        poll_until(
+            network,
+            lambda: network.session.state is ConnectionState.RECONNECTING,
+        )
+        now[0] = RECONNECT_WINDOW + 1
+        network.poll()
+
+    assert network.session.state is ConnectionState.ERROR
     assert network.session.error is not None
-    assert status_line(network.session_status()).startswith("Connection error")
 
 
 def test_malformed_frame_sets_error(

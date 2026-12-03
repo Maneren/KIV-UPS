@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from hive_client.domain.game import GameResult
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.moves import Move as MoveRecord
-from hive_client.domain.pieces import PIECE_LETTERS, PieceKind, Player
+from hive_client.domain.pieces import PIECE_LETTERS, Piece, PieceKind, Player
 from hive_client.wire.messages import (
     MAGIC,
     Ack,
@@ -26,8 +27,11 @@ from hive_client.wire.messages import (
     Over,
     Ping,
     PlaceCommand,
+    Reconnect,
     Reject,
     Rematch,
+    Resume,
+    Stack,
     Start,
 )
 
@@ -47,6 +51,13 @@ _LETTER_TO_KIND: dict[str, PieceKind] = {
 }
 
 _COLOUR_TO_PLAYER: dict[str, Player] = {"W": Player.White, "B": Player.Black}
+
+_KEYWORD_TO_RESULT: dict[str, GameResult] = {
+    "ONGOING": GameResult.ONGOING,
+    "WHITE": GameResult.WHITE_WINS,
+    "BLACK": GameResult.BLACK_WINS,
+    "DRAW": GameResult.DRAW,
+}
 
 #: Width of the decimal length prefix on LOGIN nick and lobby fields.
 NAME_LENGTH_WIDTH = 2
@@ -119,6 +130,12 @@ def _parse_login(rest: list[str]) -> Login:
     return Login(nick=nick, lobby=lobby)
 
 
+def _parse_reconnect(rest: list[str]) -> Reconnect:
+    nick, i = _read_nick_or_lobby(rest, 0)
+    lobby, _ = _read_nick_or_lobby(rest, i)
+    return Reconnect(nick=nick, lobby=lobby)
+
+
 def _parse_place(rest: list[str]) -> PlaceCommand:
     p, q = int(rest[0]), int(rest[1])
     return PlaceCommand(p=p, q=q, piece=piece_kind_from_letter(rest[2]))
@@ -162,6 +179,54 @@ def _parse_lobbies(rest: list[str]) -> Lobbies:
     return Lobbies(entries=entries)
 
 
+def _player(code: str) -> Player:
+    player = player_from_colour(code)
+    if player is None:
+        raise ValueError(f"unknown colour: {code!r}")
+    return player
+
+
+def _result(keyword: str) -> GameResult:
+    try:
+        return _KEYWORD_TO_RESULT[keyword]
+    except KeyError as exc:
+        raise ValueError(f"unknown result: {keyword!r}") from exc
+
+
+def _parse_resume(rest: list[str]) -> Resume:
+    i = 0
+    color = _player(rest[i])
+    opponent, i = _read_nick_or_lobby(rest, i + 1)
+    current = _player(rest[i])
+    result = _result(rest[i + 1])
+    white_turns = int(rest[i + 2])
+    black_turns = int(rest[i + 3])
+    stack_count = int(rest[i + 4])
+    i += 5
+
+    stacks: list[Stack] = []
+    for _ in range(stack_count):
+        p, q = int(rest[i]), int(rest[i + 1])
+        piece_count = int(rest[i + 2])
+        i += 3
+        pieces: list[Piece] = []
+        for _ in range(piece_count):
+            kind = piece_kind_from_letter(rest[i])
+            pieces.append(Piece(kind, _player(rest[i + 1])))
+            i += 2
+        stacks.append(Stack(pos=TilePointer(p, q), pieces=tuple(pieces)))
+
+    return Resume(
+        color=color,
+        opponent=opponent,
+        current=current,
+        result=result,
+        white_turns=white_turns,
+        black_turns=black_turns,
+        stacks=tuple(stacks),
+    )
+
+
 _NO_ARGUMENT_COMMANDS: dict[str, Callable[[], IncomingMessage]] = {
     "REMATCH": Rematch,
     "LEAVE": Leave,
@@ -172,6 +237,8 @@ _NO_ARGUMENT_COMMANDS: dict[str, Callable[[], IncomingMessage]] = {
 
 _PARSERS: dict[str, Callable[[list[str]], IncomingMessage]] = {
     "LOGIN": _parse_login,
+    "RECONNECT": _parse_reconnect,
+    "RESUME": _parse_resume,
     "PLACE": _parse_place,
     "MOVE": _parse_move,
     "REJECT": _parse_reject,
@@ -226,6 +293,8 @@ def serialize(cmd: Command) -> str:
     match cmd:
         case Login():
             return _serialize_login(cmd)
+        case Reconnect():
+            return _serialize_reconnect(cmd)
         case PlaceCommand():
             return _serialize_place(cmd)
         case MoveCommand():
@@ -238,6 +307,10 @@ def serialize(cmd: Command) -> str:
 
 def _serialize_login(cmd: Login) -> str:
     return f"{MAGIC} LOGIN {_name_field(cmd.nick)} {_name_field(cmd.lobby)}"
+
+
+def _serialize_reconnect(cmd: Reconnect) -> str:
+    return f"{MAGIC} RECONNECT {_name_field(cmd.nick)} {_name_field(cmd.lobby)}"
 
 
 def _name_field(name: str) -> str:

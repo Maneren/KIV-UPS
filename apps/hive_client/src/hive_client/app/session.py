@@ -22,6 +22,7 @@ class ConnectionState(Enum):
     LOBBY = auto()
     PLAYING = auto()
     FINISHED = auto()
+    RECONNECTING = auto()
     ERROR = auto()
 
 

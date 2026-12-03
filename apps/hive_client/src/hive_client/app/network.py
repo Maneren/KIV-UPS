@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import contextlib
+import time
+from collections.abc import Callable
 
 import hive_native
 
@@ -34,17 +36,39 @@ from hive_client.wire.messages import (
     Over,
     Ping,
     PlaceCommand,
+    Reconnect,
     Reject,
+    Resume,
     Start,
 )
 from hive_client.wire.transport import DEFAULT_CONNECT_TIMEOUT, HiveClient
 
-__all__ = ["NetworkGame"]
+__all__ = [
+    "RECONNECT_CONNECT_TIMEOUT",
+    "RECONNECT_INTERVAL",
+    "RECONNECT_WINDOW",
+    "NetworkGame",
+]
+
+#: Stay inside the server's 30-second grace period with margin for latency.
+RECONNECT_WINDOW = 25.0
+RECONNECT_INTERVAL = 1.0
+RECONNECT_MAX_INTERVAL = 4.0
+RECONNECT_CONNECT_TIMEOUT = 1.0
 
 _WINNER_RESULT = {
     Player.White: GameResult.WHITE_WINS,
     Player.Black: GameResult.BLACK_WINS,
 }
+
+_RESUMABLE_STATES = frozenset(
+    {
+        ConnectionState.CONNECTING,
+        ConnectionState.LOBBY,
+        ConnectionState.PLAYING,
+        ConnectionState.FINISHED,
+    }
+)
 
 
 class NetworkGame:
@@ -56,7 +80,7 @@ class NetworkGame:
     remains the single source of truth for the board and turn state.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         host: str,
         port: int,
@@ -64,6 +88,7 @@ class NetworkGame:
         lobby: str | None,
         *,
         client: HiveClient | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Create a session for ``nick``, optionally in ``lobby``."""
         self.nick = nick
@@ -76,6 +101,10 @@ class NetworkGame:
             can_act=self._input_open,
         )
         self._closed = False
+        self._clock = clock
+        self._reconnect_started: float | None = None
+        self._next_attempt_at = 0.0
+        self._awaiting_reconnect = False
 
     @property
     def game(self) -> hive_native.Game:
@@ -132,11 +161,17 @@ class NetworkGame:
         """Drain available server messages without blocking the render loop."""
         if self.session.state is ConnectionState.ERROR:
             return
+        if self.session.state is ConnectionState.RECONNECTING:
+            self._service_reconnect(timeout)
+            return
 
         try:
             messages = self.client.poll(timeout)
-        except (ConnectionError, OSError, ValueError) as exc:
+        except ValueError as exc:
             self.session.fail(str(exc))
+            return
+        except (ConnectionError, OSError) as exc:
+            self._transport_failed(str(exc))
             return
 
         for message in messages:
@@ -183,7 +218,7 @@ class NetworkGame:
         try:
             self.client.send(command)
         except (OSError, RuntimeError) as exc:
-            self.session.fail(f"send failed: {exc}")
+            self._transport_failed(f"send failed: {exc}")
             return False
         return True
 
@@ -191,6 +226,9 @@ class NetworkGame:
         match message:
             case Start():
                 self._start(message)
+                self._send(Ack())
+            case Resume():
+                self._resume(message)
                 self._send(Ack())
             case PlaceCommand() | MoveCommand():
                 self.moves.receive(self.game, to_domain_move(message))
@@ -225,7 +263,37 @@ class NetworkGame:
         self.game.reset()
         self.moves.reset()
 
+    def _resume(self, message: Resume) -> None:
+        self.controller.set_local_player(message.color)
+        self.session.opponent = message.opponent
+        self.session.awaiting_join = False
+        self.session.end_reason = None
+        self.session.reject_code = None
+        self.session.error = None
+        self.moves.reset()
+
+        stacks = [(stack.pos, list(stack.pieces)) for stack in message.stacks]
+        self.controller.replace_game(
+            hive_native.Game.from_snapshot(
+                stacks,
+                message.current,
+                message.result,
+                message.white_turns,
+                message.black_turns,
+            )
+        )
+        self.session.state = (
+            ConnectionState.PLAYING
+            if message.result is GameResult.ONGOING
+            else ConnectionState.FINISHED
+        )
+        self._finish_reconnect()
+
     def _reject(self, code: str) -> None:
+        if self.session.state is ConnectionState.RECONNECTING:
+            self._reconnect_failed(code)
+            return
+
         self.session.reject_code = code
         if self.session.awaiting_join:
             self.session.awaiting_join = False
@@ -250,5 +318,110 @@ class NetworkGame:
         self.session.lobby_status = message.state
         self.session.lobby_count = message.count
         self.session.awaiting_join = False
-        if self.session.state is ConnectionState.CONNECTING:
+        if self.session.state in (
+            ConnectionState.CONNECTING,
+            ConnectionState.RECONNECTING,
+        ):
             self.session.state = ConnectionState.LOBBY
+            self._finish_reconnect()
+
+    def _transport_failed(self, message: str) -> None:
+        if self._closed:
+            return
+        if self.session.lobby is not None and self.session.state in _RESUMABLE_STATES:
+            self._begin_reconnect()
+            return
+        self.session.fail(message)
+
+    def _begin_reconnect(self) -> None:
+        if self._closed or self.session.lobby is None:
+            return
+        if self.session.state is ConnectionState.RECONNECTING:
+            return
+
+        self.client.close()
+        self.moves.reset()
+        self.session.state = ConnectionState.RECONNECTING
+        self.session.error = None
+        self.session.reject_code = None
+        self._reconnect_started = self._clock()
+        self._next_attempt_at = self._reconnect_started
+        self._awaiting_reconnect = False
+        self._attempt_reconnect()
+
+    def _service_reconnect(self, timeout: float) -> None:
+        now = self._clock()
+        if (
+            self._reconnect_started is not None
+            and now - self._reconnect_started >= RECONNECT_WINDOW
+        ):
+            self._reconnect_failed("TIMEOUT")
+            return
+
+        if not self._awaiting_reconnect:
+            if now < self._next_attempt_at:
+                return
+            self._attempt_reconnect()
+            return
+
+        try:
+            messages = self.client.poll(timeout)
+        except ValueError as exc:
+            self.session.fail(str(exc))
+            return
+        except (ConnectionError, OSError) as exc:
+            self.client.close()
+            self._awaiting_reconnect = False
+            self._schedule_attempt(str(exc))
+            return
+
+        for message in messages:
+            self._handle(message)
+
+    def _attempt_reconnect(self) -> None:
+        assert self.session.lobby is not None
+        try:
+            self.client.connect(RECONNECT_CONNECT_TIMEOUT)
+            self.client.send(Reconnect(nick=self.nick, lobby=self.session.lobby))
+        except (OSError, RuntimeError) as exc:
+            self.client.close()
+            self._schedule_attempt(str(exc))
+            return
+
+        self._awaiting_reconnect = True
+
+    def _schedule_attempt(self, message: str) -> None:
+        if self._reconnect_started is None:
+            self.session.fail(message)
+            return
+
+        elapsed = self._clock() - self._reconnect_started
+        if elapsed >= RECONNECT_WINDOW:
+            self._reconnect_failed("TIMEOUT")
+            return
+
+        delay = min(
+            RECONNECT_INTERVAL * (2 ** min(int(elapsed), 8)),
+            RECONNECT_MAX_INTERVAL,
+        )
+        self._next_attempt_at = self._clock() + delay
+
+    def _finish_reconnect(self) -> None:
+        self._reconnect_started = None
+        self._awaiting_reconnect = False
+
+    def _reconnect_failed(self, reason: str) -> None:
+        self._finish_reconnect()
+        self.moves.reset()
+        self.session.lobby = None
+        self.session.opponent = None
+        self.session.end_reason = None
+        self.session.error = None
+
+        if not self.client.connected:
+            self.session.fail(f"reconnect failed ({reason})")
+            return
+
+        self.session.reject_code = f"RECONNECT_{reason}"
+        self.session.state = ConnectionState.CHOOSING
+        self.refresh_lobbies()

@@ -17,10 +17,19 @@ enum class GameResult : std::uint8_t {
   Draw = 3,
 };
 
+struct GameSnapshot {
+  Board board;
+  Player current{Player::White};
+  GameResult result{GameResult::Ongoing};
+  std::array<std::size_t, 2> turns{};
+};
+
 class Game {
 public:
   Game();
   explicit Game(Board board, Player current = Player::White);
+
+  [[nodiscard]] static Game from_snapshot(GameSnapshot snapshot);
 
   [[nodiscard]] const Board &board() const noexcept;
   [[nodiscard]] Player current_player() const noexcept;
