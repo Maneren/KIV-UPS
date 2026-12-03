@@ -160,8 +160,8 @@ Deliveries LobbyManager::play(
 LobbyManager::Member *
 LobbyManager::find_member(Lobby &lobby, const Client *client) {
   const auto found =
-      std::ranges::find_if(lobby.members, [client](const Member &member) {
-        return member.client.get() == client;
+      std::ranges::find(lobby.members, client, [](const Member &member) {
+        return member.client.get();
       });
   return found == lobby.members.end() ? nullptr : &*found;
 }
@@ -196,8 +196,10 @@ Deliveries LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
   log::debug("Listing {} open lobbies", entries.size());
   std::ranges::sort(entries, {}, &proto::LobbyEntry::name);
   return {
-      {.recipient = client,
-       .message = proto::LobbyList{.entries = std::move(entries)}}
+      {
+          .recipient = client,
+          .message = proto::LobbyList{.entries = std::move(entries)},
+      },
   };
 }
 
@@ -243,8 +245,8 @@ std::optional<Deliveries> LobbyManager::detach(const Client &client) {
   }
 
   auto &lobby = lobby_it->second;
-  const auto pos = std::ranges::find_if(lobby.members, [&client](auto &entry) {
-    return entry.client.get() == &client;
+  const auto pos = std::ranges::find(lobby.members, &client, [](auto &entry) {
+    return entry.client.get();
   });
   if (pos == lobby.members.end()) {
     return Deliveries{};

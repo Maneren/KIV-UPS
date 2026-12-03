@@ -40,7 +40,7 @@ std::string wire_line(const std::string &frame) {
 class SocketClient : public Client {
 public:
   SocketClient(net::TcpStream stream, net::SocketAddr address)
-      : stream_(std::move(stream)), address_(std::move(address)) {}
+      : stream_(std::move(stream)), address_(address) {}
 
   [[nodiscard]] std::string name() const override {
     return std::format("{}", address_);

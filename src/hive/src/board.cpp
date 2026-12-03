@@ -71,8 +71,8 @@ std::set<TilePointer> Board::tiles_around_hive() const {
 }
 
 std::optional<TilePointer> Board::find_top(Piece piece) const {
-  const auto it = ranges::find_if(data, [piece](const auto &entry) {
-    return entry.second.back() == piece;
+  const auto it = ranges::find(data, piece, [](const auto &entry) {
+    return entry.second.back();
   });
   if (it == data.end()) {
     return std::nullopt;
