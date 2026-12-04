@@ -10,6 +10,7 @@
 #include <net/tcp_iostream.hpp>
 #include <proto/message.hpp>
 #include <server/ack_tracker.hpp>
+#include <server/error_tracker.hpp>
 #include <server/lobby.hpp>
 #include <server/log.hpp>
 #include <server/server.hpp>
@@ -19,6 +20,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <utils/control.hpp>
 #include <utils/match.hpp>
 #include <utils/serde.hpp>
 #include <variant>
@@ -190,8 +192,18 @@ void Server::handle_client(
     deliver(acks_, dispatch(lobbies_, acks_, client, message));
   };
 
+  // Returns Break when the client has sent too many erroneous messages and
+  // must be disconnected.
   const auto on_error = [&](const proto::RejectCode &reject) {
     deliver(acks_, {{.recipient = client, .message = proto::Reject{reject}}});
+    if (errors_.record(*client) == watchdog::ErrorTracker::Limit::Exceeded) {
+      log::warn(
+          "{}: too many erroneous messages, disconnecting", client->name()
+      );
+      client->close();
+      return utils::ControlFlow::Break;
+    }
+    return utils::ControlFlow::Continue;
   };
 
   std::string line;
@@ -209,18 +221,23 @@ void Server::handle_client(
 
     if (line.size() == proto::MAX_LINE) {
       log::warn("{}: too long input, rejecting", client->name());
-      on_error(proto::RejectCode::BadSyntax);
+      if (on_error(proto::RejectCode::BadSyntax) == utils::ControlFlow::Break) {
+        break;
+      }
     } else if (auto message = serde::deserialize<proto::Message>(line)) {
       on_message(line, *message);
     } else {
       log::warn("{}: malformed input, rejecting", client->name());
-      on_error(proto::RejectCode::BadSyntax);
+      if (on_error(proto::RejectCode::BadSyntax) == utils::ControlFlow::Break) {
+        break;
+      }
     }
   }
 
   log::debug("EOF from {}", address);
   heartbeat_.disconnect(*client);
   acks_.forget(*client);
+  errors_.forget(*client);
   deliver(acks_, lobbies_.handle_disconnect(client));
   log::info("Connection closed from {}", address);
 }
