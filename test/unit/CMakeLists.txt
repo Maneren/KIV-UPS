@@ -44,6 +44,7 @@ create_test_executable(
     server_tests
     SOURCES
         server/lobby_tests.cpp
+        server/delivery_tests.cpp
         server/ack_tracker_tests.cpp
         server/error_tracker_tests.cpp
         server/heartbeat_tests.cpp

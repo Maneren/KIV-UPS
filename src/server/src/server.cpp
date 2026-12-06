@@ -97,7 +97,11 @@ Deliveries dispatch(
         return lobbies.handle_login(client, login);
       },
       [&](const proto::Reconnect &reconnect) {
-        return lobbies.handle_reconnect(client, reconnect);
+        auto outcome = lobbies.handle_reconnect(client, reconnect);
+        if (outcome.superseded) {
+          outcome.superseded->close();
+        }
+        return std::move(outcome.deliveries);
       },
       [&](const proto::Ack & /*ack*/) {
         acks.acknowledge(*client);

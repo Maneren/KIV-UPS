@@ -113,42 +113,42 @@ Deliveries LobbyManager::handle_login(
   return out;
 }
 
-Deliveries LobbyManager::handle_reconnect(
+ReconnectOutcome LobbyManager::handle_reconnect(
     const std::shared_ptr<Client> &client, const proto::Reconnect &reconnect
 ) {
   const std::scoped_lock lock(mutex_);
 
   if (connections_.contains(client.get())) {
-    return reject(client, proto::RejectCode::BadState);
+    return {.deliveries = reject(client, proto::RejectCode::BadState), .superseded = {}};
   }
 
   const auto found = sessions_.find(reconnect.nick);
   if (found == sessions_.end()) {
-    return reject(client, proto::RejectCode::BadState);
+    return {.deliveries = reject(client, proto::RejectCode::BadState), .superseded = {}};
   }
 
   const auto &session = found->second;
   if (session->lobby != reconnect.lobby) {
-    return reject(client, proto::RejectCode::BadState);
+    return {.deliveries = reject(client, proto::RejectCode::BadState), .superseded = {}};
   }
 
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end() ||
       find_member(lobby_it->second, session.get()) == nullptr) {
     sessions_.erase(found);
-    return reject(client, proto::RejectCode::BadState);
+    return {.deliveries = reject(client, proto::RejectCode::BadState), .superseded = {}};
   }
 
+  std::shared_ptr<Client> superseded;
   if (auto *connected = std::get_if<Connected>(&session->presence)) {
-    const auto old = connected->client;
-    if (old.get() == client.get()) {
-      return reject(client, proto::RejectCode::BadState);
+    if (connected->client.get() == client.get()) {
+      return {.deliveries = reject(client, proto::RejectCode::BadState), .superseded = {}};
     }
-    connections_.erase(old.get());
+    superseded = connected->client;
+    connections_.erase(superseded.get());
     log::warn(
         "Connection for '{}' taken over by {}", session->nick, client->name()
     );
-    old->close();
   }
 
   session->presence = Connected{.client = client};
@@ -160,22 +160,31 @@ Deliveries LobbyManager::handle_reconnect(
         "{} reconnected to waiting lobby '{}'", session->nick, lobby.name
     );
     return {
-        {
-            .recipient = client,
-            .message = proto::LobbyStatus{
-                .state = proto::LobbyState::Waiting,
-                .position = std::nullopt,
+        .deliveries =
+            {
+                {
+                    .recipient = client,
+                    .message =
+                        proto::LobbyStatus{
+                            .state = proto::LobbyState::Waiting,
+                            .position = std::nullopt,
+                        },
+                },
             },
-        },
+        .superseded = std::move(superseded),
     };
   }
 
   log::info("{} reconnected to lobby '{}'", session->nick, lobby.name);
   return {
-      {
-          .recipient = client,
-          .message = resume_message(*session, lobby),
-      },
+      .deliveries =
+          {
+              {
+                  .recipient = client,
+                  .message = resume_message(*session, lobby),
+              },
+          },
+      .superseded = std::move(superseded),
   };
 }
 

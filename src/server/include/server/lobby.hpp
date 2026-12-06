@@ -18,6 +18,13 @@
 
 namespace server {
 
+// A reconnect may supersede a live connection. Closing is deferred to the
+// caller so the lobby lock is never held during transport I/O.
+struct ReconnectOutcome {
+  Deliveries deliveries;
+  std::shared_ptr<Client> superseded;
+};
+
 // Direct-join lobbies: the first player waits, the second starts the game.
 class LobbyManager {
 public:
@@ -31,7 +38,7 @@ public:
   Deliveries handle_login(
       const std::shared_ptr<Client> &client, const proto::Login &login
   );
-  Deliveries handle_reconnect(
+  ReconnectOutcome handle_reconnect(
       const std::shared_ptr<Client> &client, const proto::Reconnect &reconnect
   );
   Deliveries handle_place(
@@ -41,11 +48,9 @@ public:
   handle_move(const std::shared_ptr<Client> &client, const proto::Move &move);
   Deliveries handle_leave(const std::shared_ptr<Client> &client);
   Deliveries handle_disconnect(
-      const std::shared_ptr<Client> &client,
-      TimePoint now = Clock::now()
+      const std::shared_ptr<Client> &client, TimePoint now = Clock::now()
   );
-  Deliveries
-  expire_disconnected(TimePoint now = Clock::now());
+  Deliveries expire_disconnected(TimePoint now = Clock::now());
   Deliveries handle_list(const std::shared_ptr<Client> &client);
 
 private:

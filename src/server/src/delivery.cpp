@@ -1,5 +1,8 @@
 #include <server/delivery.hpp>
 
+#include <exception>
+#include <server/log.hpp>
+
 namespace server {
 
 bool requires_ack(const proto::Message &message) {
@@ -17,7 +20,20 @@ void deliver(watchdog::AckTracker &acks, const Deliveries &deliveries) {
     if (requires_ack(message)) {
       acks.expect(*recipient, now);
     }
-    recipient->send(message);
+
+    try {
+      recipient->send(message);
+    } catch (const std::exception &e) {
+      log::warn("Failed to send to {}: {}", recipient->name(), e.what());
+      acks.forget(*recipient);
+      try {
+        recipient->close();
+      } catch (const std::exception &close_error) {
+        log::debug(
+            "Failed to close {}: {}", recipient->name(), close_error.what()
+        );
+      }
+    }
   }
 }
 

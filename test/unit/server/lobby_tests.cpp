@@ -57,7 +57,11 @@ public:
 
   void
   handle_reconnect(const SeatPtr &seat, const proto::Reconnect &reconnect) {
-    record(manager_.handle_reconnect(seat, reconnect));
+    auto outcome = manager_.handle_reconnect(seat, reconnect);
+    if (outcome.superseded) {
+      outcome.superseded->close();
+    }
+    record(std::move(outcome.deliveries));
   }
 
   void handle_leave(const SeatPtr &seat) {
