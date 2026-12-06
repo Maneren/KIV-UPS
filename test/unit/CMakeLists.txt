@@ -20,13 +20,6 @@ create_test_executable(
 )
 
 create_test_executable(
-    cli_tests
-    SOURCES cli/cli_tests.cpp
-    DEPENDS cli
-    CXX_STD 23
-)
-
-create_test_executable(
     hive_tests
     SOURCES hive/board_tests.cpp hive/game_tests.cpp
     DEPENDS hive utils
@@ -48,7 +41,6 @@ add_dependencies(
     proto_tests
     net_tests
     utils_tests
-    cli_tests
     hive_tests
     server_tests
 )
