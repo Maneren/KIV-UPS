@@ -49,7 +49,7 @@ AckTracker::check_and_mark_afk(TimePoint now) {
       !pending.deadlines.empty() && pending.deadlines.front() <= now &&
       afk_.insert(client).second
     ) {
-      log::warn(
+      log::info(
         "{} is AFK: no ACK within {}s", client->name(), TIMEOUT.count()
       );
       overdue.push_back(pending.client);

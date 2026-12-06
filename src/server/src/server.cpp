@@ -155,13 +155,18 @@ Server::~Server() {
 
 void Server::reap_workers() {
   const std::scoped_lock lock(workers_mutex_);
-  std::erase_if(workers_, [](Worker &worker) {
+  std::size_t counter = 0;
+  std::erase_if(workers_, [&counter](Worker &worker) {
     if (!worker.done->load()) {
       return false;
     }
     worker.thread.join();
+    counter++;
     return true;
   });
+  if (counter > 0) {
+    log::debug("Reaped {} workers", counter);
+  }
 }
 
 void Server::watchdog(const std::stop_token &stop) {
@@ -214,7 +219,7 @@ void Server::accept_loop() {
     }
 
     auto &[stream, address] = *connection;
-    const auto done = std::make_shared<std::atomic<bool>>(false);
+    auto done = std::make_shared<std::atomic<bool>>(false);
     std::jthread worker(
       [this, stream = std::move(stream), address, done] mutable {
         try {
@@ -229,7 +234,7 @@ void Server::accept_loop() {
     );
 
     const std::scoped_lock lock(workers_mutex_);
-    workers_.push_back({.thread = std::move(worker), .done = done});
+    workers_.emplace_back(std::move(worker), std::move(done));
   }
 }
 
