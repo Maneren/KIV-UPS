@@ -6,7 +6,7 @@
 #include <net/listener.hpp>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
-#include <server/client.hpp>
+#include <server/connection.hpp>
 #include <server/lobby.hpp>
 #include <stop_token>
 #include <thread>
@@ -35,7 +35,7 @@ private:
   void accept_loop();
   void watchdog(const std::stop_token &stop);
   void handle_client(net::TcpStream stream, const net::SocketAddr &address);
-  void serve(const std::shared_ptr<Client> &client, net::TcpStream &stream);
+  void serve(const std::shared_ptr<Connection> &connection);
   void reap_workers();
 
   net::TcpListener listener_;

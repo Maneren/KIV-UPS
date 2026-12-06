@@ -1,7 +1,7 @@
 #pragma once
 
 #include <proto/message.hpp>
-#include <server/client.hpp>
+#include <server/connection.hpp>
 #include <server/connection_registry.hpp>
 
 namespace server {

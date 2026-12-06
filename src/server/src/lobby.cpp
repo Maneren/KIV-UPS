@@ -4,7 +4,7 @@
 #include <hive/types.hpp>
 #include <memory>
 #include <proto/message.hpp>
-#include <server/client.hpp>
+#include <server/connection.hpp>
 #include <server/lobby.hpp>
 #include <server/session.hpp>
 #include <string_view>

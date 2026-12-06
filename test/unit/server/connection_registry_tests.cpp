@@ -3,8 +3,8 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <proto/message.hpp>
-#include <server/client.hpp>
 #include <server/clock.hpp>
+#include <server/connection.hpp>
 #include <server/connection_registry.hpp>
 #include <server/session.hpp>
 #include <string>
@@ -12,11 +12,18 @@
 namespace {
 
 // Identity only: the registry never sends to clients.
-class Seat : public server::Client {
+class Seat : public server::Connection {
 public:
-  [[nodiscard]] std::string name() const override { return "seat"; }
+  [[nodiscard]] std::string_view name() const override { return "seat"; }
 
-  void send(const proto::Message & /*message*/) override {}
+  net::error::result<void> send(std::string_view /*frame*/) override {
+    return {};
+  }
+  void close() override {}
+
+  server::ReadResult read_frame(std::size_t /*max_size*/) override {
+    return server::Closed{};
+  }
 };
 
 using server::watchdog::ConnectionRegistry;
@@ -268,6 +275,7 @@ TEST(ConnectionRegistryTest, SessionCanBeAttachedAndDetached) {
     .nick = "alice",
     .lobby = "demo",
     .client = alice,
+    .disconnected_since = {},
   });
 
   connections.attach_session(alice, session);

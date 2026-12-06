@@ -4,8 +4,8 @@
 #include <memory>
 #include <mutex>
 #include <proto/message.hpp>
-#include <server/client.hpp>
 #include <server/clock.hpp>
+#include <server/connection.hpp>
 #include <server/log.hpp>
 #include <server/session.hpp>
 #include <utility>
@@ -13,24 +13,24 @@
 
 namespace server::watchdog {
 
-ConnectionRegistry::Connection &
-ConnectionRegistry::entry(const std::shared_ptr<Client> &client) {
+ConnectionRegistry::Entry &
+ConnectionRegistry::entry(const std::shared_ptr<Connection> &client) {
   auto &connection = connections_[client.get()];
   connection.client = client;
   return connection;
 }
 
 void ConnectionRegistry::connect(
-  const std::shared_ptr<Client> &client, TimePoint now
+  const std::shared_ptr<Connection> &client, TimePoint now
 ) {
   const std::scoped_lock lock(mutex_);
   auto &connection = connections_[client.get()];
-  connection = Connection{};
+  connection = Entry{};
   connection.client = client;
   connection.last_received = now;
 }
 
-void ConnectionRegistry::touch(const Client &client, TimePoint now) {
+void ConnectionRegistry::touch(const Connection &client, TimePoint now) {
   const std::scoped_lock lock(mutex_);
   const auto connection = connections_.find(&client);
   if (connection == connections_.end()) {
@@ -40,15 +40,15 @@ void ConnectionRegistry::touch(const Client &client, TimePoint now) {
   connection->second.pinged = false;
 }
 
-void ConnectionRegistry::remove(const Client &client) {
+void ConnectionRegistry::remove(const Connection &client) {
   const std::scoped_lock lock(mutex_);
   connections_.erase(&client);
 }
 
-std::vector<std::shared_ptr<Client>> ConnectionRegistry::clients() const {
+std::vector<std::shared_ptr<Connection>> ConnectionRegistry::clients() const {
   const std::scoped_lock lock(mutex_);
 
-  std::vector<std::shared_ptr<Client>> out;
+  std::vector<std::shared_ptr<Connection>> out;
   out.reserve(connections_.size());
   for (const auto &connection : connections_) {
     out.push_back(connection.second.client);
@@ -71,13 +71,13 @@ Deliveries ConnectionRegistry::due_pings(TimePoint now) {
 }
 
 void ConnectionRegistry::expect(
-  const std::shared_ptr<Client> &client, TimePoint now
+  const std::shared_ptr<Connection> &client, TimePoint now
 ) {
   const std::scoped_lock lock(mutex_);
   entry(client).ack_deadlines.push_back(now + ACK_TIMEOUT);
 }
 
-void ConnectionRegistry::acknowledge(const Client &client) {
+void ConnectionRegistry::acknowledge(const Connection &client) {
   const std::scoped_lock lock(mutex_);
 
   const auto connection = connections_.find(&client);
@@ -97,7 +97,7 @@ void ConnectionRegistry::acknowledge(const Client &client) {
   }
 }
 
-void ConnectionRegistry::forget_acks(const Client &client) {
+void ConnectionRegistry::forget_acks(const Connection &client) {
   const std::scoped_lock lock(mutex_);
   const auto connection = connections_.find(&client);
   if (connection == connections_.end()) {
@@ -107,11 +107,11 @@ void ConnectionRegistry::forget_acks(const Client &client) {
   connection->second.afk = false;
 }
 
-std::vector<std::shared_ptr<Client>>
+std::vector<std::shared_ptr<Connection>>
 ConnectionRegistry::check_and_mark_afk(TimePoint now) {
   const std::scoped_lock lock(mutex_);
 
-  std::vector<std::shared_ptr<Client>> overdue;
+  std::vector<std::shared_ptr<Connection>> overdue;
   for (auto &[key, connection] : connections_) {
     if (
       !connection.ack_deadlines.empty() &&
@@ -129,13 +129,13 @@ ConnectionRegistry::check_and_mark_afk(TimePoint now) {
   return overdue;
 }
 
-bool ConnectionRegistry::is_afk(const Client &client) const {
+bool ConnectionRegistry::is_afk(const Connection &client) const {
   const std::scoped_lock lock(mutex_);
   const auto connection = connections_.find(&client);
   return connection != connections_.end() && connection->second.afk;
 }
 
-bool ConnectionRegistry::record_error(const Client &client, TimePoint now) {
+bool ConnectionRegistry::record_error(const Connection &client, TimePoint now) {
   const std::scoped_lock lock(mutex_);
 
   auto &errors = connections_[&client].errors;
@@ -149,21 +149,21 @@ bool ConnectionRegistry::record_error(const Client &client, TimePoint now) {
 }
 
 void ConnectionRegistry::attach_session(
-  const std::shared_ptr<Client> &client, std::shared_ptr<Session> session
+  const std::shared_ptr<Connection> &client, std::shared_ptr<Session> session
 ) {
   const std::scoped_lock lock(mutex_);
   entry(client).session = std::move(session);
 }
 
 std::shared_ptr<Session>
-ConnectionRegistry::session_of(const Client &client) const {
+ConnectionRegistry::session_of(const Connection &client) const {
   const std::scoped_lock lock(mutex_);
   const auto connection = connections_.find(&client);
   return connection == connections_.end() ? nullptr
                                           : connection->second.session;
 }
 
-void ConnectionRegistry::detach_session(const Client &client) {
+void ConnectionRegistry::detach_session(const Connection &client) {
   const std::scoped_lock lock(mutex_);
   const auto connection = connections_.find(&client);
   if (connection == connections_.end()) {

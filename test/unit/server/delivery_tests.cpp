@@ -1,32 +1,44 @@
 #include <chrono>
+#include <expected>
 #include <gtest/gtest.h>
 #include <hive/types.hpp>
 #include <memory>
+#include <net/error.hpp>
 #include <proto/message.hpp>
-#include <server/client.hpp>
 #include <server/clock.hpp>
+#include <server/connection.hpp>
 #include <server/connection_registry.hpp>
 #include <server/delivery.hpp>
-#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <utils/serde.hpp>
 #include <variant>
 #include <vector>
 
 namespace {
 
-class Seat : public server::Client {
+class Seat : public server::Connection {
 public:
   explicit Seat(std::string name, bool fails = false)
       : name_(std::move(name)), fails_(fails) {}
 
-  [[nodiscard]] std::string name() const override { return name_; }
+  [[nodiscard]] std::string_view name() const override { return name_; }
 
-  void send(const proto::Message &message) override {
+  net::error::result<void> send(std::string_view frame) override {
     if (fails_) {
-      throw std::runtime_error("write failed");
+      return std::unexpected(net::error::Os{});
     }
-    messages.push_back(message);
+    auto message = serde::deserialize<proto::Message>(frame);
+    if (!message) {
+      return std::unexpected(net::error::Os{});
+    }
+    messages.push_back(std::move(*message));
+    return {};
+  }
+
+  server::ReadResult read_frame(std::size_t /*max_size*/) override {
+    return server::Closed{};
   }
 
   void close() override { closed = true; }

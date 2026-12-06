@@ -9,8 +9,8 @@
 #include <optional>
 #include <proto/message.hpp>
 #include <ranges>
-#include <server/client.hpp>
 #include <server/clock.hpp>
+#include <server/connection.hpp>
 #include <server/log.hpp>
 #include <server/session.hpp>
 #include <string>
@@ -21,7 +21,7 @@ namespace server {
 namespace {
 
 Deliveries
-reject(const std::shared_ptr<Client> &client, proto::RejectCode code) {
+reject(const std::shared_ptr<Connection> &client, proto::RejectCode code) {
   return {{.recipient = client, .message = proto::Reject{.code = code}}};
 }
 
@@ -43,7 +43,7 @@ void append(Deliveries &out, Deliveries more) {
   );
 }
 
-ReconnectOutcome bad_reconnect(const std::shared_ptr<Client> &client) {
+ReconnectOutcome bad_reconnect(const std::shared_ptr<Connection> &client) {
   return {
     .deliveries = reject(client, proto::RejectCode::BadState),
     .superseded = {},
@@ -56,7 +56,7 @@ LobbyManager::LobbyManager(GameFactory make_game)
     : make_game_(std::move(make_game)) {}
 
 Deliveries LobbyManager::handle_login(
-  const std::shared_ptr<Client> &client, const proto::Login &login
+  const std::shared_ptr<Connection> &client, const proto::Login &login
 ) {
   const std::scoped_lock lock(mutex_);
 
@@ -91,7 +91,7 @@ Deliveries LobbyManager::handle_login(
 }
 
 Deliveries LobbyManager::open_lobby(
-  const std::shared_ptr<Client> &client,
+  const std::shared_ptr<Connection> &client,
   const std::shared_ptr<Session> &session,
   const std::string &name
 ) {
@@ -139,7 +139,7 @@ Deliveries LobbyManager::join_lobby(
 }
 
 ReconnectOutcome LobbyManager::handle_reconnect(
-  const std::shared_ptr<Client> &client, const proto::Reconnect &reconnect
+  const std::shared_ptr<Connection> &client, const proto::Reconnect &reconnect
 ) {
   const std::scoped_lock lock(mutex_);
 
@@ -157,7 +157,7 @@ ReconnectOutcome LobbyManager::handle_reconnect(
     return bad_reconnect(client);
   }
 
-  std::shared_ptr<Client> superseded;
+  std::shared_ptr<Connection> superseded;
   if (session->client) {
     if (session->client.get() == client.get()) {
       return bad_reconnect(client);
@@ -208,19 +208,19 @@ ReconnectOutcome LobbyManager::handle_reconnect(
 }
 
 Deliveries LobbyManager::handle_place(
-  const std::shared_ptr<Client> &client, const proto::Place &place
+  const std::shared_ptr<Connection> &client, const proto::Place &place
 ) {
   return play(client, hive::make_placement(place.pos, place.piece), place);
 }
 
 Deliveries LobbyManager::handle_move(
-  const std::shared_ptr<Client> &client, const proto::Move &move
+  const std::shared_ptr<Connection> &client, const proto::Move &move
 ) {
   return play(client, hive::make_move(move.from, move.to, move.piece), move);
 }
 
 Deliveries LobbyManager::play(
-  const std::shared_ptr<Client> &client,
+  const std::shared_ptr<Connection> &client,
   const hive::Move &move,
   const proto::Message &echo
 ) {
@@ -277,7 +277,8 @@ Deliveries LobbyManager::play(
   return out;
 }
 
-Deliveries LobbyManager::handle_rematch(const std::shared_ptr<Client> &client) {
+Deliveries
+LobbyManager::handle_rematch(const std::shared_ptr<Connection> &client) {
   const std::scoped_lock lock(mutex_);
 
   const auto session = registry_.session_of(*client);
@@ -333,7 +334,8 @@ Deliveries LobbyManager::handle_rematch(const std::shared_ptr<Client> &client) {
   return out;
 }
 
-Deliveries LobbyManager::handle_leave(const std::shared_ptr<Client> &client) {
+Deliveries
+LobbyManager::handle_leave(const std::shared_ptr<Connection> &client) {
   const std::scoped_lock lock(mutex_);
 
   auto deliveries = leave(*client);
@@ -342,7 +344,7 @@ Deliveries LobbyManager::handle_leave(const std::shared_ptr<Client> &client) {
 }
 
 void LobbyManager::handle_disconnect(
-  const std::shared_ptr<Client> &client, TimePoint now
+  const std::shared_ptr<Connection> &client, TimePoint now
 ) {
   const std::scoped_lock lock(mutex_);
 
@@ -409,7 +411,8 @@ Deliveries LobbyManager::expire_disconnected(TimePoint now) {
   return out;
 }
 
-Deliveries LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
+Deliveries
+LobbyManager::handle_list(const std::shared_ptr<Connection> &client) {
   std::vector<proto::LobbyEntry> entries;
 
   {
@@ -439,7 +442,7 @@ Deliveries LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
   };
 }
 
-Deliveries LobbyManager::leave(const Client &client) {
+Deliveries LobbyManager::leave(const Connection &client) {
   const auto session = registry_.session_of(client);
   if (!session) {
     return {};

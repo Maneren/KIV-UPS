@@ -16,12 +16,18 @@
 namespace {
 
 // Identity only: the lobby reports deliveries instead of sending them.
-class Seat : public server::Client {
+class Seat : public server::Connection {
 public:
-  [[nodiscard]] std::string name() const override { return "seat"; }
+  [[nodiscard]] std::string_view name() const override { return "seat"; }
 
-  void send(const proto::Message & /*message*/) override {}
+  net::error::result<void> send(std::string_view /*frame*/) override {
+    return {};
+  }
   void close() override { closed = true; }
+
+  server::ReadResult read_frame(std::size_t /*max_size*/) override {
+    return server::Closed{};
+  }
 
   bool closed = false;
 };

@@ -9,8 +9,8 @@
 #include <mutex>
 #include <optional>
 #include <proto/message.hpp>
-#include <server/client.hpp>
 #include <server/clock.hpp>
+#include <server/connection.hpp>
 #include <server/connection_registry.hpp>
 #include <server/session.hpp>
 #include <string>
@@ -66,7 +66,7 @@ private:
 // caller so the lobby lock is never held during transport I/O.
 struct ReconnectOutcome {
   Deliveries deliveries;
-  std::shared_ptr<Client> superseded;
+  std::shared_ptr<Connection> superseded;
 };
 
 class LobbyManager {
@@ -85,39 +85,40 @@ public:
   }
 
   Deliveries handle_login(
-    const std::shared_ptr<Client> &client, const proto::Login &login
+    const std::shared_ptr<Connection> &client, const proto::Login &login
   );
   ReconnectOutcome handle_reconnect(
-    const std::shared_ptr<Client> &client, const proto::Reconnect &reconnect
+    const std::shared_ptr<Connection> &client, const proto::Reconnect &reconnect
   );
   Deliveries handle_place(
-    const std::shared_ptr<Client> &client, const proto::Place &place
+    const std::shared_ptr<Connection> &client, const proto::Place &place
   );
-  Deliveries
-  handle_move(const std::shared_ptr<Client> &client, const proto::Move &move);
-  Deliveries handle_rematch(const std::shared_ptr<Client> &client);
-  Deliveries handle_leave(const std::shared_ptr<Client> &client);
+  Deliveries handle_move(
+    const std::shared_ptr<Connection> &client, const proto::Move &move
+  );
+  Deliveries handle_rematch(const std::shared_ptr<Connection> &client);
+  Deliveries handle_leave(const std::shared_ptr<Connection> &client);
   void handle_disconnect(
-    const std::shared_ptr<Client> &client, TimePoint now = Clock::now()
+    const std::shared_ptr<Connection> &client, TimePoint now = Clock::now()
   );
   Deliveries expire_disconnected(TimePoint now = Clock::now());
-  Deliveries handle_list(const std::shared_ptr<Client> &client);
+  Deliveries handle_list(const std::shared_ptr<Connection> &client);
 
 private:
   using LobbyMap = std::unordered_map<std::string, Lobby>;
 
   Deliveries open_lobby(
-    const std::shared_ptr<Client> &client,
+    const std::shared_ptr<Connection> &client,
     const std::shared_ptr<Session> &session,
     const std::string &name
   );
   Deliveries join_lobby(Lobby &lobby, const std::shared_ptr<Session> &session);
   Deliveries play(
-    const std::shared_ptr<Client> &client,
+    const std::shared_ptr<Connection> &client,
     const hive::Move &move,
     const proto::Message &echo
   );
-  Deliveries leave(const Client &client);
+  Deliveries leave(const Connection &client);
   Deliveries forfeit(const Session &session, LobbyMap::iterator lobby_it);
   void remove_waiting(const Session &session, LobbyMap::iterator lobby_it);
   void close_lobby(LobbyMap::iterator lobby_it);

@@ -1,29 +1,22 @@
-#include <array>
 #include <atomic>
-#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <exception>
-#include <format>
 #include <memory>
 #include <mutex>
 #include <net/error.hpp>
 #include <net/listener.hpp>
-#include <net/socket.hpp>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
-#include <net/tcp_iostream.hpp>
 #include <proto/message.hpp>
-#include <ranges>
-#include <server/client.hpp>
 #include <server/clock.hpp>
+#include <server/connection.hpp>
 #include <server/connection_registry.hpp>
 #include <server/delivery.hpp>
 #include <server/lobby.hpp>
 #include <server/log.hpp>
 #include <server/server.hpp>
-#include <span>
-#include <stdexcept>
+#include <server/socket_connection.hpp>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -31,6 +24,7 @@
 #include <utility>
 #include <utils/match.hpp>
 #include <utils/serde.hpp>
+#include <variant>
 #include <vector>
 
 namespace server {
@@ -38,61 +32,10 @@ namespace {
 
 constexpr auto WATCHDOG_INTERVAL = std::chrono::seconds(1);
 
-// A serialized frame without its trailing newline, for logging.
-std::string_view wire_line(const std::string_view frame) {
-  return frame.substr(0, frame.size() - 1);
-}
-
-// Replaces control characters so client-supplied text cannot forge log lines.
-std::string printable(const std::string_view text) {
-  std::string out;
-  out.reserve(text.size());
-  for (const char c : text) {
-    out.push_back(std::iscntrl(static_cast<unsigned char>(c)) != 0 ? '?' : c);
-  }
-  return out;
-}
-
-class SocketClient : public Client {
-public:
-  SocketClient(net::TcpStream stream, net::SocketAddr address)
-      : stream_(std::move(stream)), address_(address) {}
-
-  [[nodiscard]] std::string name() const override {
-    return std::format("{}", address_);
-  }
-
-  void send(const proto::Message &message) override {
-    const std::scoped_lock lock(write_mutex_);
-    const auto frame = serde::serialize(message);
-    log::debug("-> {}: {}", name(), printable(wire_line(frame)));
-    const auto written = stream_.write_all(std::as_bytes(std::span{frame}));
-    if (!written) {
-      throw std::runtime_error(
-        std::format("Failed to write to socket: {}", written.error())
-      );
-    }
-  }
-
-  void close() override {
-    const auto result = stream_.shutdown(net::Shutdown::Both);
-    if (!result) {
-      log::debug("Failed to close {}: {}", name(), result.error());
-    }
-  }
-
-  [[nodiscard]] net::TcpStream &stream() noexcept { return stream_; }
-
-private:
-  net::TcpStream stream_;
-  net::SocketAddr address_;
-  std::mutex write_mutex_;
-};
-
 Deliveries dispatch(
   LobbyManager &lobbies,
   watchdog::ConnectionRegistry &connections,
-  const std::shared_ptr<Client> &client,
+  const std::shared_ptr<Connection> &client,
   const proto::Message &message
 ) {
   return match::match(
@@ -242,37 +185,35 @@ void Server::run() {
 void Server::handle_client(
   net::TcpStream stream, const net::SocketAddr &address
 ) {
-  const auto client = std::make_shared<SocketClient>(
+  const auto connection = std::make_shared<SocketConnection>(
     std::move(stream), address
   );
 
   log::info("Accepted connection from {}", address);
-  lobbies_.registry().connect(client);
+  lobbies_.registry().connect(connection);
 
   try {
-    serve(client, client->stream());
+    serve(connection);
   } catch (const std::exception &e) {
-    log::error("Error while handling {}: {}", client->name(), e.what());
+    log::error("Error while handling {}: {}", connection->name(), e.what());
   } catch (...) {
-    log::error("Unknown error while handling {}", client->name());
+    log::error("Unknown error while handling {}", connection->name());
   }
 
   log::debug("EOF from {}", address);
-  lobbies_.handle_disconnect(client);
-  lobbies_.registry().remove(*client);
+  lobbies_.handle_disconnect(connection);
+  lobbies_.registry().remove(*connection);
   log::info("Connection closed from {}", address);
 }
 
-void Server::serve(
-  const std::shared_ptr<Client> &client, net::TcpStream &stream
-) {
+void Server::serve(const std::shared_ptr<Connection> &connection) {
   const auto on_message =
     [&](const std::string &raw, const proto::Message &message) {
-      lobbies_.registry().touch(*client);
-      log::debug("<- {}: {}", client->name(), printable(raw));
+      lobbies_.registry().touch(*connection);
+      log::debug("<- {}: {}", connection->name(), log::printable(raw));
       deliver(
         lobbies_.registry(),
-        dispatch(lobbies_, lobbies_.registry(), client, message)
+        dispatch(lobbies_, lobbies_.registry(), connection, message)
       );
     };
 
@@ -281,40 +222,42 @@ void Server::serve(
   const auto on_error = [&](const proto::RejectCode &reject) {
     deliver(
       lobbies_.registry(),
-      {{.recipient = client, .message = proto::Reject{reject}}}
+      {{.recipient = connection, .message = proto::Reject{reject}}}
     );
-    if (lobbies_.registry().record_error(*client)) {
+    if (lobbies_.registry().record_error(*connection)) {
       log::warn(
-        "{}: too many erroneous messages, disconnecting", client->name()
+        "{}: too many erroneous messages, disconnecting", connection->name()
       );
-      client->close();
+      connection->close();
       return true;
     }
     return false;
   };
 
-  std::string line;
-  line.reserve(proto::MAX_LINE + 1);
-  net::TcpIostream iostream{stream};
+  while (true) {
+    auto result = connection->read_frame(proto::MAX_LINE);
 
-  for (const auto line_rng : iostream | std::views::lazy_split('\n')) {
-    // Read one byte past the protocol limit so an exactly-limit line is
-    // accepted while an overlong one is detected without buffering it.
-    line.assign_range(line_rng | std::views::take(proto::MAX_LINE + 1));
+    if (std::holds_alternative<Closed>(result)) {
+      break;
+    }
 
+    if (std::holds_alternative<TooLong>(result)) {
+      log::warn("{}: too long input, rejecting", connection->name());
+      if (on_error(proto::RejectCode::BadSyntax)) {
+        break;
+      }
+      continue;
+    }
+
+    const auto &line = std::get<std::string>(result);
     if (line.empty()) {
       continue;
     }
 
-    if (line.size() > proto::MAX_LINE) {
-      log::warn("{}: too long input, rejecting", client->name());
-      if (on_error(proto::RejectCode::BadSyntax)) {
-        break;
-      }
-    } else if (auto message = serde::deserialize<proto::Message>(line)) {
+    if (auto message = serde::deserialize<proto::Message>(line)) {
       on_message(line, *message);
     } else {
-      log::warn("{}: malformed input, rejecting", client->name());
+      log::warn("{}: malformed input, rejecting", connection->name());
       if (on_error(proto::RejectCode::BadSyntax)) {
         break;
       }
