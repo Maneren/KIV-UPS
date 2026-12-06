@@ -177,11 +177,7 @@ void Server::watchdog(const std::stop_token &stop) {
     const auto now = Clock::now();
 
     for (const auto &ping : heartbeat_.due(now)) {
-      try {
-        deliver(acks_, {ping});
-      } catch (const std::exception &e) {
-        log::warn("Failed to ping {}: {}", ping.recipient->name(), e.what());
-      }
+      deliver(acks_, {ping});
     }
 
     for (const auto &client : acks_.check_and_mark_afk(now)) {
@@ -193,11 +189,7 @@ void Server::watchdog(const std::stop_token &stop) {
       }
     }
 
-    try {
-      deliver(acks_, lobbies_.expire_disconnected(now));
-    } catch (const std::exception &e) {
-      log::warn("Failed to expire disconnected sessions: {}", e.what());
-    }
+    deliver(acks_, lobbies_.expire_disconnected(now));
 
     reap_workers();
   }
