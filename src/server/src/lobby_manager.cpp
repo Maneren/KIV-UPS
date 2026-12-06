@@ -1,5 +1,3 @@
-#include <server/lobby.hpp>
-
 #include <algorithm>
 #include <hive/game.hpp>
 #include <hive/types.hpp>
@@ -11,6 +9,7 @@
 #include <ranges>
 #include <server/clock.hpp>
 #include <server/connection.hpp>
+#include <server/lobby.hpp>
 #include <server/log.hpp>
 #include <server/session.hpp>
 #include <string>

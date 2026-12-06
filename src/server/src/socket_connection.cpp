@@ -1,14 +1,11 @@
-#include <server/socket_connection.hpp>
-
 #include <algorithm>
-#include <charconv>
 #include <format>
-#include <istream>
 #include <mutex>
 #include <net/error.hpp>
 #include <net/stream.hpp>
 #include <server/connection.hpp>
 #include <server/log.hpp>
+#include <server/socket_connection.hpp>
 #include <span>
 #include <string>
 #include <string_view>

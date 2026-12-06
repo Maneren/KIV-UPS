@@ -1,8 +1,7 @@
-#include <hive/game.hpp>
-
 #include <algorithm>
 #include <cstddef>
 #include <hive/board.hpp>
+#include <hive/game.hpp>
 #include <hive/types.hpp>
 #include <optional>
 #include <ranges>

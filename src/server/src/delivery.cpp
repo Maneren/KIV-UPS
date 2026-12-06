@@ -1,9 +1,8 @@
-#include <server/delivery.hpp>
-
 #include <proto/message.hpp>
 #include <server/clock.hpp>
 #include <server/connection.hpp>
 #include <server/connection_registry.hpp>
+#include <server/delivery.hpp>
 #include <server/log.hpp>
 #include <utils/serde.hpp>
 

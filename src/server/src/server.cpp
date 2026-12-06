@@ -19,7 +19,6 @@
 #include <server/socket_connection.hpp>
 #include <stop_token>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <utility>
 #include <utils/match.hpp>
