@@ -13,13 +13,6 @@ create_test_executable(
 )
 
 create_test_executable(
-    threadpool_tests
-    SOURCES threadpool/threadpool_tests.cpp
-    DEPENDS threadpool utils
-    CXX_STD 23
-)
-
-create_test_executable(
     utils_tests
     SOURCES utils/serde_tests.cpp
     DEPENDS utils
@@ -56,7 +49,6 @@ add_dependencies(
     all_tests
     proto_tests
     net_tests
-    threadpool_tests
     utils_tests
     cli_tests
     hive_tests

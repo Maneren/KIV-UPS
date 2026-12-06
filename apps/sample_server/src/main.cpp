@@ -10,7 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <threadpool/threadpool.hpp>
+#include <thread>
 #include <utility>
 #include <utils/parse.hpp>
 
@@ -79,7 +79,7 @@ int main(const int argc, const char *const *argv) {
     return 1;
   }
 
-  threadpool::Threadpool pool;
+  std::vector<std::jthread> threads;
 
   try {
     const char *addr_str = args.size() > 1 ? args[1] : "0.0.0.0:8080";
@@ -107,14 +107,12 @@ int main(const int argc, const char *const *argv) {
 
       auto &[stream, client_address] = *connection;
 
-      pool.spawn(handle_client, std::move(stream), client_address);
+      threads.emplace_back(handle_client, std::move(stream), client_address);
     }
   } catch (const std::exception &e) {
     std::println(std::cerr, "Unexpected error: {}", e.what());
     return 1;
   }
-
-  pool.join();
 
   return 0;
 }
