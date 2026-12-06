@@ -9,8 +9,8 @@
 namespace net {
 
 TcpStreambuf::TcpStreambuf(TcpStream *stream)
-    : stream_(stream), input_buffer_(DEFAULT_BUFFER_SIZE),
-      output_buffer_(DEFAULT_BUFFER_SIZE) {
+    : stream_(stream), input_buffer_(IO_BUFFER_SIZE),
+      output_buffer_(IO_BUFFER_SIZE) {
 
   setp(output_buffer_.data(), std::to_address(output_buffer_.end()));
 

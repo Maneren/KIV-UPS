@@ -12,7 +12,7 @@ class TcpStreambuf : public std::streambuf {
   TcpStream *stream_;
   std::vector<char> input_buffer_;
   std::vector<char> output_buffer_;
-  static constexpr size_t DEFAULT_BUFFER_SIZE = 8192;
+  static constexpr std::size_t IO_BUFFER_SIZE = 512;
 
 public:
   explicit TcpStreambuf(TcpStream *stream);
