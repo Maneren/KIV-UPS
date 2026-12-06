@@ -92,7 +92,7 @@ public:
   handle_move(const std::shared_ptr<Client> &client, const proto::Move &move);
   Deliveries handle_rematch(const std::shared_ptr<Client> &client);
   Deliveries handle_leave(const std::shared_ptr<Client> &client);
-  Deliveries handle_disconnect(
+  void handle_disconnect(
     const std::shared_ptr<Client> &client, TimePoint now = Clock::now()
   );
   Deliveries expire_disconnected(TimePoint now = Clock::now());
@@ -100,11 +100,6 @@ public:
 
 private:
   using LobbyMap = std::unordered_map<std::string, Lobby>;
-
-  struct LeaveResult {
-    bool bound = false;
-    Deliveries deliveries;
-  };
 
   Deliveries open_lobby(
     const std::shared_ptr<Client> &client,
@@ -117,7 +112,7 @@ private:
     const hive::Move &move,
     const proto::Message &echo
   );
-  LeaveResult leave(const Client &client);
+  Deliveries leave(const Client &client);
   Deliveries forfeit(const Session &session, LobbyMap::iterator lobby_it);
   void remove_waiting(const Session &session, LobbyMap::iterator lobby_it);
   void close_lobby(LobbyMap::iterator lobby_it);

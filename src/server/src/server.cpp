@@ -30,7 +30,6 @@
 #include <string_view>
 #include <thread>
 #include <utility>
-#include <utils/control.hpp>
 #include <utils/match.hpp>
 #include <utils/serde.hpp>
 #include <vector>
@@ -270,7 +269,7 @@ void Server::handle_client(
   heartbeat_.disconnect(*client);
   acks_.forget(*client);
   errors_.forget(*client);
-  deliver(acks_, lobbies_.handle_disconnect(client));
+  lobbies_.handle_disconnect(client);
   log::info("Connection closed from {}", address);
 }
 
@@ -284,8 +283,8 @@ void Server::serve(
       deliver(acks_, dispatch(lobbies_, acks_, client, message));
     };
 
-  // Returns Break when the client has sent too many erroneous messages and
-  // must be disconnected.
+  // Returns true when the client has sent too many erroneous messages and must
+  // be disconnected.
   const auto on_error = [&](const proto::RejectCode &reject) {
     deliver(acks_, {{.recipient = client, .message = proto::Reject{reject}}});
     if (errors_.record(*client) == watchdog::ErrorTracker::Limit::Exceeded) {
@@ -293,9 +292,9 @@ void Server::serve(
         "{}: too many erroneous messages, disconnecting", client->name()
       );
       client->close();
-      return utils::ControlFlow::Break;
+      return true;
     }
-    return utils::ControlFlow::Continue;
+    return false;
   };
 
   std::string line;
@@ -313,14 +312,14 @@ void Server::serve(
 
     if (line.size() > proto::MAX_LINE) {
       log::warn("{}: too long input, rejecting", client->name());
-      if (on_error(proto::RejectCode::BadSyntax) == utils::ControlFlow::Break) {
+      if (on_error(proto::RejectCode::BadSyntax)) {
         break;
       }
     } else if (auto message = serde::deserialize<proto::Message>(line)) {
       on_message(line, *message);
     } else {
       log::warn("{}: malformed input, rejecting", client->name());
-      if (on_error(proto::RejectCode::BadSyntax) == utils::ControlFlow::Break) {
+      if (on_error(proto::RejectCode::BadSyntax)) {
         break;
       }
     }

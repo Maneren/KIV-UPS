@@ -73,7 +73,7 @@ public:
   }
 
   void handle_disconnect(const SeatPtr &seat, TimePoint now = T0) {
-    record(manager_.handle_disconnect(seat, now));
+    manager_.handle_disconnect(seat, now);
   }
 
   void expire_disconnected(TimePoint now = T0) {

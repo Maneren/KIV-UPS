@@ -354,19 +354,19 @@ Deliveries LobbyManager::handle_rematch(const std::shared_ptr<Client> &client) {
 Deliveries LobbyManager::handle_leave(const std::shared_ptr<Client> &client) {
   const std::scoped_lock lock(mutex_);
 
-  auto result = leave(*client);
-  result.deliveries.push_back({.recipient = client, .message = proto::Ack{}});
-  return std::move(result.deliveries);
+  auto deliveries = leave(*client);
+  deliveries.push_back({.recipient = client, .message = proto::Ack{}});
+  return deliveries;
 }
 
-Deliveries LobbyManager::handle_disconnect(
+void LobbyManager::handle_disconnect(
   const std::shared_ptr<Client> &client, TimePoint now
 ) {
   const std::scoped_lock lock(mutex_);
 
   const auto connection = connections_.find(client.get());
   if (connection == connections_.end()) {
-    return {};
+    return;
   }
 
   const auto session = connection->second;
@@ -374,7 +374,7 @@ Deliveries LobbyManager::handle_disconnect(
   connections_.erase(connection);
 
   if (connected == nullptr || connected->client.get() != client.get()) {
-    return {};
+    return;
   }
 
   session->presence = Disconnected{.since = now};
@@ -383,7 +383,6 @@ Deliveries LobbyManager::handle_disconnect(
     session->nick,
     RECONNECT_GRACE.count()
   );
-  return {};
 }
 
 Deliveries LobbyManager::expire_disconnected(TimePoint now) {
@@ -459,7 +458,7 @@ Deliveries LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
   };
 }
 
-LobbyManager::LeaveResult LobbyManager::leave(const Client &client) {
+Deliveries LobbyManager::leave(const Client &client) {
   const auto connection = connections_.find(&client);
   if (connection == connections_.end()) {
     return {};
@@ -471,22 +470,22 @@ LobbyManager::LeaveResult LobbyManager::leave(const Client &client) {
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end()) {
     sessions_.erase(session->nick);
-    return {.bound = true, .deliveries = {}};
+    return {};
   }
 
   auto &lobby = lobby_it->second;
   if (lobby.find(session.get()) == nullptr) {
     sessions_.erase(session->nick);
-    return {.bound = true, .deliveries = {}};
+    return {};
   }
 
   if (lobby.in_game()) {
-    return {.bound = true, .deliveries = forfeit(*session, lobby_it)};
+    return forfeit(*session, lobby_it);
   }
 
   log::info("{} left lobby '{}'", session->nick, lobby_it->first);
   remove_waiting(*session, lobby_it);
-  return {.bound = true, .deliveries = {}};
+  return {};
 }
 
 Deliveries
