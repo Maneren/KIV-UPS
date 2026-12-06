@@ -63,20 +63,20 @@ Parser &Parser::long_option(std::string_view long_name) {
   return *this;
 }
 bool Parser::is_flag(
-    std::string_view short_name, std::string_view long_name
+  std::string_view short_name, std::string_view long_name
 ) const {
   return find_in(_flags, short_name, long_name);
 }
 bool Parser::is_option(
-    std::string_view short_name, std::string_view long_name
+  std::string_view short_name, std::string_view long_name
 ) const {
   return find_in(_options, short_name, long_name);
 }
 
 bool Parser::find_in(
-    const std::vector<NamePair> &vec,
-    std::string_view short_name,
-    std::string_view long_name
+  const std::vector<NamePair> &vec,
+  std::string_view short_name,
+  std::string_view long_name
 ) {
   return std::ranges::any_of(vec, [&](const auto pair) {
     const auto &[s, l] = pair;
@@ -84,7 +84,7 @@ bool Parser::find_in(
   });
 }
 std::string_view Parser::get_store_name(
-    std::string_view name, const std::vector<NamePair> &vec
+  std::string_view name, const std::vector<NamePair> &vec
 ) {
   for (const auto &[s, l] : vec) {
     if (s == name || l == name) {
@@ -112,7 +112,7 @@ Parser::parse_long_option(detail::ParsingContext &context, Args &args) const {
   if (is_flag("", name)) {
     if (inline_value) {
       return std::unexpected(
-          ParseError{"Flag '--{}' does not take a value", name}
+        ParseError{"Flag '--{}' does not take a value", name}
       );
     }
     set_flag(args, name);
@@ -120,8 +120,9 @@ Parser::parse_long_option(detail::ParsingContext &context, Args &args) const {
   }
 
   if (is_option("", name)) {
-    if (auto value = inline_value.or_else([&] { return context.next(); });
-        value) {
+    if (
+      auto value = inline_value.or_else([&] { return context.next(); }); value
+    ) {
       set_value(args, name, *value);
       return {};
     }
@@ -153,7 +154,7 @@ Parser::parse_short_option(detail::ParsingContext &context, Args &args) const {
 }
 
 std::expected<void, ParseError> Parser::parse_combined_option(
-    detail::ParsingContext &context, Args &args
+  detail::ParsingContext &context, Args &args
 ) const {
   const auto arg = context.current().substr(1);
 
@@ -170,8 +171,9 @@ std::expected<void, ParseError> Parser::parse_combined_option(
 
 std::expected<Args, ParseError>
 Parser::parse(int argc, const char *const argv[]) const {
-  auto context =
-      detail::ParsingContext{std::span{argv, static_cast<std::size_t>(argc)}};
+  auto context = detail::ParsingContext{
+    std::span{argv, static_cast<std::size_t>(argc)}
+  };
 
   Args args;
   bool positional_only = false;
@@ -236,7 +238,7 @@ void Parser::set_flag(Args &args, std::string_view name) const {
   args._flags.emplace(get_store_name(name, _flags), true);
 }
 void Parser::set_value(
-    Args &args, std::string_view name, std::string_view value
+  Args &args, std::string_view name, std::string_view value
 ) const {
   args._values.emplace(get_store_name(name, _options), value);
 }

@@ -12,16 +12,16 @@ SimpleMessage::SimpleMessage(ErrorKind kind, std::string msg) noexcept
 
 ErrorKind IoError::kind() const {
   return visit(
-      [](const Os &os) { return from_errno(os.code); },
-      [](const Simple &simple) { return simple.kind; },
-      [](const SimpleMessage &simple) { return simple.kind; }
+    [](const Os &os) { return from_errno(os.code); },
+    [](const Simple &simple) { return simple.kind; },
+    [](const SimpleMessage &simple) { return simple.kind; }
   );
 }
 
 std::optional<int> IoError::os_code() const {
   return visit(
-      [](const Os &os) -> std::optional<int> { return os.code; },
-      [](const auto &) -> std::optional<int> { return std::nullopt; }
+    [](const Os &os) -> std::optional<int> { return os.code; },
+    [](const auto &) -> std::optional<int> { return std::nullopt; }
   );
 }
 

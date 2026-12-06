@@ -155,13 +155,13 @@ bool Game::is_legal(const Move &move) const {
   }
 
   return match::match(
-      move,
-      [&](const PlacePiece &placement) {
-        return can_place(placement.piece_kind) && can_place_at(placement.pos);
-      },
-      [&](const MovePiece &movement) {
-        return std::ranges::contains(moves_from(movement.from), move);
-      }
+    move,
+    [&](const PlacePiece &placement) {
+      return can_place(placement.piece_kind) && can_place_at(placement.pos);
+    },
+    [&](const MovePiece &movement) {
+      return std::ranges::contains(moves_from(movement.from), move);
+    }
   );
 }
 

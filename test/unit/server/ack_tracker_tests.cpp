@@ -31,7 +31,7 @@ TEST(AckTrackerTest, OverdueAckMarksClientAfk) {
   acks.expect(alice, T0);
 
   acks.check_and_mark_afk(
-      T0 + AckTracker::TIMEOUT + std::chrono::milliseconds(1)
+    T0 + AckTracker::TIMEOUT + std::chrono::milliseconds(1)
   );
 
   EXPECT_TRUE(acks.is_afk(*alice));
@@ -43,7 +43,7 @@ TEST(AckTrackerTest, AckWithinTimeoutIsNotAfk) {
   acks.expect(alice, T0);
 
   acks.check_and_mark_afk(
-      T0 + AckTracker::TIMEOUT - std::chrono::milliseconds(1)
+    T0 + AckTracker::TIMEOUT - std::chrono::milliseconds(1)
   );
 
   EXPECT_FALSE(acks.is_afk(*alice));
@@ -71,7 +71,7 @@ TEST(AckTrackerTest, AcksAreMatchedInOrder) {
   EXPECT_FALSE(acks.is_afk(*alice));
 
   acks.check_and_mark_afk(
-      T0 + AckTracker::TIMEOUT + AckTracker::TIMEOUT + std::chrono::seconds(1)
+    T0 + AckTracker::TIMEOUT + AckTracker::TIMEOUT + std::chrono::seconds(1)
   );
   EXPECT_TRUE(acks.is_afk(*alice));
 }
@@ -81,7 +81,7 @@ TEST(AckTrackerTest, AckFromAfkClientClearsAfk) {
   const auto alice = make_seat();
   acks.expect(alice, T0);
   acks.check_and_mark_afk(
-      T0 + AckTracker::TIMEOUT + std::chrono::milliseconds(1)
+    T0 + AckTracker::TIMEOUT + std::chrono::milliseconds(1)
   );
 
   acks.acknowledge(*alice);
@@ -104,7 +104,7 @@ TEST(AckTrackerTest, ForgottenClientIsNoLongerTracked) {
   const auto alice = make_seat();
   acks.expect(alice, T0);
   acks.check_and_mark_afk(
-      T0 + AckTracker::TIMEOUT + std::chrono::milliseconds(1)
+    T0 + AckTracker::TIMEOUT + std::chrono::milliseconds(1)
   );
 
   acks.forget(*alice);
@@ -118,7 +118,7 @@ TEST(AckTrackerTest, OverdueClientsAreReportedOnce) {
   acks.expect(alice, T0);
 
   const auto first = acks.check_and_mark_afk(
-      T0 + AckTracker::TIMEOUT + std::chrono::milliseconds(1)
+    T0 + AckTracker::TIMEOUT + std::chrono::milliseconds(1)
   );
   ASSERT_EQ(first.size(), 1);
   EXPECT_EQ(first.front(), alice);

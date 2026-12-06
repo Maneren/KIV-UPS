@@ -259,7 +259,7 @@ TEST_F(CliParserTest, UnknownLongFlag) {
 
   ASSERT_FALSE(result.has_value());
   EXPECT_NE(
-      std::string(result.error().what()).find("--unknown"), std::string::npos
+    std::string(result.error().what()).find("--unknown"), std::string::npos
   );
 }
 
@@ -299,8 +299,8 @@ TEST_F(CliParserTest, LongFlagWithUnexpectedValue) {
 
   ASSERT_FALSE(result.has_value());
   EXPECT_NE(
-      std::string(result.error().what()).find("does not take a value"),
-      std::string::npos
+    std::string(result.error().what()).find("does not take a value"),
+    std::string::npos
   );
 }
 
@@ -308,16 +308,16 @@ TEST_F(CliParserTest, LongFlagWithUnexpectedValue) {
 
 TEST_F(CliParserTest, RealWorldUsageScenario) {
   parser.flag("d", "debug")
-      .long_flag("debug-lexer")
-      .long_flag("debug-parser")
-      .long_flag("debug-ast")
-      .long_flag("debug-vm");
+    .long_flag("debug-lexer")
+    .long_flag("debug-parser")
+    .long_flag("debug-ast")
+    .long_flag("debug-vm");
   ArgvHelper args{
-      "prog",
-      "-d",
-      "--debug-lexer",
-      "--debug-parser",
-      "input.lang",
+    "prog",
+    "-d",
+    "--debug-lexer",
+    "--debug-parser",
+    "input.lang",
   };
 
   auto result = parser.parse(args.argc(), args.argv());
@@ -337,12 +337,12 @@ TEST_F(CliParserTest, RealWorldUsageScenario) {
 TEST_F(CliParserTest, MixedFlagsAndOptions) {
   parser.flag("v", "verbose").option("o", "output").option("c", "config");
   ArgvHelper args{
-      "prog",
-      "-v",
-      "-o",
-      "out.txt",
-      "--config=settings.ini",
-      "input.txt",
+    "prog",
+    "-v",
+    "-o",
+    "out.txt",
+    "--config=settings.ini",
+    "input.txt",
   };
 
   auto result = parser.parse(args.argc(), args.argv());

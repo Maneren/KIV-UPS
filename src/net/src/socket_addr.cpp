@@ -23,7 +23,7 @@ namespace {
 
 template <std::integral T>
 error::result<T> parse_number_with_error(
-    std::string_view string, std::string_view what = "number"
+  std::string_view string, std::string_view what = "number"
 ) {
   const auto result = utils::parse_number<T>(string);
   if (result) {
@@ -31,9 +31,9 @@ error::result<T> parse_number_with_error(
   }
 
   return std::unexpected(
-      error::SimpleMessage(
-          error::ErrorKind::InvalidInput, "Invalid {}: '{}'", what, string
-      )
+    error::SimpleMessage(
+      error::ErrorKind::InvalidInput, "Invalid {}: '{}'", what, string
+    )
   );
 }
 
@@ -56,22 +56,22 @@ error::result<SocketAddrV4>
 SocketAddrV4::from_sockaddr(const sockaddr_union &sockaddr, socklen_t len) {
   if (len < SIZE) {
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::InvalidInput,
-            "Invalid address length: {} < {}",
-            len,
-            SIZE
-        )
+      error::SimpleMessage(
+        error::ErrorKind::InvalidInput,
+        "Invalid address length: {} < {}",
+        len,
+        SIZE
+      )
     );
   }
 
   if (sockaddr.sa.sa_family != FAMILY) {
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::InvalidInput,
-            "Invalid address family for IPv4: {:x}",
-            sockaddr.sa.sa_family
-        )
+      error::SimpleMessage(
+        error::ErrorKind::InvalidInput,
+        "Invalid address family for IPv4: {:x}",
+        sockaddr.sa.sa_family
+      )
     );
   }
 
@@ -79,27 +79,27 @@ SocketAddrV4::from_sockaddr(const sockaddr_union &sockaddr, socklen_t len) {
 
   static_assert(sizeof(ipv4.sin_addr.s_addr) == Ipv4Addr::BYTES);
   return SocketAddrV4{
-      Ipv4Addr{ntohl(ipv4.sin_addr.s_addr)}, ntohs(ipv4.sin_port)
+    Ipv4Addr{ntohl(ipv4.sin_addr.s_addr)}, ntohs(ipv4.sin_port)
   };
 }
 
 error::result<SocketAddrV4> SocketAddrV4::from_string(std::string_view str) {
   if (str.empty()) {
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::InvalidInput, "Invalid socket address: {}", str
-        )
+      error::SimpleMessage(
+        error::ErrorKind::InvalidInput, "Invalid socket address: {}", str
+      )
     );
   }
 
   const size_t colon_pos = str.rfind(':');
   if (colon_pos == std::string::npos) {
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::InvalidInput,
-            "Missing port in socket address: {}",
-            str
-        )
+      error::SimpleMessage(
+        error::ErrorKind::InvalidInput,
+        "Missing port in socket address: {}",
+        str
+      )
     );
   }
 
@@ -109,9 +109,9 @@ error::result<SocketAddrV4> SocketAddrV4::from_string(std::string_view str) {
   const auto ip = Ipv4Addr::from_string(ip_part);
   if (!ip) {
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::InvalidInput, "Invalid socket address: {}", str
-        )
+      error::SimpleMessage(
+        error::ErrorKind::InvalidInput, "Invalid socket address: {}", str
+      )
     );
   }
 
@@ -134,7 +134,7 @@ sockaddr_in6 SocketAddrV6::to_sockaddr() const noexcept {
 
   static_assert(sizeof(addr_in6.sin6_addr.s6_addr) == Ipv6Addr::BYTES);
   std::memcpy(
-      &addr_in6.sin6_addr.s6_addr, ip_.to_octets().data(), Ipv6Addr::BYTES
+    &addr_in6.sin6_addr.s6_addr, ip_.to_octets().data(), Ipv6Addr::BYTES
   );
 
   return addr_in6;
@@ -144,22 +144,22 @@ error::result<SocketAddrV6>
 SocketAddrV6::from_sockaddr(const sockaddr_union &sockaddr, socklen_t len) {
   if (len < SIZE) {
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::InvalidInput,
-            "Invalid IPv6 address length: {} < {}",
-            len,
-            SIZE
-        )
+      error::SimpleMessage(
+        error::ErrorKind::InvalidInput,
+        "Invalid IPv6 address length: {} < {}",
+        len,
+        SIZE
+      )
     );
   }
 
   if (sockaddr.sa.sa_family != FAMILY) {
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::InvalidInput,
-            "Invalid address family for IPv6: {}",
-            sockaddr.sa.sa_family
-        )
+      error::SimpleMessage(
+        error::ErrorKind::InvalidInput,
+        "Invalid address family for IPv6: {}",
+        sockaddr.sa.sa_family
+      )
     );
   }
 
@@ -167,28 +167,28 @@ SocketAddrV6::from_sockaddr(const sockaddr_union &sockaddr, socklen_t len) {
 
   static_assert(sizeof(ipv6.sin6_addr.s6_addr) == Ipv6Addr::BYTES);
   return SocketAddrV6{
-      Ipv6Addr{static_cast<const uint8_t *>(ipv6.sin6_addr.s6_addr)},
-      ntohs(ipv6.sin6_port),
-      ntohl(ipv6.sin6_flowinfo),
-      ipv6.sin6_scope_id
+    Ipv6Addr{static_cast<const uint8_t *>(ipv6.sin6_addr.s6_addr)},
+    ntohs(ipv6.sin6_port),
+    ntohl(ipv6.sin6_flowinfo),
+    ipv6.sin6_scope_id
   };
 }
 
 error::result<SocketAddrV6> SocketAddrV6::from_string(std::string_view str) {
   if (!str.starts_with('[')) {
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::InvalidInput, "Invalid socket address: {}", str
-        )
+      error::SimpleMessage(
+        error::ErrorKind::InvalidInput, "Invalid socket address: {}", str
+      )
     );
   }
 
   const size_t bracket_pos = str.find(']', 1);
   if (bracket_pos == std::string::npos) {
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::InvalidInput, "Invalid socket address: {}", str
-        )
+      error::SimpleMessage(
+        error::ErrorKind::InvalidInput, "Invalid socket address: {}", str
+      )
     );
   }
 
@@ -196,11 +196,11 @@ error::result<SocketAddrV6> SocketAddrV6::from_string(std::string_view str) {
   const auto rest = str.substr(bracket_pos + 1);
   if (!rest.starts_with(':')) {
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::InvalidInput,
-            "Missing port in socket address: {}",
-            str
-        )
+      error::SimpleMessage(
+        error::ErrorKind::InvalidInput,
+        "Missing port in socket address: {}",
+        str
+      )
     );
   }
   const auto port_part = rest.substr(1);
@@ -210,8 +210,9 @@ error::result<SocketAddrV6> SocketAddrV6::from_string(std::string_view str) {
   if (percent_pos != std::string::npos) {
     const auto scope_part = ip_part.substr(percent_pos + 1);
     ip_part = ip_part.substr(0, percent_pos);
-    const auto parsed_scope =
-        parse_number_with_error<uint32_t>(scope_part, "scope id");
+    const auto parsed_scope = parse_number_with_error<uint32_t>(
+      scope_part, "scope id"
+    );
     if (!parsed_scope) {
       return std::unexpected(std::move(parsed_scope).error());
     }
@@ -221,9 +222,9 @@ error::result<SocketAddrV6> SocketAddrV6::from_string(std::string_view str) {
   const auto ip = Ipv6Addr::from_string(ip_part);
   if (!ip) {
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::InvalidInput, "Invalid socket address: {}", str
-        )
+      error::SimpleMessage(
+        error::ErrorKind::InvalidInput, "Invalid socket address: {}", str
+      )
     );
   }
 
@@ -239,10 +240,8 @@ error::result<SocketAddrV6> SocketAddrV6::from_string(std::string_view str) {
 
 SocketAddr::SocketAddr(const IpAddr &ip, uint16_t port)
     : inner(ip.visit(
-          [port](const Ipv4Addr &v4) -> Inner {
-            return SocketAddrV4(v4, port);
-          },
-          [port](const Ipv6Addr &v6) -> Inner { return SocketAddrV6(v6, port); }
+        [port](const Ipv4Addr &v4) -> Inner { return SocketAddrV4(v4, port); },
+        [port](const Ipv6Addr &v6) -> Inner { return SocketAddrV6(v6, port); }
       )) {}
 
 IpAddr SocketAddr::ip() const {
@@ -264,17 +263,17 @@ SocketAddr::from_sockaddr(const sockaddr_union &sockaddr, socklen_t len) {
   switch (sockaddr.sa.sa_family) {
   case SocketAddrV4::FAMILY:
     return SocketAddrV4::from_sockaddr(sockaddr, len)
-        .transform(functional::Constructor<SocketAddr>());
+      .transform(functional::Constructor<SocketAddr>());
   case SocketAddrV6::FAMILY:
     return SocketAddrV6::from_sockaddr(sockaddr, len)
-        .transform(functional::Constructor<SocketAddr>());
+      .transform(functional::Constructor<SocketAddr>());
   default:
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::InvalidInput,
-            "Unrecognized socket family: {}",
-            sockaddr.sa.sa_family
-        )
+      error::SimpleMessage(
+        error::ErrorKind::InvalidInput,
+        "Unrecognized socket family: {}",
+        sockaddr.sa.sa_family
+      )
     );
   }
 }
@@ -282,12 +281,12 @@ SocketAddr::from_sockaddr(const sockaddr_union &sockaddr, socklen_t len) {
 std::tuple<sockaddr_union, socklen_t> SocketAddr::to_sockaddr() const {
   using result_type = std::tuple<sockaddr_union, socklen_t>;
   return visit(
-      [](const SocketAddrV4 &v4) -> result_type {
-        return {sockaddr_union{.ipv4 = v4.to_sockaddr()}, SocketAddrV4::SIZE};
-      },
-      [](const SocketAddrV6 &v6) -> result_type {
-        return {sockaddr_union{.ipv6 = v6.to_sockaddr()}, SocketAddrV6::SIZE};
-      }
+    [](const SocketAddrV4 &v4) -> result_type {
+      return {sockaddr_union{.ipv4 = v4.to_sockaddr()}, SocketAddrV4::SIZE};
+    },
+    [](const SocketAddrV6 &v6) -> result_type {
+      return {sockaddr_union{.ipv6 = v6.to_sockaddr()}, SocketAddrV6::SIZE};
+    }
   );
 }
 
@@ -299,9 +298,9 @@ error::result<SocketAddr> SocketAddr::from_string(std::string_view str) {
     return SocketAddr(*v6);
   }
   return std::unexpected(
-      error::SimpleMessage(
-          error::ErrorKind::InvalidInput, "Invalid socket address: {}", str
-      )
+    error::SimpleMessage(
+      error::ErrorKind::InvalidInput, "Invalid socket address: {}", str
+    )
   );
 }
 
@@ -315,17 +314,17 @@ SocketAddr::resolve(const std::string &host, uint16_t port) {
   const int code = getaddrinfo(host.c_str(), nullptr, &hints, &list);
   if (code != 0) {
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::InvalidInput,
-            "Failed to resolve {}: {}",
-            host,
-            gai_strerror(code)
-        )
+      error::SimpleMessage(
+        error::ErrorKind::InvalidInput,
+        "Failed to resolve {}: {}",
+        host,
+        gai_strerror(code)
+      )
     );
   }
 
   const std::unique_ptr<struct addrinfo, decltype(&freeaddrinfo)> guard(
-      list, &freeaddrinfo
+    list, &freeaddrinfo
   );
 
   std::vector<SocketAddr> out;
@@ -340,9 +339,9 @@ SocketAddr::resolve(const std::string &host, uint16_t port) {
 
   if (out.empty()) {
     return std::unexpected(
-        error::SimpleMessage(
-            error::ErrorKind::NotFound, "No addresses found for {}", host
-        )
+      error::SimpleMessage(
+        error::ErrorKind::NotFound, "No addresses found for {}", host
+      )
     );
   }
   return out;

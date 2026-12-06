@@ -72,7 +72,7 @@ public:
 
   template <typename... Args>
   explicit ParseError(
-      const std::format_string<Args...> &message, Args &&...args
+    const std::format_string<Args...> &message, Args &&...args
   )
       : std::runtime_error(std::format(message, std::forward<Args>(args)...)) {}
 
@@ -94,13 +94,13 @@ public:
 private:
   friend class Parser;
   std::unordered_map<std::string, bool, detail::string_hash, std::equal_to<>>
-      _flags;
+    _flags;
   std::unordered_map<
-      std::string,
-      std::string,
-      detail::string_hash,
-      std::equal_to<>>
-      _values;
+    std::string,
+    std::string,
+    detail::string_hash,
+    std::equal_to<>>
+    _values;
   std::vector<std::string> _positional;
   std::string _executable_name;
 };
@@ -120,7 +120,7 @@ public:
 
 private:
   using NamePair = std::
-      pair<std::optional<std::string_view>, std::optional<std::string_view>>;
+    pair<std::optional<std::string_view>, std::optional<std::string_view>>;
   std::vector<NamePair> _flags;
   std::vector<NamePair> _options;
 
@@ -135,9 +135,9 @@ private:
   set_value(Args &args, std::string_view name, std::string_view value) const;
 
   [[nodiscard]] static bool find_in(
-      const std::vector<NamePair> &vec,
-      std::string_view short_name,
-      std::string_view long_name
+    const std::vector<NamePair> &vec,
+    std::string_view short_name,
+    std::string_view long_name
   );
 
   [[nodiscard]] static std::string_view

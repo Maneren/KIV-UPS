@@ -20,11 +20,11 @@ Move place(Coordinate p, Coordinate q, PieceKind kind) {
 }
 
 Move move(
-    Coordinate from_p,
-    Coordinate from_q,
-    Coordinate to_p,
-    Coordinate to_q,
-    PieceKind kind
+  Coordinate from_p,
+  Coordinate from_q,
+  Coordinate to_p,
+  Coordinate to_q,
+  PieceKind kind
 ) {
   return make_move(tile(from_p, from_q), tile(to_p, to_q), kind);
 }
@@ -49,8 +49,8 @@ TEST(BoardTest, PlaceFirstPieceAtOrigin) {
 
   EXPECT_TRUE(board.has_placed_queen(Player::White));
   EXPECT_EQ(
-      board.get_top(tile(0, 0)),
-      (Piece{.kind = PieceKind::Queen, .owner = Player::White})
+    board.get_top(tile(0, 0)),
+    (Piece{.kind = PieceKind::Queen, .owner = Player::White})
   );
 }
 
@@ -128,7 +128,7 @@ TEST(BoardTest, QueenCanMoveOneStep) {
   board.apply_move(place(1, 0, PieceKind::Ant), Player::Black);
 
   const auto moves = destinations(
-      board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
+    board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
   );
   EXPECT_FALSE(moves.empty());
 }
@@ -140,7 +140,7 @@ TEST(BoardTest, AntCanMoveManySteps) {
   board.apply_move(place(2, 0, PieceKind::Ant), Player::Black);
 
   const auto moves = destinations(
-      board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
+    board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
   );
   EXPECT_FALSE(moves.empty());
 }
@@ -152,7 +152,7 @@ TEST(BoardTest, SpiderMovesExactlyThreeSteps) {
   board.apply_move(place(2, 0, PieceKind::Spider), Player::Black);
 
   const auto moves = destinations(
-      board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
+    board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
   );
   EXPECT_FALSE(moves.empty());
 }
@@ -165,7 +165,7 @@ TEST(BoardTest, GrasshopperJumpsOverPieces) {
   board.apply_move(place(3, 0, PieceKind::Beetle), Player::Black);
 
   const auto moves = destinations(
-      board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
+    board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
   );
   EXPECT_TRUE(moves.contains(Coordinates{4, 0}));
 }
@@ -176,7 +176,7 @@ TEST(BoardTest, BeetleMovesOntoNeighbor) {
   board.apply_move(place(1, 0, PieceKind::Beetle), Player::Black);
 
   const auto moves = destinations(
-      board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
+    board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
   );
   EXPECT_TRUE(moves.contains(Coordinates{1, 0}));
 }
@@ -198,12 +198,12 @@ TEST(BoardTest, StackingRevealsCoveredPiece) {
 
   ASSERT_EQ(board.stacks().at(0).pieces.size(), 2);
   EXPECT_EQ(
-      board.get_top(tile(0, 0)),
-      (Piece{.kind = PieceKind::Beetle, .owner = Player::Black})
+    board.get_top(tile(0, 0)),
+    (Piece{.kind = PieceKind::Beetle, .owner = Player::Black})
   );
   EXPECT_EQ(
-      board.get_top(tile(0, 0), tile(0, 0)),
-      (Piece{.kind = PieceKind::Queen, .owner = Player::White})
+    board.get_top(tile(0, 0), tile(0, 0)),
+    (Piece{.kind = PieceKind::Queen, .owner = Player::White})
   );
   EXPECT_FALSE(board.moving_breaks_hive(tile(0, 0)));
 }
@@ -219,12 +219,12 @@ TEST(BoardTest, StacksAndTilesAreSorted) {
   EXPECT_EQ(stacks.at(0).ptr, tile(0, 0));
   ASSERT_EQ(stacks.at(0).pieces.size(), 2);
   EXPECT_EQ(
-      stacks.at(0).pieces.at(0),
-      (Piece{.kind = PieceKind::Queen, .owner = Player::Black})
+    stacks.at(0).pieces.at(0),
+    (Piece{.kind = PieceKind::Queen, .owner = Player::Black})
   );
   EXPECT_EQ(
-      stacks.at(0).pieces.at(1),
-      (Piece{.kind = PieceKind::Beetle, .owner = Player::White})
+    stacks.at(0).pieces.at(1),
+    (Piece{.kind = PieceKind::Beetle, .owner = Player::White})
   );
   EXPECT_EQ(stacks.at(1).ptr, tile(2, 0));
 
@@ -248,8 +248,8 @@ TEST(BoardTest, MovingWrongKindDoesNotMutateBoard) {
   board.apply_move(place(0, 0, PieceKind::Queen), Player::White);
 
   EXPECT_THROW(
-      board.apply_move(move(0, 0, 1, 0, PieceKind::Ant), Player::White),
-      IllegalMoveError
+    board.apply_move(move(0, 0, 1, 0, PieceKind::Ant), Player::White),
+    IllegalMoveError
   );
   EXPECT_EQ(board.stacks().at(0).pieces.size(), 1);
   EXPECT_TRUE(board.is_empty(tile(1, 0)));
@@ -258,8 +258,8 @@ TEST(BoardTest, MovingWrongKindDoesNotMutateBoard) {
 TEST(BoardTest, MovingFromEmptyTileThrows) {
   Board board;
   EXPECT_THROW(
-      board.apply_move(move(5, 5, 1, 0, PieceKind::Queen), Player::White),
-      IllegalMoveError
+    board.apply_move(move(5, 5, 1, 0, PieceKind::Queen), Player::White),
+    IllegalMoveError
   );
 }
 
@@ -268,8 +268,8 @@ TEST(BoardTest, PlacementWithExhaustedSupplyThrows) {
   board.apply_move(place(0, 0, PieceKind::Queen), Player::White);
 
   EXPECT_THROW(
-      board.apply_move(place(1, 0, PieceKind::Queen), Player::White),
-      IllegalMoveError
+    board.apply_move(place(1, 0, PieceKind::Queen), Player::White),
+    IllegalMoveError
   );
 }
 

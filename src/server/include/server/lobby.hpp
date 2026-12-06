@@ -76,19 +76,19 @@ public:
   explicit LobbyManager(GameFactory make_game = [] { return hive::Game{}; });
 
   Deliveries handle_login(
-      const std::shared_ptr<Client> &client, const proto::Login &login
+    const std::shared_ptr<Client> &client, const proto::Login &login
   );
   ReconnectOutcome handle_reconnect(
-      const std::shared_ptr<Client> &client, const proto::Reconnect &reconnect
+    const std::shared_ptr<Client> &client, const proto::Reconnect &reconnect
   );
   Deliveries handle_place(
-      const std::shared_ptr<Client> &client, const proto::Place &place
+    const std::shared_ptr<Client> &client, const proto::Place &place
   );
   Deliveries
   handle_move(const std::shared_ptr<Client> &client, const proto::Move &move);
   Deliveries handle_leave(const std::shared_ptr<Client> &client);
   Deliveries handle_disconnect(
-      const std::shared_ptr<Client> &client, TimePoint now = Clock::now()
+    const std::shared_ptr<Client> &client, TimePoint now = Clock::now()
   );
   Deliveries expire_disconnected(TimePoint now = Clock::now());
   Deliveries handle_list(const std::shared_ptr<Client> &client);
@@ -102,15 +102,15 @@ private:
   };
 
   Deliveries open_lobby(
-      const std::shared_ptr<Client> &client,
-      const std::shared_ptr<Session> &session,
-      const std::string &name
+    const std::shared_ptr<Client> &client,
+    const std::shared_ptr<Session> &session,
+    const std::string &name
   );
   Deliveries join_lobby(Lobby &lobby, const std::shared_ptr<Session> &session);
   Deliveries play(
-      const std::shared_ptr<Client> &client,
-      const hive::Move &move,
-      const proto::Message &echo
+    const std::shared_ptr<Client> &client,
+    const hive::Move &move,
+    const proto::Message &echo
   );
   LeaveResult leave(const Client &client);
   Deliveries forfeit(const Session &session, LobbyMap::iterator lobby_it);

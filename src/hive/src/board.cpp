@@ -96,10 +96,11 @@ bool Board::can_player_place_at(Player player, TilePointer ptr) const {
   const auto touches_hive = ranges::any_of(around(ptr), [this](TilePointer n) {
     return !is_empty(n);
   });
-  const auto only_friends =
-      ranges::all_of(around(ptr), [this, player](TilePointer n) {
-        return is_empty(n) || get_top(n).owner == player;
-      });
+  const auto only_friends = ranges::all_of(
+    around(ptr), [this, player](TilePointer n) {
+      return is_empty(n) || get_top(n).owner == player;
+    }
+  );
   const auto unplaced = player_pieces.at(player) == DEFAULT_PLAYER_PIECES;
 
   return is_empty(ptr) && touches_hive && (unplaced || only_friends);
@@ -120,7 +121,7 @@ bool Board::can_player_move(Player player, TilePointer ptr) const {
 
 std::size_t Board::surrounding_count(TilePointer ptr) const {
   return static_cast<std::size_t>(ranges::count_if(
-      around(ptr), [this](TilePointer n) { return !is_empty(n); }
+    around(ptr), [this](TilePointer n) { return !is_empty(n); }
   ));
 }
 
@@ -162,30 +163,28 @@ Board::moves_for_player(Player player, const PlayerPiecesMap &supply) const {
 
 void Board::apply_move(Move move, Player player) {
   match::match(
-      move,
-      [this, player](const PlacePiece &placement) {
-        auto &available = player_pieces.at(player).at(placement.piece_kind);
-        if (available == 0) {
-          throw IllegalMoveError("Attempted to add piece when no pieces left");
-        }
-
-        --available;
-        add_piece(
-            placement.pos, {.kind = placement.piece_kind, .owner = player}
-        );
-      },
-      [this](const MovePiece &movement) {
-        if (is_empty(movement.from)) {
-          throw IllegalMoveError(
-              std::format("No piece to move at {}", movement.from)
-          );
-        }
-        if (get_top(movement.from).kind != movement.piece_kind) {
-          throw IllegalMoveError("Tried to move piece of different kind");
-        }
-
-        add_piece(movement.to, remove_piece(movement.from));
+    move,
+    [this, player](const PlacePiece &placement) {
+      auto &available = player_pieces.at(player).at(placement.piece_kind);
+      if (available == 0) {
+        throw IllegalMoveError("Attempted to add piece when no pieces left");
       }
+
+      --available;
+      add_piece(placement.pos, {.kind = placement.piece_kind, .owner = player});
+    },
+    [this](const MovePiece &movement) {
+      if (is_empty(movement.from)) {
+        throw IllegalMoveError(
+          std::format("No piece to move at {}", movement.from)
+        );
+      }
+      if (get_top(movement.from).kind != movement.piece_kind) {
+        throw IllegalMoveError("Tried to move piece of different kind");
+      }
+
+      add_piece(movement.to, remove_piece(movement.from));
+    }
   );
 }
 
@@ -260,12 +259,12 @@ bool Board::has_neighbor(TilePointer cell, Lifted lifted) const {
 }
 
 bool Board::has_neighbor_in_direction(
-    TilePointer cell, Direction direction, Lifted lifted
+  TilePointer cell, Direction direction, Lifted lifted
 ) const {
   const std::array sides{
-      direction.rotate_left(),
-      direction.rotate_right(),
-      direction,
+    direction.rotate_left(),
+    direction.rotate_right(),
+    direction,
   };
   return ranges::any_of(sides, [this, cell, lifted](Direction side) {
     return !is_empty(cell + side, lifted);
@@ -273,10 +272,10 @@ bool Board::has_neighbor_in_direction(
 }
 
 bool Board::can_move_to(
-    TilePointer from, // NOLINT(bugprone-easily-swappable-parameters)
-    TilePointer to,
-    bool can_leave,
-    Lifted lifted
+  TilePointer from, // NOLINT(bugprone-easily-swappable-parameters)
+  TilePointer to,
+  bool can_leave,
+  Lifted lifted
 ) const {
   const auto dir = to - from;
   const auto left_empty = is_empty(from + dir.rotate_left(), lifted);
@@ -385,11 +384,11 @@ std::vector<TilePointer> Board::ant_steps(TilePointer ant) const {
 
 // NOLINTNEXTLINE(bugprone-throwing-static-initialization)
 const PlayerPiecesMap Board::DEFAULT_PLAYER_PIECES = {
-    {PieceKind::Queen, 1},
-    {PieceKind::Grasshopper, 3},
-    {PieceKind::Beetle, 2},
-    {PieceKind::Spider, 2},
-    {PieceKind::Ant, 3},
+  {PieceKind::Queen, 1},
+  {PieceKind::Grasshopper, 3},
+  {PieceKind::Beetle, 2},
+  {PieceKind::Spider, 2},
+  {PieceKind::Ant, 3},
 };
 
 } // namespace hive

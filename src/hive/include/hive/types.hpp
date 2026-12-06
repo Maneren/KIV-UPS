@@ -61,12 +61,12 @@ struct Direction {
 };
 
 constexpr std::array<Direction, 6> DIRECTIONS{
-    Direction{.p = 1, .q = 0},
-    Direction{.p = 0, .q = 1},
-    Direction{.p = -1, .q = 1},
-    Direction{.p = -1, .q = 0},
-    Direction{.p = 0, .q = -1},
-    Direction{.p = 1, .q = -1},
+  Direction{.p = 1, .q = 0},
+  Direction{.p = 0, .q = 1},
+  Direction{.p = -1, .q = 1},
+  Direction{.p = -1, .q = 0},
+  Direction{.p = 0, .q = -1},
+  Direction{.p = 1, .q = -1},
 };
 
 struct TilePointer {
@@ -122,7 +122,7 @@ template <> struct std::formatter<hive::Player> : utils::formatter_base {
     constexpr static std::array<std::string_view, 2> names{"Black", "White"};
 
     return std::format_to(
-        ctx.out(), "{}", index < 2 ? names.at(index) : "UNKNOWN"
+      ctx.out(), "{}", index < 2 ? names.at(index) : "UNKNOWN"
     );
   }
 };
@@ -131,17 +131,17 @@ template <> struct std::formatter<hive::PieceKind> : utils::formatter_base {
   static auto format(const hive::PieceKind &obj, auto &ctx) {
     const auto index = static_cast<uint_fast8_t>(obj);
     constexpr static std::array<std::string_view, hive::NUMBER_OF_PIECES> names{
-        "Queen",
-        "Spider",
-        "Beetle",
-        "Grasshopper",
-        "Ant",
+      "Queen",
+      "Spider",
+      "Beetle",
+      "Grasshopper",
+      "Ant",
     };
 
     return std::format_to(
-        ctx.out(),
-        "{}",
-        index < hive::NUMBER_OF_PIECES ? names.at(index) : "Unknown"
+      ctx.out(),
+      "{}",
+      index < hive::NUMBER_OF_PIECES ? names.at(index) : "Unknown"
     );
   }
 };
@@ -173,7 +173,7 @@ template <> struct std::formatter<hive::TilePointer> : utils::formatter_base {
 template <> struct std::formatter<hive::MovePiece> : utils::formatter_base {
   static auto format(const hive::MovePiece &obj, auto &ctx) {
     return std::format_to(
-        ctx.out(), "{}: {} -> {}", obj.piece_kind, obj.from, obj.to
+      ctx.out(), "{}: {} -> {}", obj.piece_kind, obj.from, obj.to
     );
   }
 };

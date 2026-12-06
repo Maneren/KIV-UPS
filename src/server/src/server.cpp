@@ -71,7 +71,7 @@ public:
     const auto written = stream_.write_all(std::as_bytes(std::span{frame}));
     if (!written) {
       throw std::runtime_error(
-          std::format("Failed to write to socket: {}", written.error())
+        std::format("Failed to write to socket: {}", written.error())
       );
     }
   }
@@ -92,47 +92,45 @@ private:
 };
 
 Deliveries dispatch(
-    LobbyManager &lobbies,
-    watchdog::AckTracker &acks,
-    const std::shared_ptr<Client> &client,
-    const proto::Message &message
+  LobbyManager &lobbies,
+  watchdog::AckTracker &acks,
+  const std::shared_ptr<Client> &client,
+  const proto::Message &message
 ) {
   return match::match(
-      message,
-      [&](const proto::Login &login) {
-        return lobbies.handle_login(client, login);
-      },
-      [&](const proto::Reconnect &reconnect) {
-        auto outcome = lobbies.handle_reconnect(client, reconnect);
-        if (outcome.superseded) {
-          outcome.superseded->close();
-        }
-        return std::move(outcome.deliveries);
-      },
-      [&](const proto::Ack & /*ack*/) {
-        acks.acknowledge(*client);
-        return Deliveries{};
-      },
-      [&](const proto::Place &place) {
-        return lobbies.handle_place(client, place);
-      },
-      [&](const proto::Move &move) {
-        return lobbies.handle_move(client, move);
-      },
-      [&](const proto::Leave & /*leave*/) {
-        return lobbies.handle_leave(client);
-      },
-      [&](const proto::ListLobbies & /*list*/) {
-        return lobbies.handle_list(client);
-      },
-      [&](const auto &) -> Deliveries {
-        return {
-            {
-                .recipient = client,
-                .message = proto::Reject{.code = proto::RejectCode::BadState},
-            },
-        };
+    message,
+    [&](const proto::Login &login) {
+      return lobbies.handle_login(client, login);
+    },
+    [&](const proto::Reconnect &reconnect) {
+      auto outcome = lobbies.handle_reconnect(client, reconnect);
+      if (outcome.superseded) {
+        outcome.superseded->close();
       }
+      return std::move(outcome.deliveries);
+    },
+    [&](const proto::Ack & /*ack*/) {
+      acks.acknowledge(*client);
+      return Deliveries{};
+    },
+    [&](const proto::Place &place) {
+      return lobbies.handle_place(client, place);
+    },
+    [&](const proto::Move &move) { return lobbies.handle_move(client, move); },
+    [&](const proto::Leave & /*leave*/) {
+      return lobbies.handle_leave(client);
+    },
+    [&](const proto::ListLobbies & /*list*/) {
+      return lobbies.handle_list(client);
+    },
+    [&](const auto &) -> Deliveries {
+      return {
+        {
+          .recipient = client,
+          .message = proto::Reject{.code = proto::RejectCode::BadState},
+        },
+      };
+    }
   );
 }
 
@@ -203,9 +201,11 @@ void Server::accept_loop() {
   for (auto connection : listener_.incoming()) {
     if (!connection) {
       const auto &error = connection.error();
-      if (error.kind() == net::error::ErrorKind::Interrupted ||
-          error.kind() == net::error::ErrorKind::ConnectionAborted ||
-          error.kind() == net::error::ErrorKind::WouldBlock) {
+      if (
+        error.kind() == net::error::ErrorKind::Interrupted ||
+        error.kind() == net::error::ErrorKind::ConnectionAborted ||
+        error.kind() == net::error::ErrorKind::WouldBlock
+      ) {
         log::warn("Transient accept failure: {}", error);
         continue;
       }
@@ -215,17 +215,18 @@ void Server::accept_loop() {
 
     auto &[stream, address] = *connection;
     const auto done = std::make_shared<std::atomic<bool>>(false);
-    auto worker =
-        std::jthread([this, stream = std::move(stream), address, done] mutable {
-          try {
-            handle_client(std::move(stream), address);
-          } catch (const std::exception &e) {
-            log::error("Error handling client {}: {}", address, e.what());
-          } catch (...) {
-            log::error("Unknown error handling client {}", address);
-          }
-          done->store(true);
-        });
+    std::jthread worker(
+      [this, stream = std::move(stream), address, done] mutable {
+        try {
+          handle_client(std::move(stream), address);
+        } catch (const std::exception &e) {
+          log::error("Error handling client {}: {}", address, e.what());
+        } catch (...) {
+          log::error("Unknown error handling client {}", address);
+        }
+        done->store(true);
+      }
+    );
 
     const std::scoped_lock lock(workers_mutex_);
     workers_.push_back({.thread = std::move(worker), .done = done});
@@ -240,10 +241,11 @@ void Server::run() {
 }
 
 void Server::handle_client(
-    net::TcpStream stream, const net::SocketAddr &address
+  net::TcpStream stream, const net::SocketAddr &address
 ) {
-  const auto client =
-      std::make_shared<SocketClient>(std::move(stream), address);
+  const auto client = std::make_shared<SocketClient>(
+    std::move(stream), address
+  );
 
   log::info("Accepted connection from {}", address);
   heartbeat_.connect(client);
@@ -265,14 +267,14 @@ void Server::handle_client(
 }
 
 void Server::serve(
-    const std::shared_ptr<Client> &client, net::TcpStream &stream
+  const std::shared_ptr<Client> &client, net::TcpStream &stream
 ) {
-  const auto on_message = [&](const std::string &raw,
-                              const proto::Message &message) {
-    heartbeat_.touch(*client);
-    log::debug("<- {}: {}", client->name(), printable(raw));
-    deliver(acks_, dispatch(lobbies_, acks_, client, message));
-  };
+  const auto on_message =
+    [&](const std::string &raw, const proto::Message &message) {
+      heartbeat_.touch(*client);
+      log::debug("<- {}: {}", client->name(), printable(raw));
+      deliver(acks_, dispatch(lobbies_, acks_, client, message));
+    };
 
   // Returns Break when the client has sent too many erroneous messages and
   // must be disconnected.
@@ -280,7 +282,7 @@ void Server::serve(
     deliver(acks_, {{.recipient = client, .message = proto::Reject{reject}}});
     if (errors_.record(*client) == watchdog::ErrorTracker::Limit::Exceeded) {
       log::warn(
-          "{}: too many erroneous messages, disconnecting", client->name()
+        "{}: too many erroneous messages, disconnecting", client->name()
       );
       client->close();
       return utils::ControlFlow::Break;

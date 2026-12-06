@@ -27,8 +27,8 @@ int run(const int argc, const char *const *argv) {
     return EXIT_FAILURE;
   }
 
-  const std::string addr_str =
-      positional.empty() ? "[::]:8080" : positional.front();
+  const std::string addr_str = positional.empty() ? "[::]:8080"
+                                                  : positional.front();
   const auto address = net::SocketAddr::from_string(addr_str);
 
   if (!address) {

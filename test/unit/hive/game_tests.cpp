@@ -22,12 +22,12 @@ Move place(Coordinate p, Coordinate q, PieceKind kind) {
 }
 
 constexpr std::array<TilePointer, 6> NEIGHBORS{
-    tile(1, 0),
-    tile(0, 1),
-    tile(-1, 1),
-    tile(-1, 0),
-    tile(0, -1),
-    tile(1, -1),
+  tile(1, 0),
+  tile(0, 1),
+  tile(-1, 1),
+  tile(-1, 0),
+  tile(0, -1),
+  tile(1, -1),
 };
 
 Board surrounded_queen_board(Player queen_owner) {
@@ -35,15 +35,15 @@ Board surrounded_queen_board(Player queen_owner) {
   board.apply_move(place(0, 0, PieceKind::Queen), queen_owner);
 
   const std::array<PieceKind, 6> kinds{
-      PieceKind::Ant,
-      PieceKind::Ant,
-      PieceKind::Spider,
-      PieceKind::Spider,
-      PieceKind::Beetle,
-      PieceKind::Beetle,
+    PieceKind::Ant,
+    PieceKind::Ant,
+    PieceKind::Spider,
+    PieceKind::Spider,
+    PieceKind::Beetle,
+    PieceKind::Beetle,
   };
-  const auto other =
-      queen_owner == Player::White ? Player::Black : Player::White;
+  const auto other = queen_owner == Player::White ? Player::Black
+                                                  : Player::White;
 
   for (std::size_t i = 0; i < NEIGHBORS.size(); ++i) {
     board.apply_move(make_placement(NEIGHBORS.at(i), kinds.at(i)), other);
@@ -142,15 +142,15 @@ TEST(GameTest, QueenMustBePlacedByFourthTurn) {
 TEST(GameTest, ScriptedPlacementSequenceFollowsRules) {
   Game game;
   const std::array<std::pair<TilePointer, PieceKind>, 7> moves{
-      {
-          {tile(0, 0), PieceKind::Queen},
-          {tile(1, 0), PieceKind::Queen},
-          {tile(-1, 0), PieceKind::Spider},
-          {tile(2, 0), PieceKind::Ant},
-          {tile(-1, 1), PieceKind::Spider},
-          {tile(3, 0), PieceKind::Ant},
-          {tile(-2, 0), PieceKind::Ant},
-      },
+    {
+      {tile(0, 0), PieceKind::Queen},
+      {tile(1, 0), PieceKind::Queen},
+      {tile(-1, 0), PieceKind::Spider},
+      {tile(2, 0), PieceKind::Ant},
+      {tile(-1, 1), PieceKind::Spider},
+      {tile(3, 0), PieceKind::Ant},
+      {tile(-2, 0), PieceKind::Ant},
+    },
   };
 
   for (const auto &[ptr, kind] : moves) {
@@ -172,7 +172,7 @@ TEST(GameTest, MovingLastPieceSurroundsEnemyQueen) {
   Game game(board, Player::White);
 
   EXPECT_TRUE(
-      game.submit(make_move(tile(2, -1), tile(1, -1), PieceKind::Beetle))
+    game.submit(make_move(tile(2, -1), tile(1, -1), PieceKind::Beetle))
   );
 
   EXPECT_EQ(game.result(), GameResult::WhiteWins);
@@ -221,12 +221,12 @@ TEST(GameTest, FromSnapshotRestoresBoardAndMetadata) {
   board.apply_move(place(0, 0, PieceKind::Beetle), Player::Black);
 
   const auto game = Game::from_snapshot(
-      GameSnapshot{
-          .board = std::move(board),
-          .current = Player::White,
-          .result = GameResult::BlackWins,
-          .turns = {2, 3},
-      }
+    GameSnapshot{
+      .board = std::move(board),
+      .current = Player::White,
+      .result = GameResult::BlackWins,
+      .turns = {2, 3},
+    }
   );
 
   EXPECT_EQ(game.current_player(), Player::White);
@@ -239,12 +239,12 @@ TEST(GameTest, FromSnapshotRestoresBoardAndMetadata) {
 
 TEST(GameTest, FromSnapshotRestoresTurnLimit) {
   const auto game = Game::from_snapshot(
-      GameSnapshot{
-          .board = Board{},
-          .current = Player::White,
-          .result = GameResult::Ongoing,
-          .turns = {2, 3},
-      }
+    GameSnapshot{
+      .board = Board{},
+      .current = Player::White,
+      .result = GameResult::Ongoing,
+      .turns = {2, 3},
+    }
   );
 
   EXPECT_TRUE(game.queen_required());
@@ -290,7 +290,7 @@ TEST(GameTest, SubmitRejectsIllegalMove) {
   game.apply(place(1, 0, PieceKind::Queen));
 
   EXPECT_FALSE(
-      game.submit(make_move(tile(0, 0), tile(2, 0), PieceKind::Queen))
+    game.submit(make_move(tile(0, 0), tile(2, 0), PieceKind::Queen))
   );
   EXPECT_EQ(game.current_player(), Player::White);
 }
@@ -338,17 +338,17 @@ TEST(GameTest, PassIfStuckWhenLegalMovesExist) {
 TEST(GameTest, PassIfStuckSwitchesPlayer) {
   Board board;
   constexpr std::array<PieceKind, 11> KINDS{
-      PieceKind::Queen,
-      PieceKind::Grasshopper,
-      PieceKind::Grasshopper,
-      PieceKind::Grasshopper,
-      PieceKind::Beetle,
-      PieceKind::Beetle,
-      PieceKind::Spider,
-      PieceKind::Spider,
-      PieceKind::Ant,
-      PieceKind::Ant,
-      PieceKind::Ant,
+    PieceKind::Queen,
+    PieceKind::Grasshopper,
+    PieceKind::Grasshopper,
+    PieceKind::Grasshopper,
+    PieceKind::Beetle,
+    PieceKind::Beetle,
+    PieceKind::Spider,
+    PieceKind::Spider,
+    PieceKind::Ant,
+    PieceKind::Ant,
+    PieceKind::Ant,
   };
 
   // Exhaust White's supply and cover every white piece with a black one, so
@@ -371,22 +371,22 @@ TEST(GameTest, WedgedQueenIsNotMovable) {
   Board board;
   board.apply_move(place(0, 0, PieceKind::Queen), Player::White);
   const std::array<TilePointer, 5> blockers{
-      tile(0, 1),
-      tile(-1, 1),
-      tile(-1, 0),
-      tile(0, -1),
-      tile(1, -1),
+    tile(0, 1),
+    tile(-1, 1),
+    tile(-1, 0),
+    tile(0, -1),
+    tile(1, -1),
   };
   const std::array<PieceKind, 5> kinds{
-      PieceKind::Ant,
-      PieceKind::Ant,
-      PieceKind::Spider,
-      PieceKind::Spider,
-      PieceKind::Beetle,
+    PieceKind::Ant,
+    PieceKind::Ant,
+    PieceKind::Spider,
+    PieceKind::Spider,
+    PieceKind::Beetle,
   };
   for (std::size_t i = 0; i < blockers.size(); ++i) {
     board.apply_move(
-        make_placement(blockers.at(i), kinds.at(i)), Player::Black
+      make_placement(blockers.at(i), kinds.at(i)), Player::Black
     );
   }
 

@@ -11,11 +11,11 @@ struct enumerate_uz_impl {
   template <std::ranges::input_range Rng>
   constexpr auto operator()(Rng &&rng) const {
     return std::views::transform(
-        std::views::enumerate(std::forward<Rng>(rng)), [](auto &&p) {
-          return std::make_tuple(
-              static_cast<size_t>(std::get<0>(p)), std::get<1>(p)
-          );
-        }
+      std::views::enumerate(std::forward<Rng>(rng)), [](auto &&p) {
+        return std::make_tuple(
+          static_cast<size_t>(std::get<0>(p)), std::get<1>(p)
+        );
+      }
     );
   }
 

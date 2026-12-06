@@ -39,7 +39,7 @@ SeatPtr make_seat() { return std::make_shared<Seat>(); }
 class Lobbies {
 public:
   explicit Lobbies(
-      server::LobbyManager::GameFactory make_game = [] { return hive::Game{}; }
+    server::LobbyManager::GameFactory make_game = [] { return hive::Game{}; }
   )
       : manager_(std::move(make_game)) {}
 
@@ -112,8 +112,8 @@ reconnect(const std::string &nick, const std::string &lobby = "demo") {
 
 proto::Message waiting() {
   return proto::LobbyStatus{
-      .state = proto::LobbyState::Waiting,
-      .position = std::nullopt,
+    .state = proto::LobbyState::Waiting,
+    .position = std::nullopt,
   };
 }
 
@@ -151,12 +151,11 @@ TEST(LobbyManagerTest, SecondLoginStartsGameForBothPlayers) {
   lobbies.handle_login(bob, login("bob"));
 
   EXPECT_EQ(
-      lobbies.messages_for(alice),
-      (std::vector{waiting(), start(hive::Player::White, "bob")})
+    lobbies.messages_for(alice),
+    (std::vector{waiting(), start(hive::Player::White, "bob")})
   );
   EXPECT_EQ(
-      lobbies.messages_for(bob),
-      std::vector{start(hive::Player::Black, "alice")}
+    lobbies.messages_for(bob), std::vector{start(hive::Player::Black, "alice")}
   );
 }
 
@@ -171,8 +170,8 @@ TEST(LobbyManagerTest, ThirdLoginIsRejected) {
   lobbies.handle_login(carol, login("carol"));
 
   EXPECT_EQ(
-      lobbies.messages_for(carol),
-      std::vector{rejection(proto::RejectCode::BadState)}
+    lobbies.messages_for(carol),
+    std::vector{rejection(proto::RejectCode::BadState)}
   );
 }
 
@@ -210,21 +209,21 @@ TEST(LobbyManagerTest, LeavingActiveGameForfeitsToOpponentAndAcksLeaver) {
   lobbies.handle_leave(bob);
 
   const proto::Message forfeit{proto::GameOver{
-      .winner = hive::Player::White,
-      .reason = proto::EndReason::Forfeit,
+    .winner = hive::Player::White,
+    .reason = proto::EndReason::Forfeit,
   }};
 
   EXPECT_EQ(
-      lobbies.messages_for(alice),
-      (std::vector{
-          waiting(),
-          start(hive::Player::White, "bob"),
-          forfeit,
-      })
+    lobbies.messages_for(alice),
+    (std::vector{
+      waiting(),
+      start(hive::Player::White, "bob"),
+      forfeit,
+    })
   );
   EXPECT_EQ(
-      lobbies.messages_for(bob),
-      (std::vector{start(hive::Player::Black, "alice"), ack()})
+    lobbies.messages_for(bob),
+    (std::vector{start(hive::Player::Black, "alice"), ack()})
   );
 }
 
@@ -245,8 +244,8 @@ TEST(LobbyManagerTest, LeavingWithoutLobbyIsRejected) {
   lobbies.handle_leave(alice);
 
   EXPECT_EQ(
-      lobbies.messages_for(alice),
-      std::vector{rejection(proto::RejectCode::BadState)}
+    lobbies.messages_for(alice),
+    std::vector{rejection(proto::RejectCode::BadState)}
   );
 }
 
@@ -260,8 +259,7 @@ TEST(LobbyManagerTest, DisconnectKeepsGameUntilGraceExpires) {
   lobbies.handle_disconnect(bob, T0);
 
   EXPECT_EQ(
-      lobbies.messages_for(bob),
-      std::vector{start(hive::Player::Black, "alice")}
+    lobbies.messages_for(bob), std::vector{start(hive::Player::Black, "alice")}
   );
   EXPECT_EQ(lobbies.messages_for(alice).size(), 2);
   lobbies.expire_disconnected(T0 + GRACE - std::chrono::milliseconds(1));
@@ -303,13 +301,13 @@ TEST(LobbyManagerTest, ExpiredDisconnectForfeitsWithoutReplyingToLeaver) {
   lobbies.expire_disconnected(T0 + GRACE);
 
   const proto::Message forfeit{proto::GameOver{
-      .winner = hive::Player::White,
-      .reason = proto::EndReason::Forfeit,
+    .winner = hive::Player::White,
+    .reason = proto::EndReason::Forfeit,
   }};
   EXPECT_EQ(lobbies.messages_for(alice).back(), forfeit);
   EXPECT_EQ(
-      lobbies.messages_for(bob).size(),
-      1 // only the initial START; the leaver is not notified again
+    lobbies.messages_for(bob).size(),
+    1 // only the initial START; the leaver is not notified again
   );
 }
 
@@ -321,7 +319,7 @@ TEST(LobbyManagerTest, ReconnectWithinGraceResumesColourAndBoard) {
   lobbies.handle_login(alice, login("alice"));
   lobbies.handle_login(bob, login("bob"));
   lobbies.handle_place(
-      alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
   );
   lobbies.handle_disconnect(bob, T0);
 
@@ -340,10 +338,10 @@ TEST(LobbyManagerTest, ReconnectWithinGraceResumesColourAndBoard) {
   EXPECT_EQ(resume->black_turns, 0);
   ASSERT_EQ(resume->stacks.size(), 1);
   EXPECT_EQ(
-      resume->stacks.front().pieces,
-      (std::vector{hive::Piece{
-          .kind = hive::PieceKind::Queen, .owner = hive::Player::White
-      }})
+    resume->stacks.front().pieces,
+    (std::vector{
+      hive::Piece{.kind = hive::PieceKind::Queen, .owner = hive::Player::White}
+    })
   );
 }
 
@@ -355,22 +353,22 @@ TEST(LobbyManagerTest, ReconnectedPlayerCanKeepPlaying) {
   lobbies.handle_login(alice, login("alice"));
   lobbies.handle_login(bob, login("bob"));
   lobbies.handle_place(
-      alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
   );
   lobbies.handle_disconnect(bob, T0);
 
   const auto bob_again = make_seat();
   lobbies.handle_reconnect(bob_again, reconnect("bob"));
   lobbies.handle_place(
-      bob_again, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+    bob_again, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
   );
 
   EXPECT_EQ(lobbies.messages_for(bob_again).back(), ack());
   EXPECT_EQ(
-      lobbies.messages_for(alice).back(),
-      (proto::Message{
-          proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
-      })
+    lobbies.messages_for(alice).back(),
+    (proto::Message{
+      proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+    })
   );
 }
 
@@ -388,8 +386,8 @@ TEST(LobbyManagerTest, ReconnectAfterGraceExpiredIsRejected) {
   lobbies.handle_reconnect(bob_again, reconnect("bob"));
 
   EXPECT_EQ(
-      lobbies.messages_for(bob_again),
-      std::vector{rejection(proto::RejectCode::BadState)}
+    lobbies.messages_for(bob_again),
+    std::vector{rejection(proto::RejectCode::BadState)}
   );
 }
 
@@ -406,8 +404,8 @@ TEST(LobbyManagerTest, ReconnectToWrongLobbyIsRejected) {
   lobbies.handle_reconnect(bob_again, reconnect("bob", "elsewhere"));
 
   EXPECT_EQ(
-      lobbies.messages_for(bob_again),
-      std::vector{rejection(proto::RejectCode::BadState)}
+    lobbies.messages_for(bob_again),
+    std::vector{rejection(proto::RejectCode::BadState)}
   );
 }
 
@@ -424,23 +422,23 @@ TEST(LobbyManagerTest, ReconnectTakesOverLiveConnection) {
 
   EXPECT_TRUE(bob->closed);
   EXPECT_EQ(
-      lobbies.messages_for(bob).size(),
-      1 // only the initial START
+    lobbies.messages_for(bob).size(),
+    1 // only the initial START
   );
   ASSERT_EQ(lobbies.messages_for(bob_again).size(), 1);
   EXPECT_TRUE(
-      std::holds_alternative<proto::Resume>(
-          lobbies.messages_for(bob_again).front()
-      )
+    std::holds_alternative<proto::Resume>(
+      lobbies.messages_for(bob_again).front()
+    )
   );
 
   // The stale connection's cleanup must not detach the new connection.
   lobbies.handle_disconnect(bob, T0);
   lobbies.handle_place(
-      alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
   );
   lobbies.handle_place(
-      bob_again, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+    bob_again, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
   );
   EXPECT_EQ(lobbies.messages_for(bob_again).back(), ack());
 }
@@ -455,8 +453,7 @@ TEST(LobbyManagerTest, JoiningDetachedHostStartsGameForGuest) {
   lobbies.handle_login(bob, login("bob"));
 
   EXPECT_EQ(
-      lobbies.messages_for(bob),
-      std::vector{start(hive::Player::Black, "alice")}
+    lobbies.messages_for(bob), std::vector{start(hive::Player::Black, "alice")}
   );
 
   const auto alice_again = make_seat();
@@ -516,8 +513,8 @@ TEST(LobbyManagerTest, RejectedLoginDoesNotReserveNickOrConnection) {
   lobbies.handle_login(overflow, login("overflow", "overflow"));
 
   EXPECT_EQ(
-      lobbies.messages_for(overflow),
-      std::vector{rejection(proto::RejectCode::BadState)}
+    lobbies.messages_for(overflow),
+    std::vector{rejection(proto::RejectCode::BadState)}
   );
 
   // Freeing a slot must also free the rejected nick, which was never
@@ -550,11 +547,11 @@ TEST(LobbyManagerTest, ListShowsWaitingLobbiesWithOccupants) {
   lobbies.handle_list(lister);
 
   EXPECT_EQ(
-      lobbies.messages_for(lister),
-      std::vector{listing({
-          {.name = "alpha", .occupants = 1},
-          {.name = "beta", .occupants = 1},
-      })}
+    lobbies.messages_for(lister),
+    std::vector{listing({
+      {.name = "alpha", .occupants = 1},
+      {.name = "beta", .occupants = 1},
+    })}
   );
 }
 
@@ -571,10 +568,10 @@ TEST(LobbyManagerTest, ListOmitsStartedLobbies) {
   lobbies.handle_list(lister);
 
   EXPECT_EQ(
-      lobbies.messages_for(lister),
-      std::vector{listing({
-          {.name = "waiting", .occupants = 1},
-      })}
+    lobbies.messages_for(lister),
+    std::vector{listing({
+      {.name = "waiting", .occupants = 1},
+    })}
   );
 }
 
@@ -605,8 +602,8 @@ TEST(LobbyManagerTest, DuplicateLoginIsRejected) {
   lobbies.handle_login(alice, login("alice"));
 
   EXPECT_EQ(
-      lobbies.messages_for(alice),
-      (std::vector{waiting(), rejection(proto::RejectCode::BadState)})
+    lobbies.messages_for(alice),
+    (std::vector{waiting(), rejection(proto::RejectCode::BadState)})
   );
 }
 
@@ -626,7 +623,7 @@ struct Table {
   SeatPtr black = make_seat();
 
   explicit Table(
-      server::LobbyManager::GameFactory factory = [] { return hive::Game{}; }
+    server::LobbyManager::GameFactory factory = [] { return hive::Game{}; }
   )
       : lobbies(std::move(factory)) {
     lobbies.handle_login(white, login("alice"));
@@ -639,38 +636,35 @@ struct Table {
 hive::Game surround_ready_game() {
   hive::Board board;
   board.apply_move(
-      hive::make_placement({0, 0}, hive::PieceKind::Queen), hive::Player::Black
+    hive::make_placement({0, 0}, hive::PieceKind::Queen), hive::Player::Black
   );
   board.apply_move(
-      hive::make_placement({1, 0}, hive::PieceKind::Queen), hive::Player::White
+    hive::make_placement({1, 0}, hive::PieceKind::Queen), hive::Player::White
   );
   board.apply_move(
-      hive::make_placement({0, 1}, hive::PieceKind::Ant), hive::Player::White
+    hive::make_placement({0, 1}, hive::PieceKind::Ant), hive::Player::White
   );
   board.apply_move(
-      hive::make_placement({-1, 1}, hive::PieceKind::Ant), hive::Player::White
+    hive::make_placement({-1, 1}, hive::PieceKind::Ant), hive::Player::White
   );
   board.apply_move(
-      hive::make_placement({-1, 0}, hive::PieceKind::Spider),
-      hive::Player::White
+    hive::make_placement({-1, 0}, hive::PieceKind::Spider), hive::Player::White
   );
   board.apply_move(
-      hive::make_placement({0, -1}, hive::PieceKind::Beetle),
-      hive::Player::White
+    hive::make_placement({0, -1}, hive::PieceKind::Beetle), hive::Player::White
   );
   board.apply_move(
-      hive::make_placement({2, -1}, hive::PieceKind::Beetle),
-      hive::Player::White
+    hive::make_placement({2, -1}, hive::PieceKind::Beetle), hive::Player::White
   );
   return hive::Game(board, hive::Player::White);
 }
 
 void surround_black_queen(Table &table) {
   table.lobbies.handle_move(
-      table.white,
-      proto::Move{
-          .from = {2, -1}, .to = {1, -1}, .piece = hive::PieceKind::Beetle
-      }
+    table.white,
+    proto::Move{
+      .from = {2, -1}, .to = {1, -1}, .piece = hive::PieceKind::Beetle
+    }
   );
 }
 
@@ -690,12 +684,12 @@ TEST(LobbyPlayTest, PlayingOutOfTurnIsRejected) {
   Table table;
 
   table.lobbies.handle_place(
-      table.black, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    table.black, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
   );
 
   EXPECT_EQ(
-      table.lobbies.messages_for(table.black).back(),
-      rejection(proto::RejectCode::NotYourTurn)
+    table.lobbies.messages_for(table.black).back(),
+    rejection(proto::RejectCode::NotYourTurn)
   );
 }
 
@@ -703,12 +697,12 @@ TEST(LobbyPlayTest, IllegalPlacementIsRejectedWithoutRelay) {
   Table table;
 
   table.lobbies.handle_place(
-      table.white, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+    table.white, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
   );
 
   EXPECT_EQ(
-      table.lobbies.messages_for(table.white).back(),
-      rejection(proto::RejectCode::IllegalMove)
+    table.lobbies.messages_for(table.white).back(),
+    rejection(proto::RejectCode::IllegalMove)
   );
   EXPECT_EQ(table.lobbies.messages_for(table.black).size(), 1);
 }
@@ -717,13 +711,13 @@ TEST(LobbyPlayTest, MovingFromEmptyTileIsIllegal) {
   Table table;
 
   table.lobbies.handle_move(
-      table.white,
-      proto::Move{.from = {0, 0}, .to = {1, 0}, .piece = hive::PieceKind::Ant}
+    table.white,
+    proto::Move{.from = {0, 0}, .to = {1, 0}, .piece = hive::PieceKind::Ant}
   );
 
   EXPECT_EQ(
-      table.lobbies.messages_for(table.white).back(),
-      rejection(proto::RejectCode::IllegalMove)
+    table.lobbies.messages_for(table.white).back(),
+    rejection(proto::RejectCode::IllegalMove)
   );
 }
 
@@ -733,11 +727,11 @@ TEST(LobbyPlayTest, PlayingBeforeGameStartsIsRejected) {
   lobbies.handle_login(alice, login("alice"));
 
   lobbies.handle_place(
-      alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
   );
 
   EXPECT_EQ(
-      lobbies.messages_for(alice).back(), rejection(proto::RejectCode::BadState)
+    lobbies.messages_for(alice).back(), rejection(proto::RejectCode::BadState)
   );
 }
 
@@ -768,29 +762,29 @@ namespace {
 // pass.
 hive::Game white_stuck_game() {
   constexpr std::array<hive::PieceKind, 11> kinds{
-      hive::PieceKind::Queen,
-      hive::PieceKind::Grasshopper,
-      hive::PieceKind::Grasshopper,
-      hive::PieceKind::Grasshopper,
-      hive::PieceKind::Beetle,
-      hive::PieceKind::Beetle,
-      hive::PieceKind::Spider,
-      hive::PieceKind::Spider,
-      hive::PieceKind::Ant,
-      hive::PieceKind::Ant,
-      hive::PieceKind::Ant,
+    hive::PieceKind::Queen,
+    hive::PieceKind::Grasshopper,
+    hive::PieceKind::Grasshopper,
+    hive::PieceKind::Grasshopper,
+    hive::PieceKind::Beetle,
+    hive::PieceKind::Beetle,
+    hive::PieceKind::Spider,
+    hive::PieceKind::Spider,
+    hive::PieceKind::Ant,
+    hive::PieceKind::Ant,
+    hive::PieceKind::Ant,
   };
   hive::Board board;
   for (std::size_t i = 0; i < kinds.size(); ++i) {
     const hive::TilePointer tile{
-        .p = static_cast<hive::Coordinate>(i * 2), .q = 0
+      .p = static_cast<hive::Coordinate>(i * 2), .q = 0
     };
     board.apply_move(
-        hive::make_placement(tile, kinds.at(i)), hive::Player::White
+      hive::make_placement(tile, kinds.at(i)), hive::Player::White
     );
     if (i + 1 < kinds.size()) {
       board.apply_move(
-          hive::make_placement(tile, kinds.at(i)), hive::Player::Black
+        hive::make_placement(tile, kinds.at(i)), hive::Player::Black
       );
     }
   }
@@ -807,15 +801,15 @@ TEST(LobbyPlayTest, StuckPlayerPassesAfterOpponentMove) {
   lobbies.handle_login(black, login("bob"));
 
   lobbies.handle_place(
-      black, proto::Place{.pos = {-1, 0}, .piece = hive::PieceKind::Ant}
+    black, proto::Place{.pos = {-1, 0}, .piece = hive::PieceKind::Ant}
   );
   lobbies.handle_place(
-      white, proto::Place{.pos = {-2, 0}, .piece = hive::PieceKind::Ant}
+    white, proto::Place{.pos = {-2, 0}, .piece = hive::PieceKind::Ant}
   );
 
   EXPECT_EQ(
-      lobbies.messages_for(white).back(),
-      rejection(proto::RejectCode::NotYourTurn)
+    lobbies.messages_for(white).back(),
+    rejection(proto::RejectCode::NotYourTurn)
   );
 }
 
@@ -824,12 +818,12 @@ TEST(LobbyPlayTest, PlayingAfterGameOverIsRejected) {
   surround_black_queen(table);
 
   table.lobbies.handle_place(
-      table.white, proto::Place{.pos = {-1, 0}, .piece = hive::PieceKind::Ant}
+    table.white, proto::Place{.pos = {-1, 0}, .piece = hive::PieceKind::Ant}
   );
 
   EXPECT_EQ(
-      table.lobbies.messages_for(table.white).back(),
-      rejection(proto::RejectCode::BadState)
+    table.lobbies.messages_for(table.white).back(),
+    rejection(proto::RejectCode::BadState)
   );
 }
 
@@ -838,52 +832,52 @@ TEST(LobbyPlayTest, PlayingAfterLeavingIsRejected) {
   table.lobbies.handle_leave(table.black);
 
   table.lobbies.handle_place(
-      table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
   );
 
   EXPECT_EQ(
-      table.lobbies.messages_for(table.white).back(),
-      rejection(proto::RejectCode::BadState)
+    table.lobbies.messages_for(table.white).back(),
+    rejection(proto::RejectCode::BadState)
   );
 }
 
 TEST(LobbyPlayTest, MovingWithWrongPieceKindIsIllegal) {
   Table table;
   table.lobbies.handle_place(
-      table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
   );
   table.lobbies.handle_place(
-      table.black, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+    table.black, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
   );
 
   table.lobbies.handle_move(
-      table.white,
-      proto::Move{.from = {0, 0}, .to = {-1, 0}, .piece = hive::PieceKind::Ant}
+    table.white,
+    proto::Move{.from = {0, 0}, .to = {-1, 0}, .piece = hive::PieceKind::Ant}
   );
 
   EXPECT_EQ(
-      table.lobbies.messages_for(table.white).back(),
-      rejection(proto::RejectCode::IllegalMove)
+    table.lobbies.messages_for(table.white).back(),
+    rejection(proto::RejectCode::IllegalMove)
   );
 }
 
 TEST(LobbyPlayTest, MovingAnotherPlayersPieceIsIllegal) {
   Table table;
   table.lobbies.handle_place(
-      table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
   );
   table.lobbies.handle_place(
-      table.black, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+    table.black, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
   );
 
   table.lobbies.handle_move(
-      table.white,
-      proto::Move{.from = {1, 0}, .to = {2, 0}, .piece = hive::PieceKind::Queen}
+    table.white,
+    proto::Move{.from = {1, 0}, .to = {2, 0}, .piece = hive::PieceKind::Queen}
   );
 
   EXPECT_EQ(
-      table.lobbies.messages_for(table.white).back(),
-      rejection(proto::RejectCode::IllegalMove)
+    table.lobbies.messages_for(table.white).back(),
+    rejection(proto::RejectCode::IllegalMove)
   );
 }
 
@@ -896,8 +890,8 @@ TEST(LobbyPlayTest, ForfeitFreesLeftoverPlayerToJoinAnotherLobby) {
   table.lobbies.handle_login(carol, login("carol", "fresh"));
 
   EXPECT_EQ(
-      table.lobbies.messages_for(table.white).back(),
-      start(hive::Player::White, "carol")
+    table.lobbies.messages_for(table.white).back(),
+    start(hive::Player::White, "carol")
   );
 }
 

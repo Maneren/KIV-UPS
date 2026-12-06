@@ -63,24 +63,24 @@ TEST(DeliveryTest, FailingRecipientDoesNotAbortTheBatch) {
   const auto healthy = std::make_shared<Seat>("healthy");
 
   deliver(
-      acks,
+    acks,
+    {
       {
-          {
-              .recipient = failing,
-              .message =
-                  proto::Place{
-                      .pos = {.p = 0, .q = 0},
-                      .piece = hive::PieceKind::Queen,
-                  },
+        .recipient = failing,
+        .message =
+          proto::Place{
+            .pos = {.p = 0, .q = 0},
+            .piece = hive::PieceKind::Queen,
           },
-          {
-              .recipient = healthy,
-              .message = proto::Place{
-                  .pos = {.p = 1, .q = 0},
-                  .piece = hive::PieceKind::Queen,
-              },
-          },
-      }
+      },
+      {
+        .recipient = healthy,
+        .message = proto::Place{
+          .pos = {.p = 1, .q = 0},
+          .piece = hive::PieceKind::Queen,
+        },
+      },
+    }
   );
 
   EXPECT_TRUE(failing->closed);
@@ -94,7 +94,7 @@ TEST(DeliveryTest, FailedRecipientIsDroppedFromAckTracking) {
 
   deliver(acks, {{.recipient = failing, .message = proto::Ping{}}});
   acks.check_and_mark_afk(
-      server::Clock::now() + AckTracker::TIMEOUT + std::chrono::seconds(1)
+    server::Clock::now() + AckTracker::TIMEOUT + std::chrono::seconds(1)
   );
 
   EXPECT_FALSE(acks.is_afk(*failing));
@@ -105,16 +105,16 @@ TEST(DeliveryTest, MessagesWithoutAckRequirementAreNotTracked) {
   const auto healthy = std::make_shared<Seat>("healthy");
 
   deliver(
-      acks,
+    acks,
+    {
       {
-          {
-              .recipient = healthy,
-              .message = proto::Reject{.code = proto::RejectCode::BadSyntax},
-          },
-      }
+        .recipient = healthy,
+        .message = proto::Reject{.code = proto::RejectCode::BadSyntax},
+      },
+    }
   );
   acks.check_and_mark_afk(
-      server::Clock::now() + AckTracker::TIMEOUT + std::chrono::seconds(1)
+    server::Clock::now() + AckTracker::TIMEOUT + std::chrono::seconds(1)
   );
 
   EXPECT_FALSE(acks.is_afk(*healthy));

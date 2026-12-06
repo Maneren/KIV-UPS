@@ -74,11 +74,11 @@ struct SocketAddrV6 {
 
   // Parameters mirror the BSD sockaddr_in6 layout.
   constexpr SocketAddrV6(
-      Ipv6Addr ip,
-      // NOLINTNEXTLINE(*easily-swappable-parameters)
-      uint16_t port,
-      uint32_t flowinfo = 0,
-      uint32_t scope_id = 0
+    Ipv6Addr ip,
+    // NOLINTNEXTLINE(*easily-swappable-parameters)
+    uint16_t port,
+    uint32_t flowinfo = 0,
+    uint32_t scope_id = 0
   ) noexcept
       : ip_(ip), port_(port), flowinfo_(flowinfo), scope_id_(scope_id) {}
 
@@ -132,14 +132,14 @@ struct SocketAddr {
 
   template <typename... Fs>
   constexpr decltype(auto) visit(Fs &&...fs) const noexcept(
-      noexcept(match::match(inner, std::forward<Fs>(fs)...))
+    noexcept(match::match(inner, std::forward<Fs>(fs)...))
   ) {
     return match::match(inner, std::forward<Fs>(fs)...);
   }
 
   template <typename... Fs>
   constexpr decltype(auto) visit(Fs &&...fs) noexcept(
-      noexcept(match::match(inner, std::forward<Fs>(fs)...))
+    noexcept(match::match(inner, std::forward<Fs>(fs)...))
   ) {
     return match::match(inner, std::forward<Fs>(fs)...);
   }
@@ -194,7 +194,7 @@ template <> struct std::formatter<net::SocketAddrV6> : utils::formatter_base {
   static auto format(const net::SocketAddrV6 &obj, auto &ctx) {
     if (obj.scope_id() != 0) {
       return std::format_to(
-          ctx.out(), "[{}%{}]:{}", obj.ip(), obj.scope_id(), obj.port()
+        ctx.out(), "[{}%{}]:{}", obj.ip(), obj.scope_id(), obj.port()
       );
     }
     return std::format_to(ctx.out(), "[{}]:{}", obj.ip(), obj.port());

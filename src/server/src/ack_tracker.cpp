@@ -45,10 +45,12 @@ AckTracker::check_and_mark_afk(TimePoint now) {
 
   std::vector<std::shared_ptr<Client>> overdue;
   for (const auto &[client, pending] : pending_) {
-    if (!pending.deadlines.empty() && pending.deadlines.front() <= now &&
-        afk_.insert(client).second) {
+    if (
+      !pending.deadlines.empty() && pending.deadlines.front() <= now &&
+      afk_.insert(client).second
+    ) {
       log::warn(
-          "{} is AFK: no ACK within {}s", client->name(), TIMEOUT.count()
+        "{} is AFK: no ACK within {}s", client->name(), TIMEOUT.count()
       );
       overdue.push_back(pending.client);
     }

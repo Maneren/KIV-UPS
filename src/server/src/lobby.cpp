@@ -1,5 +1,3 @@
-#include <server/lobby.hpp>
-
 #include <algorithm>
 #include <cassert>
 #include <hive/game.hpp>
@@ -7,6 +5,7 @@
 #include <memory>
 #include <proto/message.hpp>
 #include <server/client.hpp>
+#include <server/lobby.hpp>
 #include <server/session.hpp>
 #include <utility>
 #include <vector>
@@ -21,42 +20,39 @@ Member &Lobby::add(std::shared_ptr<Session> session, hive::Player color) {
 }
 
 Member *Lobby::find(const Session *session) {
-  const auto found =
-      std::ranges::find(members_, session, [](const Member &member) {
-        return member.session.get();
-      });
+  const auto found = std::ranges::find(
+    members_, session, [](const Member &member) { return member.session.get(); }
+  );
   return found == members_.end() ? nullptr : &*found;
 }
 
 const Member *Lobby::find(const Session *session) const {
-  const auto found =
-      std::ranges::find(members_, session, [](const Member &member) {
-        return member.session.get();
-      });
+  const auto found = std::ranges::find(
+    members_, session, [](const Member &member) { return member.session.get(); }
+  );
   return found == members_.end() ? nullptr : &*found;
 }
 
 Member *Lobby::find_opponent(const Session *session) {
-  const auto found =
-      std::ranges::find_if(members_, [session](const Member &member) {
-        return member.session.get() != session;
-      });
+  const auto found = std::ranges::find_if(
+    members_,
+    [session](const Member &member) { return member.session.get() != session; }
+  );
   return found == members_.end() ? nullptr : &*found;
 }
 
 const Member *Lobby::find_opponent(const Session *session) const {
-  const auto found =
-      std::ranges::find_if(members_, [session](const Member &member) {
-        return member.session.get() != session;
-      });
+  const auto found = std::ranges::find_if(
+    members_,
+    [session](const Member &member) { return member.session.get() != session; }
+  );
   return found == members_.end() ? nullptr : &*found;
 }
 
 bool Lobby::remove(const Session *session) {
-  const auto found =
-      std::ranges::find(members_, session, [](const Member &member) {
-        return member.session.get();
-      });
+  const auto found = std::ranges::find(
+    members_, session, [](const Member &member) { return member.session.get(); }
+  );
   if (found == members_.end()) {
     return false;
   }
@@ -94,13 +90,13 @@ proto::Message Lobby::resume_message(const Session &session) const {
   }
 
   return proto::Resume{
-      .color = self->color,
-      .opponent = opponent == nullptr ? std::string{} : opponent->session->nick,
-      .current = game_.current_player(),
-      .result = game_.result(),
-      .white_turns = game_.turns_taken(hive::Player::White),
-      .black_turns = game_.turns_taken(hive::Player::Black),
-      .stacks = std::move(stacks),
+    .color = self->color,
+    .opponent = opponent == nullptr ? std::string{} : opponent->session->nick,
+    .current = game_.current_player(),
+    .result = game_.result(),
+    .white_turns = game_.turns_taken(hive::Player::White),
+    .black_turns = game_.turns_taken(hive::Player::Black),
+    .stacks = std::move(stacks),
   };
 }
 

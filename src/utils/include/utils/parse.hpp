@@ -19,8 +19,9 @@ parse_number(std::basic_string_view<C> string, std::size_t base) {
     return std::nullopt;
   }
   T value = 0;
-  const auto [ptr, ec] =
-      std::from_chars(string.begin(), string.end(), value, base);
+  const auto [ptr, ec] = std::from_chars(
+    string.begin(), string.end(), value, base
+  );
   if (ec != std::errc{} || ptr != string.end()) {
     return std::nullopt;
   }
@@ -34,8 +35,9 @@ std::optional<T> parse_number(std::basic_string_view<C> string) {
     return std::nullopt;
   }
   T value = 0;
-  const auto [ptr, ec] =
-      std::from_chars(string.begin(), string.end(), value, BASE);
+  const auto [ptr, ec] = std::from_chars(
+    string.begin(), string.end(), value, BASE
+  );
   if (ec != std::errc{} || ptr != string.end()) {
     return std::nullopt;
   }

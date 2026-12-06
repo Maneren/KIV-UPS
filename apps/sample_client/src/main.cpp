@@ -16,7 +16,7 @@ constexpr auto CALCULATE_PORT = 2003;
 namespace {
 
 int test_calculate(
-    const std::string &address, int argc, const char *const *argv
+  const std::string &address, int argc, const char *const *argv
 ) {
   const auto args = cli::Parser().option("o", "operation").parse(argc, argv);
   if (!args) {
@@ -32,9 +32,9 @@ int test_calculate(
 
   if (args->positional().size() != 2) {
     std::println(
-        std::cerr,
-        "Expected 2 positional arguments, got {}",
-        args->positional().size()
+      std::cerr,
+      "Expected 2 positional arguments, got {}",
+      args->positional().size()
     );
     return 1;
   }
@@ -96,7 +96,7 @@ void test_echo(const std::string &address) {
 
   if (received != line) {
     std::println(
-        std::cerr, R"(Echo response was "{}" instead of "{}")", received, line
+      std::cerr, R"(Echo response was "{}" instead of "{}")", received, line
     );
   }
 }

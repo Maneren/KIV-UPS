@@ -12,7 +12,7 @@ namespace utils {
 // Base formatter for types that do not accept a format spec.
 struct formatter_base {
   constexpr static auto parse(std::format_parse_context &ctx)
-      -> std::format_parse_context::const_iterator {
+    -> std::format_parse_context::const_iterator {
     return ctx.begin();
   }
 };

@@ -93,7 +93,7 @@ struct SimpleMessage {
 
   template <typename... Args>
   SimpleMessage(
-      ErrorKind kind, const std::format_string<Args...> &msg, Args &&...args
+    ErrorKind kind, const std::format_string<Args...> &msg, Args &&...args
   )
       : kind{kind}, msg{std::format(msg, std::forward<Args>(args)...)} {}
 };
@@ -119,14 +119,14 @@ public:
 
   template <typename... Fs>
   constexpr decltype(auto) visit(Fs &&...fs) const noexcept(
-      noexcept(match::match(inner, std::forward<Fs>(fs)...))
+    noexcept(match::match(inner, std::forward<Fs>(fs)...))
   ) {
     return match::match(inner, std::forward<Fs>(fs)...);
   }
 
   template <typename... Fs>
   constexpr decltype(auto) visit(Fs &&...fs) noexcept(
-      noexcept(match::match(inner, std::forward<Fs>(fs)...))
+    noexcept(match::match(inner, std::forward<Fs>(fs)...))
   ) {
     return match::match(inner, std::forward<Fs>(fs)...);
   }
@@ -155,23 +155,23 @@ template <> struct std::formatter<net::error::IoError> : utils::formatter_base {
       return std::format_to(ctx.out(), "{}", net::error::to_string(kind));
     }
     return std::format_to(
-        ctx.out(), "{}: {}", net::error::to_string(kind), msg
+      ctx.out(), "{}: {}", net::error::to_string(kind), msg
     );
   };
 
   static auto format(const net::error::IoError &err, auto &ctx) {
     return err.visit(
-        [&ctx](const net::error::Os &os) {
-          return std::format_to(
-              ctx.out(), "{}: {}", os.code, std::strerror(os.code)
-          );
-        },
-        [&](const net::error::Simple &simple) {
-          return format_simple(simple.kind, simple.msg, ctx);
-        },
-        [&](const net::error::SimpleMessage &simple) {
-          return format_simple(simple.kind, simple.msg, ctx);
-        }
+      [&ctx](const net::error::Os &os) {
+        return std::format_to(
+          ctx.out(), "{}: {}", os.code, std::strerror(os.code)
+        );
+      },
+      [&](const net::error::Simple &simple) {
+        return format_simple(simple.kind, simple.msg, ctx);
+      },
+      [&](const net::error::SimpleMessage &simple) {
+        return format_simple(simple.kind, simple.msg, ctx);
+      }
     );
   }
 };

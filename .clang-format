@@ -8,4 +8,7 @@ AlignAfterOpenBracket: BlockIndent
 AllowAllArgumentsOnNextLine: true
 BinPackParameters: false
 BinPackArguments: false
+ContinuationIndentWidth: 2
+# Prefer breaking inside a call over breaking after `=`.
+PenaltyBreakAssignment: 1000
 EnumTrailingComma: Insert

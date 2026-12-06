@@ -35,7 +35,7 @@ void deliver(watchdog::AckTracker &acks, const Deliveries &deliveries) {
         recipient->close();
       } catch (const std::exception &close_error) {
         log::debug(
-            "Failed to close {}: {}", recipient->name(), close_error.what()
+          "Failed to close {}: {}", recipient->name(), close_error.what()
         );
       }
     }

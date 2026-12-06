@@ -60,11 +60,11 @@ void handle_client(net::TcpStream stream, net::SocketAddr address) {
 
   const bool correct = *answer == 2 * number;
   std::println(
-      "Client {}: answered {}, expected {} -> {}",
-      address,
-      *answer,
-      2 * number,
-      correct ? "OK" : "WRONG"
+    "Client {}: answered {}, expected {} -> {}",
+    address,
+    *answer,
+    2 * number,
+    correct ? "OK" : "WRONG"
   );
   io << (correct ? "OK\n" : "WRONG\n") << std::flush;
 }

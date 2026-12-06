@@ -15,8 +15,8 @@
 
 namespace net {
 
-const static SocketAddr address =
-    SocketAddr::from_string("127.0.0.1:9999").value();
+const static SocketAddr address = SocketAddr::from_string("127.0.0.1:9999")
+                                    .value();
 
 constexpr std::string_view message = "Hello, world!";
 
@@ -45,16 +45,17 @@ protected:
       auto &[client_stream, client_address] = result.value();
 
       std::println(
-          "Accepted connection from {} on socket {}",
-          client_address,
-          client_stream.socket().raw_fd()
+        "Accepted connection from {} on socket {}",
+        client_address,
+        client_stream.socket().raw_fd()
       );
 
       std::array<std::byte, message.size()> buffer{};
       std::memcpy(buffer.data(), message.data(), message.size());
 
-      const auto write_result =
-          client_stream.write(std::span<std::byte>(buffer));
+      const auto write_result = client_stream.write(
+        std::span<std::byte>(buffer)
+      );
 
       if (!write_result) {
         std::println("Failed to write to client: {}", write_result.error());
@@ -86,8 +87,9 @@ TEST_F(StreamTest, ClientConnectsToServer) {
 
   ASSERT_TRUE(read_result);
 
-  const auto recvd_message =
-      std::string_view(buffer.data(), read_result.value());
+  const auto recvd_message = std::string_view(
+    buffer.data(), read_result.value()
+  );
 
   std::println("Received message: {}", recvd_message);
 
@@ -113,10 +115,10 @@ TEST(StreamEphemeralTest, LocalAddrAndExactTransfer) {
   ASSERT_TRUE(client.nodelay().value());
 
   const std::array<std::byte, 4> out{
-      std::byte{1},
-      std::byte{2},
-      std::byte{3},
-      std::byte{4},
+    std::byte{1},
+    std::byte{2},
+    std::byte{3},
+    std::byte{4},
   };
   ASSERT_TRUE(client.write_all(out).has_value());
   std::array<std::byte, 4> back{};

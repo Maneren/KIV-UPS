@@ -49,8 +49,9 @@ TEST_F(AddressTest, SocketAddrV4Sockaddr) {
 TEST_F(AddressTest, SocketAddrV4FromSockaddr) {
   const auto sockaddr = addr4.to_sockaddr();
   const sockaddr_union addr4_storage = {.ipv4 = sockaddr};
-  const auto addr =
-      SocketAddrV4::from_sockaddr(addr4_storage, sizeof(sockaddr));
+  const auto addr = SocketAddrV4::from_sockaddr(
+    addr4_storage, sizeof(sockaddr)
+  );
   ASSERT_TRUE(addr.has_value());
   ASSERT_EQ(addr.value(), addr4);
 }
@@ -60,8 +61,9 @@ TEST_F(AddressTest, SocketAddrV4FromSockaddrWrongFamily) {
   sockaddr.sin_family = AF_INET6;
 
   const sockaddr_union addr4_storage = {.ipv4 = sockaddr};
-  const auto addr =
-      SocketAddrV4::from_sockaddr(addr4_storage, sizeof(sockaddr));
+  const auto addr = SocketAddrV4::from_sockaddr(
+    addr4_storage, sizeof(sockaddr)
+  );
 
   ASSERT_FALSE(addr.has_value());
 }
@@ -70,8 +72,9 @@ TEST_F(AddressTest, SocketAddrV4FromSockaddrWrongLen) {
   const auto sockaddr = addr4.to_sockaddr();
   const sockaddr_union addr4_storage = {.ipv4 = sockaddr};
 
-  const auto addr =
-      SocketAddrV4::from_sockaddr(addr4_storage, sizeof(sockaddr) - 1);
+  const auto addr = SocketAddrV4::from_sockaddr(
+    addr4_storage, sizeof(sockaddr) - 1
+  );
 
   ASSERT_FALSE(addr.has_value());
 }
@@ -81,8 +84,7 @@ const SocketAddrV6 addr6(ip6, 80);
 
 TEST_F(AddressTest, IPv6Str) {
   ASSERT_EQ(
-      std::format("{}", SocketAddr(addr6)),
-      "[102:304:506:708:807:605:403:201]:80"
+    std::format("{}", SocketAddr(addr6)), "[102:304:506:708:807:605:403:201]:80"
   );
 }
 
@@ -91,7 +93,7 @@ TEST_F(AddressTest, IPv6FromString) {
   // Bracketed + port form belongs to SocketAddrV6.
   ASSERT_FALSE(Ipv6Addr::from_string("[::1]:80").has_value());
   ASSERT_EQ(
-      SocketAddrV6::from_string("[102:304:506:708:807:605:403:201]:80"), addr6
+    SocketAddrV6::from_string("[102:304:506:708:807:605:403:201]:80"), addr6
   );
 }
 
@@ -112,9 +114,9 @@ TEST_F(AddressTest, SocketAddrV6Sockaddr) {
   ASSERT_EQ(sockaddr.sin6_flowinfo, htonl(addr6.flowinfo()));
 
   ASSERT_TRUE(
-      std::memcmp(
-          sockaddr.sin6_addr.s6_addr, ip6.to_octets().data(), Ipv6Addr::BYTES
-      ) == 0
+    std::memcmp(
+      sockaddr.sin6_addr.s6_addr, ip6.to_octets().data(), Ipv6Addr::BYTES
+    ) == 0
   );
 }
 
@@ -141,8 +143,8 @@ TEST_F(AddressTest, SocketAddrV6FromStringRequiresBracketsAndPort) {
 TEST_F(AddressTest, SocketAddrV6FromSockaddr) {
   const auto sockaddr = addr6.to_sockaddr();
   const sockaddr_union storage = {.ipv6 = sockaddr};
-  const auto addr =
-      SocketAddr::from_sockaddr(storage, sizeof(sockaddr)).value();
+  const auto addr = SocketAddr::from_sockaddr(storage, sizeof(sockaddr))
+                      .value();
   ASSERT_EQ(addr, addr6);
 }
 
@@ -179,18 +181,18 @@ TEST_F(AddressTest, AddressHelpers) {
 
 TEST_F(AddressTest, ErrorKindFromErrno) {
   ASSERT_EQ(
-      net::error::from_errno(ECONNREFUSED),
-      net::error::ErrorKind::ConnectionRefused
+    net::error::from_errno(ECONNREFUSED),
+    net::error::ErrorKind::ConnectionRefused
   );
   ASSERT_EQ(net::error::from_errno(ETIMEDOUT), net::error::ErrorKind::TimedOut);
   ASSERT_EQ(
-      net::error::IoError(net::error::Os{EACCES}).kind(),
-      net::error::ErrorKind::PermissionDenied
+    net::error::IoError(net::error::Os{EACCES}).kind(),
+    net::error::ErrorKind::PermissionDenied
   );
   ASSERT_EQ(
-      net::error::IoError(net::error::Simple{net::error::ErrorKind::NotFound})
-          .kind(),
-      net::error::ErrorKind::NotFound
+    net::error::IoError(net::error::Simple{net::error::ErrorKind::NotFound})
+      .kind(),
+    net::error::ErrorKind::NotFound
   );
 }
 

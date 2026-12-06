@@ -12,8 +12,9 @@ namespace server::watchdog {
 
 void Heartbeat::connect(const std::shared_ptr<Client> &client, TimePoint now) {
   const std::scoped_lock lock(mutex_);
-  connections_[client.get()] =
-      Connection{.client = client, .last_received = now};
+  connections_[client.get()] = Connection{
+    .client = client, .last_received = now
+  };
 }
 
 void Heartbeat::touch(const Client &client, TimePoint now) {

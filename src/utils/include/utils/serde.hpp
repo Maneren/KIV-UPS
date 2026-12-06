@@ -114,7 +114,7 @@ public:
 
 template <typename I>
 BaseSerializationContext(I)
-    -> BaseSerializationContext<I, typename I::container_type::value_type>;
+  -> BaseSerializationContext<I, typename I::container_type::value_type>;
 
 template <typename O>
 using SerializationContext = BaseSerializationContext<O, char>;
@@ -134,16 +134,16 @@ template <typename O = std::string> O serialize(const auto &obj) {
   const auto it = std::back_inserter(str);
   BaseSerializationContext ctx(it);
   serializer<
-      std::remove_cvref_t<decltype(obj)>,
-      std::remove_cvref_t<decltype(it)>>::serialize_to(obj, ctx);
+    std::remove_cvref_t<decltype(obj)>,
+    std::remove_cvref_t<decltype(it)>>::serialize_to(obj, ctx);
   return str;
 }
 
 auto serialize_to(const auto &obj, auto &ctx) {
   return serializer<
-      std::remove_cvref_t<decltype(obj)>,
-      typename std::remove_cvref_t<decltype(ctx)>::iterator>::
-      serialize_to(obj, ctx);
+    std::remove_cvref_t<decltype(obj)>,
+    typename std::remove_cvref_t<decltype(ctx)>::iterator>::
+    serialize_to(obj, ctx);
 }
 
 template <typename T, typename C = char>
@@ -199,7 +199,7 @@ read_keyword(auto &ctx, const std::pair<std::string_view, T> (&table)[N]) {
  */
 template <typename T, std::size_t N>
 auto write_keyword(
-    const T &value, auto it, const std::pair<std::string_view, T> (&table)[N]
+  const T &value, auto it, const std::pair<std::string_view, T> (&table)[N]
 ) {
   for (const auto &[text, entry] : table) {
     if (entry == value) {

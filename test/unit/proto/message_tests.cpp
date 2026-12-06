@@ -22,7 +22,7 @@ void expect_invalid(std::string_view frame) {
 
 TEST(ProtoTest, LoginWireFormat) {
   const proto::Message msg{
-      proto::Login{.nick = "alice huang", .lobby = "my-lobby"}
+    proto::Login{.nick = "alice huang", .lobby = "my-lobby"}
   };
   EXPECT_EQ(serde::serialize(msg), "HIVE LOGIN 11alice huang 08my-lobby\n");
   expect_round_trip(msg);
@@ -30,7 +30,7 @@ TEST(ProtoTest, LoginWireFormat) {
 
 TEST(ProtoTest, ReconnectWireFormat) {
   const proto::Message msg{
-      proto::Reconnect{.nick = "alice_huang", .lobby = "my-lobby"}
+    proto::Reconnect{.nick = "alice_huang", .lobby = "my-lobby"}
   };
   EXPECT_EQ(serde::serialize(msg), "HIVE RECONNECT 11alice_huang 08my-lobby\n");
   expect_round_trip(msg);
@@ -38,7 +38,7 @@ TEST(ProtoTest, ReconnectWireFormat) {
 
 TEST(ProtoTest, PlaceWireFormat) {
   const proto::Message msg{
-      proto::Place{.pos = {.p = 0, .q = 0}, .piece = hive::PieceKind::Queen}
+    proto::Place{.pos = {.p = 0, .q = 0}, .piece = hive::PieceKind::Queen}
   };
   EXPECT_EQ(serde::serialize(msg), "HIVE PLACE 0 0 Q\n");
   expect_round_trip(msg);
@@ -46,9 +46,9 @@ TEST(ProtoTest, PlaceWireFormat) {
 
 TEST(ProtoTest, MoveWireFormat) {
   const proto::Message msg{proto::Move{
-      .from = {.p = 0, .q = 1},
-      .to = {.p = 1, .q = 0},
-      .piece = hive::PieceKind::Grasshopper,
+    .from = {.p = 0, .q = 1},
+    .to = {.p = 1, .q = 0},
+    .piece = hive::PieceKind::Grasshopper,
   }};
   EXPECT_EQ(serde::serialize(msg), "HIVE MOVE 0 1 1 0 G\n");
   expect_round_trip(msg);
@@ -56,7 +56,7 @@ TEST(ProtoTest, MoveWireFormat) {
 
 TEST(ProtoTest, GameStartWireFormat) {
   const proto::Message msg{
-      proto::GameStart{.color = hive::Player::White, .opponent = "bob"}
+    proto::GameStart{.color = hive::Player::White, .opponent = "bob"}
   };
   EXPECT_EQ(serde::serialize(msg), "HIVE START W 03bob\n");
   expect_round_trip(msg);
@@ -64,8 +64,8 @@ TEST(ProtoTest, GameStartWireFormat) {
 
 TEST(ProtoTest, GameOverWireFormat) {
   const proto::Message msg{proto::GameOver{
-      .winner = hive::Player::White,
-      .reason = proto::EndReason::Surround,
+    .winner = hive::Player::White,
+    .reason = proto::EndReason::Surround,
   }};
   EXPECT_EQ(serde::serialize(msg), "HIVE OVER W SURROUND\n");
   expect_round_trip(msg);
@@ -73,39 +73,39 @@ TEST(ProtoTest, GameOverWireFormat) {
 
 TEST(ProtoTest, ResumeWireFormat) {
   const proto::Message msg{proto::Resume{
-      .color = hive::Player::White,
-      .opponent = "bob",
-      .current = hive::Player::Black,
-      .result = hive::GameResult::Ongoing,
-      .white_turns = 1,
-      .black_turns = 0,
-      .stacks = {
-          proto::Stack{
-              .pos = {.p = 0, .q = 0},
-              .pieces = {
-                  hive::Piece{
-                      .kind = hive::PieceKind::Queen,
-                      .owner = hive::Player::White,
-                  },
-              },
+    .color = hive::Player::White,
+    .opponent = "bob",
+    .current = hive::Player::Black,
+    .result = hive::GameResult::Ongoing,
+    .white_turns = 1,
+    .black_turns = 0,
+    .stacks = {
+      proto::Stack{
+        .pos = {.p = 0, .q = 0},
+        .pieces = {
+          hive::Piece{
+            .kind = hive::PieceKind::Queen,
+            .owner = hive::Player::White,
           },
+        },
       },
+    },
   }};
   EXPECT_EQ(
-      serde::serialize(msg), "HIVE RESUME W 03bob B ONGOING 1 0 01 0 0 01 Q W\n"
+    serde::serialize(msg), "HIVE RESUME W 03bob B ONGOING 1 0 01 0 0 01 Q W\n"
   );
   expect_round_trip(msg);
 }
 
 TEST(ProtoTest, ResumeEmptyBoardWireFormat) {
   const proto::Message msg{proto::Resume{
-      .color = hive::Player::Black,
-      .opponent = "alice",
-      .current = hive::Player::White,
-      .result = hive::GameResult::WhiteWins,
-      .white_turns = 12,
-      .black_turns = 11,
-      .stacks = {},
+    .color = hive::Player::Black,
+    .opponent = "alice",
+    .current = hive::Player::White,
+    .result = hive::GameResult::WhiteWins,
+    .white_turns = 12,
+    .black_turns = 11,
+    .stacks = {},
   }};
   EXPECT_EQ(serde::serialize(msg), "HIVE RESUME B 05alice W WHITE 12 11 00\n");
   expect_round_trip(msg);
@@ -113,7 +113,7 @@ TEST(ProtoTest, ResumeEmptyBoardWireFormat) {
 
 TEST(ProtoTest, RejectWireFormat) {
   const proto::Message msg{
-      proto::Reject{.code = proto::RejectCode::NotYourTurn}
+    proto::Reject{.code = proto::RejectCode::NotYourTurn}
   };
   EXPECT_EQ(serde::serialize(msg), "HIVE REJECT NOT_YOUR_TURN\n");
   expect_round_trip(msg);
@@ -121,7 +121,7 @@ TEST(ProtoTest, RejectWireFormat) {
 
 TEST(ProtoTest, LobbyQueuedWireFormat) {
   const proto::Message msg{
-      proto::LobbyStatus{.state = proto::LobbyState::Queued, .position = 1}
+    proto::LobbyStatus{.state = proto::LobbyState::Queued, .position = 1}
   };
   EXPECT_EQ(serde::serialize(msg), "HIVE LOBBY QUEUED 01\n");
   expect_round_trip(msg);
@@ -129,7 +129,7 @@ TEST(ProtoTest, LobbyQueuedWireFormat) {
 
 TEST(ProtoTest, LobbyListWireFormat) {
   const proto::Message msg{proto::LobbyList{
-      .entries = {proto::LobbyEntry{.name = "my-lobby", .occupants = 3}},
+    .entries = {proto::LobbyEntry{.name = "my-lobby", .occupants = 3}},
   }};
   EXPECT_EQ(serde::serialize(msg), "HIVE LOBBIES 01 08my-lobby 03\n");
   expect_round_trip(msg);
@@ -153,11 +153,11 @@ TEST(ProtoTest, BareCommandsRoundTrip) {
 
 TEST(ProtoTest, AllRejectCodesRoundTrip) {
   for (const auto code : {
-           proto::RejectCode::BadSyntax,
-           proto::RejectCode::BadNick,
-           proto::RejectCode::NotYourTurn,
-           proto::RejectCode::IllegalMove,
-           proto::RejectCode::BadState,
+         proto::RejectCode::BadSyntax,
+         proto::RejectCode::BadNick,
+         proto::RejectCode::NotYourTurn,
+         proto::RejectCode::IllegalMove,
+         proto::RejectCode::BadState,
        }) {
     expect_round_trip(proto::Reject{.code = code});
   }
@@ -165,34 +165,34 @@ TEST(ProtoTest, AllRejectCodesRoundTrip) {
 
 TEST(ProtoTest, AllLobbyStatesRoundTrip) {
   expect_round_trip(
-      proto::LobbyStatus{
-          .state = proto::LobbyState::Waiting,
-          .position = std::nullopt,
-      }
+    proto::LobbyStatus{
+      .state = proto::LobbyState::Waiting,
+      .position = std::nullopt,
+    }
   );
   expect_round_trip(
-      proto::LobbyStatus{.state = proto::LobbyState::Queued, .position = 99}
+    proto::LobbyStatus{.state = proto::LobbyState::Queued, .position = 99}
   );
   expect_round_trip(
-      proto::LobbyStatus{
-          .state = proto::LobbyState::Promoted,
-          .position = std::nullopt,
-      }
+    proto::LobbyStatus{
+      .state = proto::LobbyState::Promoted,
+      .position = std::nullopt,
+    }
   );
   expect_round_trip(
-      proto::LobbyStatus{
-          .state = proto::LobbyState::RematchWait,
-          .position = std::nullopt,
-      }
+    proto::LobbyStatus{
+      .state = proto::LobbyState::RematchWait,
+      .position = std::nullopt,
+    }
   );
 }
 
 TEST(ProtoTest, NegativeCoordinatesRoundTrip) {
   expect_round_trip(
-      proto::Place{
-          .pos = {.p = INT32_MIN, .q = INT32_MAX},
-          .piece = hive::PieceKind::Ant,
-      }
+    proto::Place{
+      .pos = {.p = INT32_MIN, .q = INT32_MAX},
+      .piece = hive::PieceKind::Ant,
+    }
   );
 }
 
@@ -257,9 +257,9 @@ TEST(ProtoTest, InvalidNamesRejected) {
 TEST(ProtoTest, InvalidWireRoundTrip) {
   // Serializing out-of-range values still produces wire the peer rejects.
   const proto::Message bad_nick{
-      proto::Login{.nick = "this-nick-is-way-too-long", .lobby = "l"}
+    proto::Login{.nick = "this-nick-is-way-too-long", .lobby = "l"}
   };
   EXPECT_FALSE(
-      serde::deserialize<proto::Message>(serde::serialize(bad_nick)).has_value()
+    serde::deserialize<proto::Message>(serde::serialize(bad_nick)).has_value()
   );
 }

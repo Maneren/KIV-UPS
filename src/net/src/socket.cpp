@@ -106,8 +106,8 @@ struct timespec to_timespec(std::chrono::nanoseconds timeout) {
   const auto secs = std::chrono::duration_cast<std::chrono::seconds>(timeout);
   const auto nsecs = timeout - secs;
   return {
-      .tv_sec = secs.count(),
-      .tv_nsec = nsecs.count(),
+    .tv_sec = secs.count(),
+    .tv_nsec = nsecs.count(),
   };
 }
 
@@ -146,15 +146,16 @@ error::result<void> Socket::bind_to(const SocketAddr &addr) const {
   const auto [sockaddr, len] = addr.to_sockaddr();
 
   return error::from_os(bind(raw_fd(), &sockaddr.sa, len))
-      .transform(functional::drop);
+    .transform(functional::drop);
 }
 
 error::result<Socket>
 Socket::accept(sockaddr_union &sockaddr, socklen_t &len, int flags) const {
-  return retry_on_eintr([&] {
-           return accept4(raw_fd(), &sockaddr.sa, &len, flags | SOCK_CLOEXEC);
-         })
-      .transform([](int raw) { return Socket(FileDescriptor(raw)); });
+  return retry_on_eintr(
+           [&] {
+             return accept4(raw_fd(), &sockaddr.sa, &len, flags | SOCK_CLOEXEC);
+           }
+  ).transform([](int raw) { return Socket(FileDescriptor(raw)); });
 }
 
 error::result<void> Socket::connect(const SocketAddr &addr) const {
@@ -176,13 +177,11 @@ error::result<void> Socket::connect(const SocketAddr &addr) const {
 }
 
 error::result<void> Socket::connect_timeout(
-    const SocketAddr &addr, std::chrono::nanoseconds timeout
+  const SocketAddr &addr, std::chrono::nanoseconds timeout
 ) const {
   if (timeout <= std::chrono::nanoseconds::zero()) {
     return std::unexpected(
-        error::Simple{
-            error::ErrorKind::InvalidInput, "Timeout must be positive"
-        }
+      error::Simple{error::ErrorKind::InvalidInput, "Timeout must be positive"}
     );
   }
 
@@ -213,7 +212,7 @@ error::result<void> Socket::connect_timeout(
     }
 
     const struct timespec wait = to_timespec(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(remaining)
+      std::chrono::duration_cast<std::chrono::nanoseconds>(remaining)
     );
     const int poll_result = ppoll(&pfd, 1, &wait, nullptr);
 
@@ -264,14 +263,14 @@ error::result<void> Socket::set_nonblocking(bool nonblocking) const {
   if (current == -1) {
     return std::unexpected(error::Os{errno});
   }
-  const int updated =
-      nonblocking ? (current | O_NONBLOCK) : (current & ~O_NONBLOCK);
+  const int updated = nonblocking ? (current | O_NONBLOCK)
+                                  : (current & ~O_NONBLOCK);
   if (updated == current) {
     return {};
   }
   // NOLINTNEXTLINE(*cppcoreguidelines-pro-type-vararg)
   return error::from_os(::fcntl(raw_fd(), F_SETFL, updated))
-      .transform(functional::drop);
+    .transform(functional::drop);
 }
 
 error::result<size_t> Socket::read(void *buf, const size_t len) const {
@@ -351,23 +350,25 @@ error::result<bool> Socket::nodelay() const {
 namespace {
 
 error::result<void> set_socket_timeout(
-    const Socket &sock,
-    int optname,
-    std::optional<std::chrono::microseconds> timeout
+  const Socket &sock,
+  int optname,
+  std::optional<std::chrono::microseconds> timeout
 ) {
   struct timeval tv{};
   if (timeout) {
     if (timeout->count() < 0) {
       return std::unexpected(
-          error::Simple{
-              error::ErrorKind::InvalidInput, "Timeout must be non-negative"
-          }
+        error::Simple{
+          error::ErrorKind::InvalidInput, "Timeout must be non-negative"
+        }
       );
     }
-    const auto secs =
-        std::chrono::duration_cast<std::chrono::seconds>(*timeout);
-    const auto usecs =
-        std::chrono::duration_cast<std::chrono::microseconds>(*timeout - secs);
+    const auto secs = std::chrono::duration_cast<std::chrono::seconds>(
+      *timeout
+    );
+    const auto usecs = std::chrono::duration_cast<std::chrono::microseconds>(
+      *timeout - secs
+    );
     tv.tv_sec = secs.count();
     tv.tv_usec = usecs.count();
   }
@@ -377,21 +378,21 @@ error::result<void> set_socket_timeout(
 error::result<std::optional<std::chrono::microseconds>>
 get_socket_timeout(const Socket &sock, int optname) {
   return sock.getopt<struct timeval>(SOL_SOCKET, optname)
-      .transform(
-          [](struct timeval tv) -> std::optional<std::chrono::microseconds> {
-            if (tv.tv_sec == 0 && tv.tv_usec == 0) {
-              return std::nullopt;
-            }
-            return std::chrono::seconds(tv.tv_sec) +
-                   std::chrono::microseconds(tv.tv_usec);
-          }
-      );
+    .transform(
+      [](struct timeval tv) -> std::optional<std::chrono::microseconds> {
+        if (tv.tv_sec == 0 && tv.tv_usec == 0) {
+          return std::nullopt;
+        }
+        return std::chrono::seconds(tv.tv_sec) +
+               std::chrono::microseconds(tv.tv_usec);
+      }
+    );
 }
 
 } // namespace
 
 error::result<void> Socket::set_read_timeout(
-    std::optional<std::chrono::microseconds> timeout
+  std::optional<std::chrono::microseconds> timeout
 ) const {
   return set_socket_timeout(*this, SO_RCVTIMEO, timeout);
 }
@@ -402,7 +403,7 @@ Socket::read_timeout() const {
 }
 
 error::result<void> Socket::set_write_timeout(
-    std::optional<std::chrono::microseconds> timeout
+  std::optional<std::chrono::microseconds> timeout
 ) const {
   return set_socket_timeout(*this, SO_SNDTIMEO, timeout);
 }

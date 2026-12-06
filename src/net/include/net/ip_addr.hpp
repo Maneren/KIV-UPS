@@ -94,22 +94,22 @@ struct Ipv6Addr {
 
   [[nodiscard]] constexpr bool is_loopback() const noexcept {
     static constexpr octets_t loopback{
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
     };
     return octets == loopback;
   }
@@ -143,14 +143,14 @@ struct IpAddr {
 
   template <typename... Fs>
   constexpr decltype(auto) visit(Fs &&...fs) const noexcept(
-      noexcept(match::match(inner, std::forward<Fs>(fs)...))
+    noexcept(match::match(inner, std::forward<Fs>(fs)...))
   ) {
     return match::match(inner, std::forward<Fs>(fs)...);
   }
 
   template <typename... Fs>
   constexpr decltype(auto) visit(Fs &&...fs) noexcept(
-      noexcept(match::match(inner, std::forward<Fs>(fs)...))
+    noexcept(match::match(inner, std::forward<Fs>(fs)...))
   ) {
     return match::match(inner, std::forward<Fs>(fs)...);
   }
@@ -193,10 +193,10 @@ template <> struct std::formatter<net::Ipv6Addr> : utils::formatter_base {
     char buffer[INET6_ADDRSTRLEN]{};
 
     const auto *const result = inet_ntop(
-        net::Ipv6Addr::FAMILY,
-        obj.octets.data(),
-        static_cast<char *>(buffer),
-        static_cast<socklen_t>(sizeof(buffer))
+      net::Ipv6Addr::FAMILY,
+      obj.octets.data(),
+      static_cast<char *>(buffer),
+      static_cast<socklen_t>(sizeof(buffer))
     );
 
     if (result == nullptr) {

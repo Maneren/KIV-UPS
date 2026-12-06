@@ -188,21 +188,21 @@ struct LobbyList {
 };
 
 using Message = std::variant<
-    Login,
-    Reconnect,
-    Place,
-    Move,
-    RematchVote,
-    Leave,
-    ListLobbies,
-    Ack,
-    Ping,
-    Reject,
-    GameStart,
-    GameOver,
-    Resume,
-    LobbyStatus,
-    LobbyList>;
+  Login,
+  Reconnect,
+  Place,
+  Move,
+  RematchVote,
+  Leave,
+  ListLobbies,
+  Ack,
+  Ping,
+  Reject,
+  GameStart,
+  GameOver,
+  Resume,
+  LobbyStatus,
+  LobbyList>;
 
 namespace wire {
 
@@ -225,8 +225,9 @@ inline std::optional<unsigned> read_fixed2(auto &ctx) {
   if (ctx.size() < 2) {
     return std::nullopt;
   }
-  const auto value =
-      utils::parse_number<unsigned>(std::string_view(ctx.data(), 2));
+  const auto value = utils::parse_number<unsigned>(
+    std::string_view(ctx.data(), 2)
+  );
   if (!value.has_value()) {
     return std::nullopt;
   }
@@ -257,16 +258,19 @@ inline auto write_name(std::string_view name, auto it) {
 inline std::optional<std::string> read_name(auto &ctx) {
   serde::DeserializationTransaction tx(ctx);
   const auto len = read_fixed2(ctx);
-  if (!len.has_value() || *len < proto::MIN_NICK_LEN ||
-      *len > proto::MAX_NICK_LEN) {
+  if (
+    !len.has_value() || *len < proto::MIN_NICK_LEN || *len > proto::MAX_NICK_LEN
+  ) {
     return std::nullopt;
   }
   if (ctx.size() < *len) {
     return std::nullopt;
   }
   const auto view = std::string_view(ctx.data(), *len);
-  if (!std::ranges::all_of(view, is_name_char) ||
-      !is_name_edge_char(view.front()) || !is_name_edge_char(view.back())) {
+  if (
+    !std::ranges::all_of(view, is_name_char) ||
+    !is_name_edge_char(view.front()) || !is_name_edge_char(view.back())
+  ) {
     return std::nullopt;
   }
   std::string out(view);
@@ -301,43 +305,43 @@ inline std::optional<hive::TilePointer> read_pos(auto &ctx) {
 namespace keywords {
 
 inline constexpr std::pair<std::string_view, hive::Player> PLAYER[] = {
-    {"W", hive::Player::White},
-    {"B", hive::Player::Black},
+  {"W", hive::Player::White},
+  {"B", hive::Player::Black},
 };
 
 inline constexpr std::pair<std::string_view, hive::PieceKind> PIECE[] = {
-    {"Q", hive::PieceKind::Queen},
-    {"S", hive::PieceKind::Spider},
-    {"B", hive::PieceKind::Beetle},
-    {"G", hive::PieceKind::Grasshopper},
-    {"A", hive::PieceKind::Ant},
+  {"Q", hive::PieceKind::Queen},
+  {"S", hive::PieceKind::Spider},
+  {"B", hive::PieceKind::Beetle},
+  {"G", hive::PieceKind::Grasshopper},
+  {"A", hive::PieceKind::Ant},
 };
 
 inline constexpr std::pair<std::string_view, RejectCode> REJECT_CODE[] = {
-    {"BAD_SYNTAX", RejectCode::BadSyntax},
-    {"BAD_NAME", RejectCode::BadNick},
-    {"NOT_YOUR_TURN", RejectCode::NotYourTurn},
-    {"ILLEGAL_MOVE", RejectCode::IllegalMove},
-    {"BAD_STATE", RejectCode::BadState},
+  {"BAD_SYNTAX", RejectCode::BadSyntax},
+  {"BAD_NAME", RejectCode::BadNick},
+  {"NOT_YOUR_TURN", RejectCode::NotYourTurn},
+  {"ILLEGAL_MOVE", RejectCode::IllegalMove},
+  {"BAD_STATE", RejectCode::BadState},
 };
 
 inline constexpr std::pair<std::string_view, EndReason> END_REASON[] = {
-    {"SURROUND", EndReason::Surround},
-    {"FORFEIT", EndReason::Forfeit},
+  {"SURROUND", EndReason::Surround},
+  {"FORFEIT", EndReason::Forfeit},
 };
 
 inline constexpr std::pair<std::string_view, hive::GameResult> RESULT[] = {
-    {"ONGOING", hive::GameResult::Ongoing},
-    {"WHITE", hive::GameResult::WhiteWins},
-    {"BLACK", hive::GameResult::BlackWins},
-    {"DRAW", hive::GameResult::Draw},
+  {"ONGOING", hive::GameResult::Ongoing},
+  {"WHITE", hive::GameResult::WhiteWins},
+  {"BLACK", hive::GameResult::BlackWins},
+  {"DRAW", hive::GameResult::Draw},
 };
 
 inline constexpr std::pair<std::string_view, LobbyState> LOBBY_STATE[] = {
-    {"WAITING", LobbyState::Waiting},
-    {"QUEUED", LobbyState::Queued},
-    {"PROMOTED", LobbyState::Promoted},
-    {"REMATCH_WAIT", LobbyState::RematchWait},
+  {"WAITING", LobbyState::Waiting},
+  {"QUEUED", LobbyState::Queued},
+  {"PROMOTED", LobbyState::Promoted},
+  {"REMATCH_WAIT", LobbyState::RematchWait},
 };
 
 } // namespace keywords
@@ -413,7 +417,7 @@ template <typename O> struct serde::serializer<proto::RejectCode, O> {
 template <> struct serde::deserializer<proto::RejectCode> {
   static std::optional<proto::RejectCode> deserialize(auto &ctx) {
     return serde::read_keyword<proto::RejectCode>(
-        ctx, proto::keywords::REJECT_CODE
+      ctx, proto::keywords::REJECT_CODE
     );
   }
 };
@@ -427,7 +431,7 @@ template <typename O> struct serde::serializer<proto::EndReason, O> {
 template <> struct serde::deserializer<proto::EndReason> {
   static std::optional<proto::EndReason> deserialize(auto &ctx) {
     return serde::read_keyword<proto::EndReason>(
-        ctx, proto::keywords::END_REASON
+      ctx, proto::keywords::END_REASON
     );
   }
 };
@@ -453,7 +457,7 @@ template <typename O> struct serde::serializer<proto::LobbyState, O> {
 template <> struct serde::deserializer<proto::LobbyState> {
   static std::optional<proto::LobbyState> deserialize(auto &ctx) {
     return serde::read_keyword<proto::LobbyState>(
-        ctx, proto::keywords::LOBBY_STATE
+      ctx, proto::keywords::LOBBY_STATE
     );
   }
 };
@@ -535,8 +539,9 @@ template <typename O> struct serde::serializer<proto::Place, O> {
 template <> struct serde::deserializer<proto::Place> {
   static std::optional<proto::Place> deserialize(auto &ctx) {
     serde::DeserializationTransaction tx(ctx);
-    if (!ctx.assert_prefix(proto::Place::KEYWORD) ||
-        !proto::wire::read_sep(ctx)) {
+    if (
+      !ctx.assert_prefix(proto::Place::KEYWORD) || !proto::wire::read_sep(ctx)
+    ) {
       return std::nullopt;
     }
     auto pos = serde::deserialize<hive::TilePointer>(ctx);
@@ -567,8 +572,9 @@ template <typename O> struct serde::serializer<proto::Move, O> {
 template <> struct serde::deserializer<proto::Move> {
   static std::optional<proto::Move> deserialize(auto &ctx) {
     serde::DeserializationTransaction tx(ctx);
-    if (!ctx.assert_prefix(proto::Move::KEYWORD) ||
-        !proto::wire::read_sep(ctx)) {
+    if (
+      !ctx.assert_prefix(proto::Move::KEYWORD) || !proto::wire::read_sep(ctx)
+    ) {
       return std::nullopt;
     }
     auto from = serde::deserialize<hive::TilePointer>(ctx);
@@ -674,8 +680,9 @@ template <typename O> struct serde::serializer<proto::Reject, O> {
 template <> struct serde::deserializer<proto::Reject> {
   static std::optional<proto::Reject> deserialize(auto &ctx) {
     serde::DeserializationTransaction tx(ctx);
-    if (!ctx.assert_prefix(proto::Reject::KEYWORD) ||
-        !proto::wire::read_sep(ctx)) {
+    if (
+      !ctx.assert_prefix(proto::Reject::KEYWORD) || !proto::wire::read_sep(ctx)
+    ) {
       return std::nullopt;
     }
     auto code = serde::deserialize<proto::RejectCode>(ctx);
@@ -700,8 +707,10 @@ template <typename O> struct serde::serializer<proto::GameStart, O> {
 template <> struct serde::deserializer<proto::GameStart> {
   static std::optional<proto::GameStart> deserialize(auto &ctx) {
     serde::DeserializationTransaction tx(ctx);
-    if (!ctx.assert_prefix(proto::GameStart::KEYWORD) ||
-        !proto::wire::read_sep(ctx)) {
+    if (
+      !ctx.assert_prefix(proto::GameStart::KEYWORD) ||
+      !proto::wire::read_sep(ctx)
+    ) {
       return std::nullopt;
     }
     auto color = serde::deserialize<hive::Player>(ctx);
@@ -730,8 +739,10 @@ template <typename O> struct serde::serializer<proto::GameOver, O> {
 template <> struct serde::deserializer<proto::GameOver> {
   static std::optional<proto::GameOver> deserialize(auto &ctx) {
     serde::DeserializationTransaction tx(ctx);
-    if (!ctx.assert_prefix(proto::GameOver::KEYWORD) ||
-        !proto::wire::read_sep(ctx)) {
+    if (
+      !ctx.assert_prefix(proto::GameOver::KEYWORD) ||
+      !proto::wire::read_sep(ctx)
+    ) {
       return std::nullopt;
     }
     auto winner = serde::deserialize<hive::Player>(ctx);
@@ -752,8 +763,9 @@ template <typename O> struct serde::serializer<proto::Stack, O> {
     auto it = ctx.out();
     it = proto::wire::write_pos(msg.pos, it);
     it = proto::wire::write_sep(it);
-    it =
-        proto::wire::write_fixed2(static_cast<unsigned>(msg.pieces.size()), it);
+    it = proto::wire::write_fixed2(
+      static_cast<unsigned>(msg.pieces.size()), it
+    );
     for (const auto &piece : msg.pieces) {
       it = proto::wire::write_sep(it);
       it = serde::write_keyword(piece.kind, it, proto::keywords::PIECE);
@@ -808,14 +820,15 @@ template <typename O> struct serde::serializer<proto::Resume, O> {
     it = proto::wire::write_sep(it);
     it = proto::wire::write_number(msg.black_turns, it);
     it = proto::wire::write_sep(it);
-    it =
-        proto::wire::write_fixed2(static_cast<unsigned>(msg.stacks.size()), it);
+    it = proto::wire::write_fixed2(
+      static_cast<unsigned>(msg.stacks.size()), it
+    );
     for (const auto &stack : msg.stacks) {
       it = proto::wire::write_sep(it);
       it = proto::wire::write_pos(stack.pos, it);
       it = proto::wire::write_sep(it);
       it = proto::wire::write_fixed2(
-          static_cast<unsigned>(stack.pieces.size()), it
+        static_cast<unsigned>(stack.pieces.size()), it
       );
       for (const auto &piece : stack.pieces) {
         it = proto::wire::write_sep(it);
@@ -831,8 +844,9 @@ template <typename O> struct serde::serializer<proto::Resume, O> {
 template <> struct serde::deserializer<proto::Resume> {
   static std::optional<proto::Resume> deserialize(auto &ctx) {
     serde::DeserializationTransaction tx(ctx);
-    if (!ctx.assert_prefix(proto::Resume::KEYWORD) ||
-        !proto::wire::read_sep(ctx)) {
+    if (
+      !ctx.assert_prefix(proto::Resume::KEYWORD) || !proto::wire::read_sep(ctx)
+    ) {
       return std::nullopt;
     }
     auto color = serde::deserialize<hive::Player>(ctx);
@@ -864,13 +878,13 @@ template <> struct serde::deserializer<proto::Resume> {
       return std::nullopt;
     }
     proto::Resume out{
-        .color = *color,
-        .opponent = *opponent,
-        .current = *current,
-        .result = *result,
-        .white_turns = *white_turns,
-        .black_turns = *black_turns,
-        .stacks = {},
+      .color = *color,
+      .opponent = *opponent,
+      .current = *current,
+      .result = *result,
+      .white_turns = *white_turns,
+      .black_turns = *black_turns,
+      .stacks = {},
     };
     out.stacks.reserve(*count);
     for (const auto _ : std::views::iota(0U, *count)) {
@@ -904,8 +918,10 @@ template <typename O> struct serde::serializer<proto::LobbyStatus, O> {
 template <> struct serde::deserializer<proto::LobbyStatus> {
   static std::optional<proto::LobbyStatus> deserialize(auto &ctx) {
     serde::DeserializationTransaction tx(ctx);
-    if (!ctx.assert_prefix(proto::LobbyStatus::KEYWORD) ||
-        !proto::wire::read_sep(ctx)) {
+    if (
+      !ctx.assert_prefix(proto::LobbyStatus::KEYWORD) ||
+      !proto::wire::read_sep(ctx)
+    ) {
       return std::nullopt;
     }
     auto state = serde::deserialize<proto::LobbyState>(ctx);
@@ -958,7 +974,7 @@ template <typename O> struct serde::serializer<proto::LobbyList, O> {
     auto it = ctx.out();
     it = std::format_to(it, "{} ", proto::LobbyList::KEYWORD);
     it = proto::wire::write_fixed2(
-        static_cast<unsigned>(msg.entries.size()), it
+      static_cast<unsigned>(msg.entries.size()), it
     );
     for (const auto &entry : msg.entries) {
       it = proto::wire::write_sep(it);
@@ -973,8 +989,10 @@ template <typename O> struct serde::serializer<proto::LobbyList, O> {
 template <> struct serde::deserializer<proto::LobbyList> {
   static std::optional<proto::LobbyList> deserialize(auto &ctx) {
     serde::DeserializationTransaction tx(ctx);
-    if (!ctx.assert_prefix(proto::LobbyList::KEYWORD) ||
-        !proto::wire::read_sep(ctx)) {
+    if (
+      !ctx.assert_prefix(proto::LobbyList::KEYWORD) ||
+      !proto::wire::read_sep(ctx)
+    ) {
       return std::nullopt;
     }
     auto count = proto::wire::read_fixed2(ctx);
@@ -1022,8 +1040,8 @@ template <> struct serde::deserializer<proto::Message> {
       DeserializationContext tmp(msg);
       auto result = serde::deserialize<T>(tmp);
       return tmp.empty()
-                 ? result.transform(functional::Constructor<proto::Message>())
-                 : std::nullopt;
+               ? result.transform(functional::Constructor<proto::Message>())
+               : std::nullopt;
     }
 
     // all options were tried and none succeeded

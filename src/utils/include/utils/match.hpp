@@ -20,10 +20,10 @@ namespace detail {
 template <typename Variant, typename Visitor, std::size_t... I>
 constexpr bool all_alternatives_nothrow(std::index_sequence<I...> /*unused*/) {
   return (
-      std::is_nothrow_invocable_v<
-          Visitor,
-          decltype(std::get<I>(std::declval<Variant>()))> &&
-      ...
+    std::is_nothrow_invocable_v<
+      Visitor,
+      decltype(std::get<I>(std::declval<Variant>()))> &&
+    ...
   );
 }
 
@@ -32,7 +32,7 @@ constexpr bool match_nothrow() {
   using V = std::remove_cvref_t<VariantRef>;
   constexpr std::size_t N = std::variant_size_v<V>;
   return all_alternatives_nothrow<VariantRef, Visitor>(
-      std::make_index_sequence<N>{}
+    std::make_index_sequence<N>{}
   );
 }
 
@@ -48,7 +48,7 @@ constexpr bool match_nothrow() {
 /// @return The result of applying the appropriate lambda to the variant.
 template <typename T, typename... Args>
 constexpr decltype(auto) match(T &&t, Args &&...args) noexcept(
-    detail::match_nothrow<T &&, Overloaded<std::decay_t<Args>...>>()
+  detail::match_nothrow<T &&, Overloaded<std::decay_t<Args>...>>()
 ) {
   const Overloaded overload{std::forward<Args>(args)...};
   return std::visit(overload, std::forward<T>(t));

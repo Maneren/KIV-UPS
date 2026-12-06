@@ -57,10 +57,10 @@ private:
   [[nodiscard]] std::size_t height(TilePointer ptr, Lifted lifted) const;
   [[nodiscard]] bool has_neighbor(TilePointer cell, Lifted lifted) const;
   [[nodiscard]] bool has_neighbor_in_direction(
-      TilePointer cell, Direction direction, Lifted lifted
+    TilePointer cell, Direction direction, Lifted lifted
   ) const;
   [[nodiscard]] bool can_move_to(
-      TilePointer from, TilePointer to, bool can_leave, Lifted lifted
+    TilePointer from, TilePointer to, bool can_leave, Lifted lifted
   ) const;
   [[nodiscard]] std::vector<TilePointer>
   valid_steps(TilePointer ptr, Lifted lifted, bool can_leave = false) const;
@@ -79,8 +79,8 @@ private:
   static const PlayerPiecesMap DEFAULT_PLAYER_PIECES;
 
   std::map<Player, PlayerPiecesMap> player_pieces{
-      {Player::White, DEFAULT_PLAYER_PIECES},
-      {Player::Black, DEFAULT_PLAYER_PIECES},
+    {Player::White, DEFAULT_PLAYER_PIECES},
+    {Player::Black, DEFAULT_PLAYER_PIECES},
   };
 
   friend std::formatter<Board>;

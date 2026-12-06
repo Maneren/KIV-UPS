@@ -123,9 +123,9 @@ enum class TestKeyword : std::uint8_t {
 };
 
 constexpr std::pair<std::string_view, TestKeyword> TEST_KEYWORD_TABLE[] = {
-    {"ALPHA", TestKeyword::Alpha},
-    {"BETA", TestKeyword::Beta},
-    {"GAMMA", TestKeyword::Gamma},
+  {"ALPHA", TestKeyword::Alpha},
+  {"BETA", TestKeyword::Beta},
+  {"GAMMA", TestKeyword::Gamma},
 };
 
 std::string write_test_keyword(TestKeyword value) {
@@ -171,7 +171,7 @@ TEST_F(SerdeTest, DeserializeFullAcceptsExactInput) {
 
 TEST_F(SerdeTest, DeserializeFullRejectsTrailingGarbage) {
   EXPECT_FALSE(
-      deserialize_full<TestKeyword>(std::string_view{"BETA!"}).has_value()
+    deserialize_full<TestKeyword>(std::string_view{"BETA!"}).has_value()
   );
   EXPECT_FALSE(deserialize_full<TestKeyword>(std::string_view{""}).has_value());
 }

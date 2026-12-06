@@ -45,7 +45,7 @@ public:
     requires std::is_trivially_copyable_v<T>
   error::result<void> setopt(int level, int optname, const T &optval) const {
     const auto code = setsockopt(
-        raw_fd(), level, optname, &optval, static_cast<socklen_t>(sizeof(T))
+      raw_fd(), level, optname, &optval, static_cast<socklen_t>(sizeof(T))
     );
 
     return error::from_os(code).transform(functional::drop);
@@ -58,9 +58,9 @@ public:
     auto len = static_cast<socklen_t>(sizeof(T));
 
     return error::from_os(getsockopt(raw_fd(), level, optname, &optval, &len))
-        .transform([val = std::move(optval)](auto) mutable {
-          return std::move(val);
-        });
+      .transform([val = std::move(optval)](auto) mutable {
+        return std::move(val);
+      });
   };
 
   [[nodiscard]] error::result<void> bind_to(const SocketAddr &addr) const;
@@ -71,7 +71,7 @@ public:
 
   [[nodiscard]] error::result<void> connect(const SocketAddr &addr) const;
   [[nodiscard]] error::result<void> connect_timeout(
-      const SocketAddr &addr, std::chrono::nanoseconds timeout
+    const SocketAddr &addr, std::chrono::nanoseconds timeout
   ) const;
 
   [[nodiscard]] error::result<std::optional<error::IoError>> take_error() const;
