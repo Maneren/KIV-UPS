@@ -25,8 +25,9 @@ public:
   }
   void close() override { closed = true; }
 
-  server::ReadResult read_frame(std::size_t /*max_size*/) override {
-    return server::Closed{};
+  std::generator<server::IncomingFrame>
+  frames(std::size_t /*max_size*/) override {
+    co_return;
   }
 
   bool closed = false;

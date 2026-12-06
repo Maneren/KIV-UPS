@@ -1,24 +1,20 @@
 #pragma once
 
 #include <cstddef>
+#include <generator>
 #include <memory>
 #include <net/error.hpp>
 #include <proto/message.hpp>
-#include <string>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 namespace server {
 
-struct TooLong {};
-struct Closed {};
+// One complete frame without its newline, or an error (e.g. too long line).
+using IncomingFrame = std::optional<std::string_view>;
 
-// One complete frame (without its newline), an overlong line, or EOF.
-using ReadResult = std::variant<std::string, TooLong, Closed>;
-
-// A duplex transport. Framing and serialization stay outside this interface;
-// a connection only moves complete wire frames.
+// A duplex transport. Serialization stays outside this interface; a connection
+// only moves complete wire frames.
 class Connection {
 public:
   Connection() = default;
@@ -30,11 +26,13 @@ public:
 
   [[nodiscard]] virtual std::string_view name() const = 0;
 
+  // Yields frames one at a time until the peer closes.
+  //
+  // Empty optional signal bad frame, e.g., empty or too long line.
+  virtual std::generator<IncomingFrame> frames(std::size_t max_size) = 0;
+
   // Writes one complete frame, including the trailing newline.
   virtual net::error::result<void> send(std::string_view frame) = 0;
-
-  // Blocks until one frame, EOF, or an overlong line.
-  virtual ReadResult read_frame(std::size_t max_size) = 0;
 
   virtual void close() = 0;
 };

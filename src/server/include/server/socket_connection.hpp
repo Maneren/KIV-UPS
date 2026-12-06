@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <generator>
 #include <mutex>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
@@ -16,8 +17,8 @@ public:
   SocketConnection(net::TcpStream stream, const net::SocketAddr &address);
 
   [[nodiscard]] std::string_view name() const override;
+  std::generator<IncomingFrame> frames(std::size_t max_size) override;
   net::error::result<void> send(std::string_view frame) override;
-  ReadResult read_frame(std::size_t max_size) override;
   void close() override;
 
 private:

@@ -1,8 +1,8 @@
-#include <algorithm>
 #include <format>
 #include <mutex>
 #include <net/error.hpp>
 #include <net/stream.hpp>
+#include <ranges>
 #include <server/connection.hpp>
 #include <server/log.hpp>
 #include <server/socket_connection.hpp>
@@ -13,8 +13,6 @@
 
 namespace server {
 
-constexpr std::size_t READ_BUFFER = 512;
-
 SocketConnection::SocketConnection(
   net::TcpStream stream, const net::SocketAddr &address
 )
@@ -23,39 +21,28 @@ SocketConnection::SocketConnection(
 
 std::string_view SocketConnection::name() const { return name_; }
 
+std::generator<IncomingFrame> SocketConnection::frames(std::size_t max_size) {
+  std::string line;
+  line.reserve(max_size);
+
+  for (const auto line_rng : stream_view_ | std::views::lazy_split('\n')) {
+    // assign_range would work too, but it doesn't reuse the allocation of
+    // `line` due to exception safety guarantees
+    line.clear();
+    line.append_range(line_rng | std::views::take(max_size));
+
+    if (line.empty() || line.size() == max_size) {
+      co_yield std::nullopt;
+    } else {
+      co_yield line;
+    }
+  }
+}
+
 net::error::result<void> SocketConnection::send(std::string_view frame) {
   const std::scoped_lock lock(write_mutex_);
   const std::span<const char> chars(frame.data(), frame.size());
   return stream_.write_all(std::as_bytes(chars));
-}
-
-ReadResult SocketConnection::read_frame(std::size_t max_size) {
-  std::string line;
-  line.reserve(std::min(max_size + 1, READ_BUFFER));
-  bool too_long = false;
-
-  while (true) {
-    const auto ch = stream_view_.get();
-    if (ch == std::char_traits<char>::eof()) {
-      if (line.empty() && !too_long) {
-        return Closed{};
-      }
-      break;
-    }
-    if (ch == '\n') {
-      break;
-    }
-    if (line.size() < max_size) {
-      line.push_back(static_cast<char>(ch));
-    } else {
-      too_long = true;
-    }
-  }
-
-  if (too_long) {
-    return TooLong{};
-  }
-  return line;
 }
 
 void SocketConnection::close() {

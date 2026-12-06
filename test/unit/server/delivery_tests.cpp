@@ -37,8 +37,9 @@ public:
     return {};
   }
 
-  server::ReadResult read_frame(std::size_t /*max_size*/) override {
-    return server::Closed{};
+  std::generator<server::IncomingFrame>
+  frames(std::size_t /*max_size*/) override {
+    co_return;
   }
 
   void close() override { closed = true; }
@@ -46,7 +47,6 @@ public:
   std::vector<proto::Message> messages;
   bool closed = false;
 
-private:
   std::string name_;
   bool fails_;
 };

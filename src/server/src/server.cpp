@@ -207,7 +207,7 @@ void Server::handle_client(
 
 void Server::serve(const std::shared_ptr<Connection> &connection) {
   const auto on_message =
-    [&](const std::string &raw, const proto::Message &message) {
+    [&](std::string_view raw, const proto::Message &message) {
       lobbies_.registry().touch(*connection);
       log::debug("<- {}: {}", connection->name(), log::printable(raw));
       deliver(
@@ -218,10 +218,15 @@ void Server::serve(const std::shared_ptr<Connection> &connection) {
 
   // Returns true when the client has sent too many erroneous messages and must
   // be disconnected.
-  const auto on_error = [&](const proto::RejectCode &reject) {
+  const auto on_error = [&] {
     deliver(
       lobbies_.registry(),
-      {{.recipient = connection, .message = proto::Reject{reject}}}
+      {
+        {
+          .recipient = connection,
+          .message = proto::Reject{proto::RejectCode::BadSyntax},
+        },
+      }
     );
     if (lobbies_.registry().record_error(*connection)) {
       log::warn(
@@ -233,31 +238,20 @@ void Server::serve(const std::shared_ptr<Connection> &connection) {
     return false;
   };
 
-  while (true) {
-    auto result = connection->read_frame(proto::MAX_LINE);
-
-    if (std::holds_alternative<Closed>(result)) {
-      break;
-    }
-
-    if (std::holds_alternative<TooLong>(result)) {
+  for (const auto frame : connection->frames(proto::MAX_LINE)) {
+    if (!frame) {
       log::warn("{}: too long input, rejecting", connection->name());
-      if (on_error(proto::RejectCode::BadSyntax)) {
+      if (on_error()) {
         break;
       }
       continue;
     }
 
-    const auto &line = std::get<std::string>(result);
-    if (line.empty()) {
-      continue;
-    }
-
-    if (auto message = serde::deserialize<proto::Message>(line)) {
-      on_message(line, *message);
+    if (auto message = serde::deserialize<proto::Message>(*frame)) {
+      on_message(*frame, *message);
     } else {
       log::warn("{}: malformed input, rejecting", connection->name());
-      if (on_error(proto::RejectCode::BadSyntax)) {
+      if (on_error()) {
         break;
       }
     }
