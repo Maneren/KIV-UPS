@@ -60,9 +60,28 @@ bool Lobby::remove(const Session *session) {
   return true;
 }
 
+bool Lobby::vote_rematch(const Session *session) {
+  auto *member = find(session);
+  if (member == nullptr) {
+    return false;
+  }
+  member->rematch_vote = true;
+  return true;
+}
+
+bool Lobby::all_voted_rematch() const noexcept {
+  return !members_.empty() &&
+         std::ranges::all_of(members_, [](const Member &member) {
+           return member.rematch_vote;
+         });
+}
+
 void Lobby::start(hive::Game game) {
   in_game_ = true;
   game_ = std::move(game);
+  for (auto &member : members_) {
+    member.rematch_vote = false;
+  }
 }
 
 Deliveries Lobby::broadcast(const proto::Message &message) const {

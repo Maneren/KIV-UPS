@@ -117,6 +117,9 @@ Deliveries dispatch(
       return lobbies.handle_place(client, place);
     },
     [&](const proto::Move &move) { return lobbies.handle_move(client, move); },
+    [&](const proto::RematchVote & /*rematch*/) {
+      return lobbies.handle_rematch(client);
+    },
     [&](const proto::Leave & /*leave*/) {
       return lobbies.handle_leave(client);
     },

@@ -21,6 +21,7 @@ namespace server {
 struct Member {
   std::shared_ptr<Session> session;
   hive::Player color;
+  bool rematch_vote = false;
 };
 
 // Direct-join lobby: the first player waits, the second starts the game.
@@ -46,6 +47,9 @@ public:
   Member *find_opponent(const Session *session);
   [[nodiscard]] const Member *find_opponent(const Session *session) const;
   bool remove(const Session *session);
+
+  bool vote_rematch(const Session *session);
+  [[nodiscard]] bool all_voted_rematch() const noexcept;
 
   void start(hive::Game game);
   [[nodiscard]] hive::Game &game() noexcept { return game_; }
@@ -86,6 +90,7 @@ public:
   );
   Deliveries
   handle_move(const std::shared_ptr<Client> &client, const proto::Move &move);
+  Deliveries handle_rematch(const std::shared_ptr<Client> &client);
   Deliveries handle_leave(const std::shared_ptr<Client> &client);
   Deliveries handle_disconnect(
     const std::shared_ptr<Client> &client, TimePoint now = Clock::now()

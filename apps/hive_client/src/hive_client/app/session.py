@@ -50,11 +50,13 @@ class Session:
     awaiting_join: bool = False
     opponent: str | None = None
     end_reason: str | None = None
+    rematch_voted: bool = False
 
     def fail(self, message: str) -> None:
         """Enter the error state with ``message``."""
         self.state = ConnectionState.ERROR
         self.error = message
+        self.rematch_voted = False
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,7 @@ class SessionStatus:
     your_turn: bool
     result: GameResult
     end_reason: str | None
+    rematch_voted: bool
 
 
 def status(
@@ -94,4 +97,5 @@ def status(
         your_turn=your_turn,
         result=game.result,
         end_reason=session.end_reason,
+        rematch_voted=session.rematch_voted,
     )

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 from pyray import (
     ConfigFlags,
     MouseButton,
@@ -20,7 +22,8 @@ from pyray import (
 )
 
 from hive_client.app.network import NetworkGame
-from hive_client.app.session import ConnectionState
+from hive_client.app.session import ConnectionState, SessionStatus
+from hive_client.ui.end_prompt import EndAction, draw_end_prompt
 from hive_client.ui.geometry import PIXEL_ORIGIN, Rect, Vec2
 from hive_client.ui.input import MouseEvent, handle_mouse
 from hive_client.ui.layout import WINDOW_SIZE
@@ -37,6 +40,24 @@ MIN_WINDOW_HEIGHT = 360
 TARGET_FPS = 60
 
 
+@dataclass
+class _Overlay:
+    """Draws the modal picker or end prompt and remembers the chosen action."""
+
+    picker: LobbyPicker
+    status: SessionStatus
+    choosing: bool
+    ended: bool
+    chosen: str | None = field(default=None)
+    end_action: EndAction | None = field(default=None)
+
+    def draw(self, screen: Vec2) -> None:
+        if self.choosing:
+            self.chosen = draw_lobby_picker(self.picker, screen)
+        elif self.ended:
+            self.end_action = draw_end_prompt(self.status, screen)
+
+
 def run(network: NetworkGame, size: Vec2 = WINDOW_SIZE) -> None:
     """Open the client window and run the render loop for ``network``."""
     _open_window(size)
@@ -50,20 +71,24 @@ def run(network: NetworkGame, size: Vec2 = WINDOW_SIZE) -> None:
         board_center = Rect(PIXEL_ORIGIN, screen).center
         mouse = _mouse_position()
         choosing = _choosing(network)
+        ended = _ended(network)
+        tutorial_visible = _handle_input(
+            network,
+            picker,
+            tutorial_visible=tutorial_visible,
+            choosing=choosing,
+            ended=ended,
+            mouse=mouse,
+            board_center=board_center,
+        )
 
-        if choosing:
-            picker.update(network.lobbies)
-            picker.notice = network.session.reject_code
-        else:
-            if is_key_pressed(KEY_TUTORIAL_TOGGLE):
-                tutorial_visible = not tutorial_visible
-            handle_mouse(network.controller, _mouse_event(mouse), board_center)
-
-        chosen: str | None = None
-
-        def draw_overlay(current_screen: Vec2) -> None:
-            nonlocal chosen
-            chosen = draw_lobby_picker(picker, current_screen)
+        session_status = network.session_status()
+        overlay = _Overlay(
+            picker=picker,
+            status=session_status,
+            choosing=choosing,
+            ended=ended,
+        )
 
         draw_frame(
             RenderContext(
@@ -72,18 +97,54 @@ def run(network: NetworkGame, size: Vec2 = WINDOW_SIZE) -> None:
                 board_center=board_center,
                 mouse=mouse,
                 tutorial_visible=tutorial_visible,
-                status=status_line(network.session_status()),
-                overlay=draw_overlay if choosing else None,
+                status=status_line(session_status),
+                overlay=overlay.draw if choosing or ended else None,
             ),
         )
 
-        if choosing:
-            if picker.consume_refresh():
-                network.refresh_lobbies()
-            if chosen is not None:
-                network.select_lobby(chosen, nick=picker.nick)
+        _apply_overlay(network, picker, overlay)
 
     close_window()
+
+
+def _handle_input(  # noqa: PLR0913
+    network: NetworkGame,
+    picker: LobbyPicker,
+    *,
+    tutorial_visible: bool,
+    choosing: bool,
+    ended: bool,
+    mouse: Vec2,
+    board_center: Vec2,
+) -> bool:
+    if choosing:
+        picker.update(network.lobbies)
+        picker.notice = network.session.reject_code
+        return tutorial_visible
+
+    if ended:
+        return tutorial_visible
+
+    if is_key_pressed(KEY_TUTORIAL_TOGGLE):
+        tutorial_visible = not tutorial_visible
+    handle_mouse(network.controller, _mouse_event(mouse), board_center)
+    return tutorial_visible
+
+
+def _apply_overlay(
+    network: NetworkGame,
+    picker: LobbyPicker,
+    overlay: _Overlay,
+) -> None:
+    if overlay.choosing:
+        if picker.consume_refresh():
+            network.refresh_lobbies()
+        if overlay.chosen is not None:
+            network.select_lobby(overlay.chosen, nick=picker.nick)
+    elif overlay.end_action is EndAction.REMATCH:
+        network.vote_rematch()
+    elif overlay.end_action is EndAction.LOBBY:
+        network.return_to_lobby_selector()
 
 
 def _open_window(size: Vec2) -> None:
@@ -95,6 +156,13 @@ def _open_window(size: Vec2) -> None:
 
 def _choosing(network: NetworkGame) -> bool:
     return network.session.state is ConnectionState.CHOOSING
+
+
+def _ended(network: NetworkGame) -> bool:
+    return network.session.state in (
+        ConnectionState.FINISHED,
+        ConnectionState.ERROR,
+    )
 
 
 def _mouse_position() -> Vec2:

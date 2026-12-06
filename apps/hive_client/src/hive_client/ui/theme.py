@@ -85,6 +85,8 @@ KEY_LOBBY_DOWN = KeyboardKey.KEY_DOWN
 KEY_LOBBY_CONFIRM = KeyboardKey.KEY_ENTER
 KEY_LOBBY_CONFIRM_KEYPAD = KeyboardKey.KEY_KP_ENTER
 KEY_LOBBY_NEXT_FIELD = KeyboardKey.KEY_TAB
+KEY_GAME_REMATCH = KeyboardKey.KEY_R
+KEY_GAME_LOBBY = KeyboardKey.KEY_ESCAPE
 
 _TUTORIAL_TEXT_PATH = Path(__file__).parent / "assets" / "tutorial.txt"
 

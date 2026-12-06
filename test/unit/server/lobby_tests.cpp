@@ -64,6 +64,10 @@ public:
     record(std::move(outcome.deliveries));
   }
 
+  void handle_rematch(const SeatPtr &seat) {
+    record(manager_.handle_rematch(seat));
+  }
+
   void handle_leave(const SeatPtr &seat) {
     record(manager_.handle_leave(seat));
   }
@@ -237,16 +241,13 @@ TEST(LobbyManagerTest, LeavingWaitingLobbyIsAcked) {
   EXPECT_EQ(lobbies.messages_for(alice), (std::vector{waiting(), ack()}));
 }
 
-TEST(LobbyManagerTest, LeavingWithoutLobbyIsRejected) {
+TEST(LobbyManagerTest, LeavingWithoutLobbyIsAcked) {
   Lobbies lobbies;
   const auto alice = make_seat();
 
   lobbies.handle_leave(alice);
 
-  EXPECT_EQ(
-    lobbies.messages_for(alice),
-    std::vector{rejection(proto::RejectCode::BadState)}
-  );
+  EXPECT_EQ(lobbies.messages_for(alice), std::vector{ack()});
 }
 
 TEST(LobbyManagerTest, DisconnectKeepsGameUntilGraceExpires) {
@@ -617,6 +618,13 @@ proto::Message game_over(hive::Player winner, proto::EndReason reason) {
   return proto::GameOver{.winner = winner, .reason = reason};
 }
 
+proto::Message rematch_wait() {
+  return proto::LobbyStatus{
+    .state = proto::LobbyState::RematchWait,
+    .position = std::nullopt,
+  };
+}
+
 struct Table {
   Lobbies lobbies;
   SeatPtr white = make_seat();
@@ -753,6 +761,71 @@ TEST(LobbyPlayTest, LeavingFinishedGameDoesNotForfeitAgain) {
   table.lobbies.handle_leave(table.white);
 
   EXPECT_EQ(table.lobbies.messages_for(table.black).size(), black_messages);
+}
+
+TEST(LobbyPlayTest, FirstRematchVoteWaitsForOpponent) {
+  Table table{surround_ready_game};
+  surround_black_queen(table);
+  const auto black_messages = table.lobbies.messages_for(table.black).size();
+
+  table.lobbies.handle_rematch(table.white);
+
+  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), rematch_wait());
+  EXPECT_EQ(table.lobbies.messages_for(table.black).size(), black_messages);
+}
+
+TEST(LobbyPlayTest, BothRematchVotesRestartTheGame) {
+  bool first_game = true;
+  Table table{[&first_game] {
+    if (first_game) {
+      first_game = false;
+      return surround_ready_game();
+    }
+    return hive::Game{};
+  }};
+  surround_black_queen(table);
+
+  table.lobbies.handle_rematch(table.white);
+  table.lobbies.handle_rematch(table.black);
+
+  EXPECT_EQ(
+    table.lobbies.messages_for(table.white).back(),
+    start(hive::Player::White, "bob")
+  );
+  EXPECT_EQ(
+    table.lobbies.messages_for(table.black).back(),
+    start(hive::Player::Black, "alice")
+  );
+
+  table.lobbies.handle_place(
+    table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+  );
+
+  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), ack());
+}
+
+TEST(LobbyPlayTest, RematchBeforeGameOverIsRejected) {
+  Table table;
+
+  table.lobbies.handle_rematch(table.white);
+
+  EXPECT_EQ(
+    table.lobbies.messages_for(table.white).back(),
+    rejection(proto::RejectCode::BadState)
+  );
+}
+
+TEST(LobbyPlayTest, RematchAfterLeavingIsRejected) {
+  Table table{surround_ready_game};
+  surround_black_queen(table);
+  table.lobbies.handle_leave(table.white);
+
+  table.lobbies.handle_rematch(table.white);
+
+  EXPECT_EQ(
+    table.lobbies.messages_for(table.white).back(),
+    rejection(proto::RejectCode::BadState)
+  );
 }
 
 namespace {
@@ -893,6 +966,17 @@ TEST(LobbyPlayTest, ForfeitFreesLeftoverPlayerToJoinAnotherLobby) {
     table.lobbies.messages_for(table.white).back(),
     start(hive::Player::White, "carol")
   );
+}
+
+TEST(LobbyPlayTest, BothPlayersCanLeaveFinishedGame) {
+  Table table{surround_ready_game};
+  surround_black_queen(table);
+
+  table.lobbies.handle_leave(table.white);
+  table.lobbies.handle_leave(table.black);
+
+  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), ack());
+  EXPECT_EQ(table.lobbies.messages_for(table.black).back(), ack());
 }
 
 TEST(LobbyPlayTest, FinishedLobbyNameCanBeReusedAfterBothLeave) {

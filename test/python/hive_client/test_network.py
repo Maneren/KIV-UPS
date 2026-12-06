@@ -19,7 +19,7 @@ from hive_client.domain import (
 )
 from hive_client.ui.status import status_line
 from hive_client.wire.codec import serialize, to_wire_command
-from hive_client.wire.messages import ListRequest, Reconnect
+from hive_client.wire.messages import Leave, ListRequest, Reconnect, Rematch
 from mock_server import MockHiveServer
 
 ORIGIN = TilePointer(0, 0)
@@ -262,6 +262,93 @@ def test_forfeit_names_winner_and_reason(
     assert status_line(network.session_status()) == "Black wins: opponent left"
 
 
+def test_rematch_vote_waits_for_opponent(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    server.send_message("HIVE OVER W SURROUND")
+    poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
+
+    assert network.vote_rematch()
+    server.wait_for_command(serialize(Rematch()))
+
+    assert network.session.rematch_voted
+    assert status_line(network.session_status()) == (
+        "Waiting for opponent's rematch vote"
+    )
+
+    server.send_message("HIVE LOBBY REMATCH_WAIT")
+    poll_until(network, lambda: network.session.lobby_status == "REMATCH_WAIT")
+    assert network.session.state is ConnectionState.FINISHED
+    assert network.session.rematch_voted
+
+
+def test_rematch_rejection_clears_vote(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    server.send_message("HIVE OVER W SURROUND")
+    poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
+    assert network.vote_rematch()
+
+    server.send_message("HIVE REJECT BAD_STATE")
+    poll_until(network, lambda: not network.session.rematch_voted)
+
+    assert network.session.reject_code == "BAD_STATE"
+    assert network.session.state is ConnectionState.FINISHED
+
+
+def test_rematch_start_resets_the_game(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    server.send_message("HIVE OVER W SURROUND")
+    poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
+    assert network.vote_rematch()
+
+    server.send_message("HIVE START W 03bob")
+    poll_until(network, lambda: network.session.state is ConnectionState.PLAYING)
+
+    assert not network.session.rematch_voted
+    assert network.session.end_reason is None
+    assert network.game.stacks() == []
+
+
+def test_return_to_lobby_selector_after_finished_game(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    server.send_message("HIVE OVER W SURROUND")
+    poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
+
+    assert network.return_to_lobby_selector()
+    server.wait_for_command(serialize(Leave()))
+    server.wait_for_command(serialize(ListRequest()))
+
+    assert network.session.state is ConnectionState.CHOOSING
+    assert network.session.lobby is None
+    assert network.game.stacks() == []
+
+
+def test_return_to_lobby_selector_after_error_reconnects(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    server.send_message("BOGUS ACK")
+    poll_until(network, lambda: network.session.state is ConnectionState.ERROR)
+
+    assert network.return_to_lobby_selector()
+    server.wait_for_command(serialize(ListRequest()))
+
+    assert network.session.state is ConnectionState.CHOOSING
+    assert network.session.error is None
+
+
 def test_close_during_game_sends_leave(
     server: MockHiveServer,
     network: NetworkGame,
@@ -312,7 +399,7 @@ def test_disconnect_in_lobby_reconnects_to_lobby(
     assert status_line(network.session_status()) == ("Lobby demo: waiting for opponent")
 
 
-def test_reconnect_rejection_returns_to_lobby_picker(
+def test_reconnect_rejection_shows_error_until_returning_to_picker(
     server: MockHiveServer,
     network: NetworkGame,
 ) -> None:
@@ -321,13 +408,15 @@ def test_reconnect_rejection_returns_to_lobby_picker(
 
     server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
     server.send_message("HIVE REJECT BAD_STATE")
-    poll_until(network, lambda: network.session.state is ConnectionState.CHOOSING)
+    poll_until(network, lambda: network.session.state is ConnectionState.ERROR)
 
-    assert network.session.reject_code == "RECONNECT_BAD_STATE"
-    assert status_line(network.session_status()) == (
-        "Could not join lobby (RECONNECT_BAD_STATE)"
-    )
+    assert "reconnect failed" in status_line(network.session_status())
     assert server.frames.count(server.login_frame("alice", "demo")) == 1
+
+    assert network.return_to_lobby_selector()
+    server.wait_for_command(serialize(Leave()))
+    server.wait_for_command(serialize(ListRequest()))
+    assert network.session.state is ConnectionState.CHOOSING
 
 
 def test_reconnect_discards_pending_move(

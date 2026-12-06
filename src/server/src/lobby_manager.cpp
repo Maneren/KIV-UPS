@@ -291,14 +291,68 @@ Deliveries LobbyManager::play(
   return out;
 }
 
+Deliveries LobbyManager::handle_rematch(const std::shared_ptr<Client> &client) {
+  const std::scoped_lock lock(mutex_);
+
+  const auto connection = connections_.find(client.get());
+  if (connection == connections_.end()) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  const auto &session = connection->second;
+  const auto lobby_it = lobbies_.find(session->lobby);
+  if (lobby_it == lobbies_.end()) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  auto &lobby = lobby_it->second;
+  if (
+    lobby.find(session.get()) == nullptr || !lobby.in_game() ||
+    !lobby.game().is_over()
+  ) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  if (!lobby.vote_rematch(session.get())) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  if (!lobby.all_voted_rematch()) {
+    return {
+      {
+        .recipient = client,
+        .message = proto::LobbyStatus{
+          .state = proto::LobbyState::RematchWait,
+          .position = std::nullopt,
+        },
+      },
+    };
+  }
+
+  lobby.start(make_game_());
+  log::info("Rematch started in lobby '{}'", lobby_it->first);
+
+  Deliveries out;
+  out.reserve(lobby.size());
+  for (const auto &member : lobby.members()) {
+    const auto *opponent = lobby.find_opponent(member.session.get());
+    deliver_to(
+      out,
+      *member.session,
+      proto::GameStart{
+        .color = member.color,
+        .opponent = opponent == nullptr ? std::string{}
+                                        : opponent->session->nick,
+      }
+    );
+  }
+  return out;
+}
+
 Deliveries LobbyManager::handle_leave(const std::shared_ptr<Client> &client) {
   const std::scoped_lock lock(mutex_);
 
   auto result = leave(*client);
-  if (!result.bound) {
-    return reject(client, proto::RejectCode::BadState);
-  }
-
   result.deliveries.push_back({.recipient = client, .message = proto::Ack{}});
   return std::move(result.deliveries);
 }

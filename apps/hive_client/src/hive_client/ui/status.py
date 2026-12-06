@@ -38,6 +38,8 @@ def status_line(status: SessionStatus) -> str:  # noqa: PLR0911
 
 
 def _finished_text(status: SessionStatus) -> str:
+    if status.rematch_voted:
+        return "Waiting for opponent's rematch vote"
     winner = _WINNER_TEXT.get(status.result)
     if winner is None:
         return "Game over"
