@@ -139,46 +139,36 @@ ReconnectOutcome LobbyManager::handle_reconnect(
 ) {
   const std::scoped_lock lock(mutex_);
 
+  static ReconnectOutcome BAD_STATE{
+      .deliveries = reject(client, proto::RejectCode::BadState),
+      .superseded = {},
+  };
+
   if (connections_.contains(client.get())) {
-    return {
-        .deliveries = reject(client, proto::RejectCode::BadState),
-        .superseded = {},
-    };
+    return BAD_STATE;
   }
 
   const auto found = sessions_.find(reconnect.nick);
   if (found == sessions_.end()) {
-    return {
-        .deliveries = reject(client, proto::RejectCode::BadState),
-        .superseded = {},
-    };
+    return BAD_STATE;
   }
 
   const auto &session = found->second;
   if (session->lobby != reconnect.lobby) {
-    return {
-        .deliveries = reject(client, proto::RejectCode::BadState),
-        .superseded = {},
-    };
+    return BAD_STATE;
   }
 
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end() ||
       lobby_it->second.find(session.get()) == nullptr) {
     sessions_.erase(found);
-    return {
-        .deliveries = reject(client, proto::RejectCode::BadState),
-        .superseded = {},
-    };
+    return BAD_STATE;
   }
 
   std::shared_ptr<Client> superseded;
   if (const auto *connected = std::get_if<Connected>(&session->presence)) {
     if (connected->client.get() == client.get()) {
-      return {
-          .deliveries = reject(client, proto::RejectCode::BadState),
-          .superseded = {},
-      };
+      return BAD_STATE;
     }
     superseded = connected->client;
     connections_.erase(superseded.get());
