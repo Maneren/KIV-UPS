@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -38,8 +39,6 @@ private:
   bool fails_;
 };
 
-using namespace std::chrono_literals;
-
 using server::deliver;
 using server::requires_ack;
 using server::watchdog::AckTracker;
@@ -66,12 +65,21 @@ TEST(DeliveryTest, FailingRecipientDoesNotAbortTheBatch) {
   deliver(
       acks,
       {
-          {.recipient = failing,
-           .message =
-               proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}},
-          {.recipient = healthy,
-           .message =
-               proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}},
+          {
+              .recipient = failing,
+              .message =
+                  proto::Place{
+                      .pos = {.p = 0, .q = 0},
+                      .piece = hive::PieceKind::Queen,
+                  },
+          },
+          {
+              .recipient = healthy,
+              .message = proto::Place{
+                  .pos = {.p = 1, .q = 0},
+                  .piece = hive::PieceKind::Queen,
+              },
+          },
       }
   );
 
@@ -85,7 +93,9 @@ TEST(DeliveryTest, FailedRecipientIsDroppedFromAckTracking) {
   const auto failing = std::make_shared<Seat>("failing", true);
 
   deliver(acks, {{.recipient = failing, .message = proto::Ping{}}});
-  acks.check_and_mark_afk(server::Clock::now() + AckTracker::TIMEOUT + 1s);
+  acks.check_and_mark_afk(
+      server::Clock::now() + AckTracker::TIMEOUT + std::chrono::seconds(1)
+  );
 
   EXPECT_FALSE(acks.is_afk(*failing));
 }
@@ -96,10 +106,16 @@ TEST(DeliveryTest, MessagesWithoutAckRequirementAreNotTracked) {
 
   deliver(
       acks,
-      {{.recipient = healthy,
-        .message = proto::Reject{.code = proto::RejectCode::BadSyntax}}}
+      {
+          {
+              .recipient = healthy,
+              .message = proto::Reject{.code = proto::RejectCode::BadSyntax},
+          },
+      }
   );
-  acks.check_and_mark_afk(server::Clock::now() + AckTracker::TIMEOUT + 1s);
+  acks.check_and_mark_afk(
+      server::Clock::now() + AckTracker::TIMEOUT + std::chrono::seconds(1)
+  );
 
   EXPECT_FALSE(acks.is_afk(*healthy));
 }

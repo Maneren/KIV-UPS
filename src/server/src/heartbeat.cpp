@@ -2,8 +2,9 @@
 #include <mutex>
 #include <proto/message.hpp>
 #include <ranges>
+#include <server/client.hpp>
+#include <server/clock.hpp>
 #include <server/heartbeat.hpp>
-#include <server/lobby.hpp>
 #include <server/log.hpp>
 
 namespace server::watchdog {

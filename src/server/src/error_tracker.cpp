@@ -1,7 +1,8 @@
 #include <server/error_tracker.hpp>
 
 #include <mutex>
-#include <server/lobby.hpp>
+#include <server/client.hpp>
+#include <server/clock.hpp>
 
 namespace server::watchdog {
 

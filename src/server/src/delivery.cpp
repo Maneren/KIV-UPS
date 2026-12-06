@@ -1,7 +1,12 @@
 #include <server/delivery.hpp>
 
 #include <exception>
+#include <proto/message.hpp>
+#include <server/ack_tracker.hpp>
+#include <server/client.hpp>
+#include <server/clock.hpp>
 #include <server/log.hpp>
+#include <variant>
 
 namespace server {
 

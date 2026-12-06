@@ -11,12 +11,54 @@
 #include <proto/message.hpp>
 #include <server/client.hpp>
 #include <server/clock.hpp>
+#include <server/session.hpp>
 #include <string>
 #include <unordered_map>
-#include <variant>
 #include <vector>
 
 namespace server {
+
+struct Member {
+  std::shared_ptr<Session> session;
+  hive::Player color;
+};
+
+// Direct-join lobby: the first player waits, the second starts the game.
+class Lobby {
+public:
+  static constexpr std::size_t MAX_PLAYERS = 2;
+
+  Lobby() = default;
+
+  [[nodiscard]] bool in_game() const noexcept { return in_game_; }
+  [[nodiscard]] bool is_full() const noexcept {
+    return members_.size() >= MAX_PLAYERS;
+  }
+  [[nodiscard]] bool empty() const noexcept { return members_.empty(); }
+  [[nodiscard]] std::size_t size() const noexcept { return members_.size(); }
+  [[nodiscard]] const std::vector<Member> &members() const noexcept {
+    return members_;
+  }
+
+  Member &add(std::shared_ptr<Session> session, hive::Player color);
+  Member *find(const Session *session);
+  [[nodiscard]] const Member *find(const Session *session) const;
+  Member *find_opponent(const Session *session);
+  [[nodiscard]] const Member *find_opponent(const Session *session) const;
+  bool remove(const Session *session);
+
+  void start(hive::Game game);
+  [[nodiscard]] hive::Game &game() noexcept { return game_; }
+  [[nodiscard]] const hive::Game &game() const noexcept { return game_; }
+
+  [[nodiscard]] Deliveries broadcast(const proto::Message &message) const;
+  [[nodiscard]] proto::Message resume_message(const Session &session) const;
+
+private:
+  std::vector<Member> members_;
+  bool in_game_ = false;
+  hive::Game game_;
+};
 
 // A reconnect may supersede a live connection. Closing is deferred to the
 // caller so the lobby lock is never held during transport I/O.
@@ -25,12 +67,10 @@ struct ReconnectOutcome {
   std::shared_ptr<Client> superseded;
 };
 
-// Direct-join lobbies: the first player waits, the second starts the game.
 class LobbyManager {
 public:
   using GameFactory = std::function<hive::Game()>;
 
-  static constexpr std::size_t MAX_PLAYERS = 2;
   static constexpr auto RECONNECT_GRACE = std::chrono::seconds(30);
 
   explicit LobbyManager(GameFactory make_game = [] { return hive::Game{}; });
@@ -54,47 +94,27 @@ public:
   Deliveries handle_list(const std::shared_ptr<Client> &client);
 
 private:
-  struct Connected {
-    std::shared_ptr<Client> client;
-  };
-
-  struct Disconnected {
-    TimePoint since;
-  };
-
-  using Presence = std::variant<Connected, Disconnected>;
-
-  struct Session {
-    std::string nick;
-    std::string lobby;
-    Presence presence;
-  };
-
-  struct Member {
-    std::shared_ptr<Session> session;
-    hive::Player color;
-  };
-
-  struct Lobby {
-    std::string name;
-    std::vector<Member> members;
-    bool in_game = false;
-    hive::Game game;
-  };
-
   using LobbyMap = std::unordered_map<std::string, Lobby>;
 
+  struct LeaveResult {
+    bool bound = false;
+    Deliveries deliveries;
+  };
+
+  Deliveries open_lobby(
+      const std::shared_ptr<Client> &client,
+      const std::shared_ptr<Session> &session,
+      const std::string &name
+  );
+  Deliveries join_lobby(Lobby &lobby, const std::shared_ptr<Session> &session);
   Deliveries play(
       const std::shared_ptr<Client> &client,
       const hive::Move &move,
       const proto::Message &echo
   );
-  std::optional<Deliveries> leave(const Client &client);
+  LeaveResult leave(const Client &client);
   Deliveries forfeit(const Session &session, LobbyMap::iterator lobby_it);
-  static Member *find_member(Lobby &lobby, const Session *session);
-  static std::shared_ptr<Client> connection_of(const Session &session);
-  static proto::Message
-  resume_message(const Session &session, const Lobby &lobby);
+  void remove_waiting(const Session &session, LobbyMap::iterator lobby_it);
   void close_lobby(LobbyMap::iterator lobby_it);
 
   std::mutex mutex_;

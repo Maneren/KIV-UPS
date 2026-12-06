@@ -1,5 +1,8 @@
 #include <server/ack_tracker.hpp>
 
+#include <mutex>
+#include <server/client.hpp>
+#include <server/clock.hpp>
 #include <server/log.hpp>
 
 namespace server::watchdog {

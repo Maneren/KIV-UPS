@@ -1,14 +1,18 @@
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <exception>
 #include <format>
 #include <memory>
 #include <mutex>
+#include <net/error.hpp>
 #include <net/listener.hpp>
+#include <net/socket.hpp>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
 #include <net/tcp_iostream.hpp>
 #include <proto/message.hpp>
+#include <ranges>
 #include <server/ack_tracker.hpp>
 #include <server/client.hpp>
 #include <server/clock.hpp>
@@ -21,12 +25,12 @@
 #include <stdexcept>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <utils/control.hpp>
 #include <utils/match.hpp>
 #include <utils/serde.hpp>
-#include <variant>
 
 namespace server {
 namespace {
@@ -43,8 +47,7 @@ std::string printable(const std::string_view text) {
   std::string out;
   out.reserve(text.size());
   for (const char c : text) {
-    const auto byte = static_cast<unsigned char>(c);
-    out.push_back(byte < 0x20 || byte == 0x7F ? '?' : c);
+    out.push_back(std::iscntrl(static_cast<unsigned char>(c)) != 0 ? '?' : c);
   }
   return out;
 }
@@ -233,7 +236,7 @@ void Server::serve(
   line.reserve(proto::MAX_LINE + 1);
   net::TcpIostream iostream{stream};
 
-  for (auto line_rng : iostream | std::views::lazy_split('\n')) {
+  for (const auto line_rng : iostream | std::views::lazy_split('\n')) {
     // Read one byte past the protocol limit so an exactly-limit line is
     // accepted while an overlong one is detected without buffering it.
     line.assign_range(line_rng | std::views::take(proto::MAX_LINE + 1));
