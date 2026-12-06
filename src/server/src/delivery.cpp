@@ -23,7 +23,7 @@ void deliver(watchdog::AckTracker &acks, const Deliveries &deliveries) {
   const auto now = Clock::now();
   for (const auto &[recipient, message] : deliveries) {
     if (requires_ack(message)) {
-      acks.expect(*recipient, now);
+      acks.expect(recipient, now);
     }
 
     try {

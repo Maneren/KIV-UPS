@@ -6,6 +6,7 @@
 #include <server/clock.hpp>
 #include <server/heartbeat.hpp>
 #include <server/log.hpp>
+#include <vector>
 
 namespace server::watchdog {
 
@@ -28,6 +29,17 @@ void Heartbeat::touch(const Client &client, TimePoint now) {
 void Heartbeat::disconnect(const Client &client) {
   const std::scoped_lock lock(mutex_);
   connections_.erase(&client);
+}
+
+std::vector<std::shared_ptr<Client>> Heartbeat::clients() const {
+  const std::scoped_lock lock(mutex_);
+
+  std::vector<std::shared_ptr<Client>> out;
+  out.reserve(connections_.size());
+  for (const auto &connection : connections_ | std::views::values) {
+    out.push_back(connection.client);
+  }
+  return out;
 }
 
 Deliveries Heartbeat::due(TimePoint now) {

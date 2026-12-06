@@ -6,6 +6,7 @@
 #include <server/client.hpp>
 #include <server/clock.hpp>
 #include <unordered_map>
+#include <vector>
 
 namespace server::watchdog {
 
@@ -20,6 +21,8 @@ public:
   void touch(const Client &client, TimePoint now = Clock::now());
   void disconnect(const Client &client);
   Deliveries due(TimePoint now = Clock::now());
+  // Snapshot of connected clients, used to stop transports on shutdown.
+  [[nodiscard]] std::vector<std::shared_ptr<Client>> clients() const;
 
 private:
   struct Connection {

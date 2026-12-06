@@ -1,6 +1,8 @@
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cstdio>
 #include <exception>
 #include <format>
 #include <memory>
@@ -31,6 +33,7 @@
 #include <utils/control.hpp>
 #include <utils/match.hpp>
 #include <utils/serde.hpp>
+#include <vector>
 
 namespace server {
 namespace {
@@ -137,27 +140,65 @@ Deliveries dispatch(
 
 Server::Server(net::TcpListener listener) : listener_(std::move(listener)) {}
 
-void Server::run() {
-  std::jthread const watchdog([this](const std::stop_token &stop) {
-    while (!stop.stop_requested()) {
-      std::this_thread::sleep_for(WATCHDOG_INTERVAL);
-      const auto now = Clock::now();
-      for (const auto &ping : heartbeat_.due(now)) {
-        try {
-          deliver(acks_, {ping});
-        } catch (const std::exception &e) {
-          log::warn("Failed to ping {}: {}", ping.recipient->name(), e.what());
-        }
-      }
-      acks_.check_and_mark_afk(now);
+Server::~Server() {
+  try {
+    for (const auto &client : heartbeat_.clients()) {
+      client->close();
+    }
+
+    const std::scoped_lock lock(workers_mutex_);
+    for (auto &worker : workers_) {
+      worker.thread.join();
+    }
+  } catch (...) {
+    std::fputs("server shutdown failed\n", stderr);
+  }
+}
+
+void Server::reap_workers() {
+  const std::scoped_lock lock(workers_mutex_);
+  std::erase_if(workers_, [](Worker &worker) {
+    if (!worker.done->load()) {
+      return false;
+    }
+    worker.thread.join();
+    return true;
+  });
+}
+
+void Server::watchdog(const std::stop_token &stop) {
+  while (!stop.stop_requested()) {
+    std::this_thread::sleep_for(WATCHDOG_INTERVAL);
+    const auto now = Clock::now();
+
+    for (const auto &ping : heartbeat_.due(now)) {
       try {
-        deliver(acks_, lobbies_.expire_disconnected(now));
+        deliver(acks_, {ping});
       } catch (const std::exception &e) {
-        log::warn("Failed to expire disconnected sessions: {}", e.what());
+        log::warn("Failed to ping {}: {}", ping.recipient->name(), e.what());
       }
     }
-  });
 
+    for (const auto &client : acks_.check_and_mark_afk(now)) {
+      log::warn("Disconnecting {}: missing ACK", client->name());
+      try {
+        client->close();
+      } catch (const std::exception &e) {
+        log::warn("Failed to close {}: {}", client->name(), e.what());
+      }
+    }
+
+    try {
+      deliver(acks_, lobbies_.expire_disconnected(now));
+    } catch (const std::exception &e) {
+      log::warn("Failed to expire disconnected sessions: {}", e.what());
+    }
+
+    reap_workers();
+  }
+}
+
+void Server::accept_loop() {
   log::info("Accepting connections");
   for (auto connection : listener_.incoming()) {
     if (!connection) {
@@ -173,14 +214,29 @@ void Server::run() {
     }
 
     auto &[stream, address] = *connection;
-    pool_.spawn([this, stream = std::move(stream), address] mutable {
-      try {
-        handle_client(std::move(stream), address);
-      } catch (const std::exception &e) {
-        log::error("Error handling client {}: {}", address, e.what());
-      }
-    });
+    const auto done = std::make_shared<std::atomic<bool>>(false);
+    auto worker =
+        std::jthread([this, stream = std::move(stream), address, done] mutable {
+          try {
+            handle_client(std::move(stream), address);
+          } catch (const std::exception &e) {
+            log::error("Error handling client {}: {}", address, e.what());
+          } catch (...) {
+            log::error("Unknown error handling client {}", address);
+          }
+          done->store(true);
+        });
+
+    const std::scoped_lock lock(workers_mutex_);
+    workers_.push_back({.thread = std::move(worker), .done = done});
   }
+}
+
+void Server::run() {
+  std::jthread const watchdog_thread([this](const std::stop_token &stop) {
+    watchdog(stop);
+  });
+  accept_loop();
 }
 
 void Server::handle_client(
