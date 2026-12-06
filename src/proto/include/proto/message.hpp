@@ -10,6 +10,7 @@
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <utils/functional.hpp>
 #include <utils/parse.hpp>
@@ -50,6 +51,7 @@ enum class LobbyState : std::uint8_t {
 
 struct Login {
   static constexpr std::string_view KEYWORD = "LOGIN";
+  static constexpr bool ACK_REQUIRED = false;
 
   std::string nick;
   std::string lobby;
@@ -59,6 +61,7 @@ struct Login {
 
 struct Reconnect {
   static constexpr std::string_view KEYWORD = "RECONNECT";
+  static constexpr bool ACK_REQUIRED = false;
 
   std::string nick;
   std::string lobby;
@@ -68,6 +71,7 @@ struct Reconnect {
 
 struct Place {
   static constexpr std::string_view KEYWORD = "PLACE";
+  static constexpr bool ACK_REQUIRED = true;
 
   hive::TilePointer pos;
   hive::PieceKind piece;
@@ -77,6 +81,7 @@ struct Place {
 
 struct Move {
   static constexpr std::string_view KEYWORD = "MOVE";
+  static constexpr bool ACK_REQUIRED = true;
 
   hive::TilePointer from;
   hive::TilePointer to;
@@ -87,36 +92,42 @@ struct Move {
 
 struct RematchVote {
   static constexpr std::string_view KEYWORD = "REMATCH";
+  static constexpr bool ACK_REQUIRED = false;
 
   bool operator==(const RematchVote &) const = default;
 };
 
 struct Leave {
   static constexpr std::string_view KEYWORD = "LEAVE";
+  static constexpr bool ACK_REQUIRED = false;
 
   bool operator==(const Leave &) const = default;
 };
 
 struct ListLobbies {
   static constexpr std::string_view KEYWORD = "LIST";
+  static constexpr bool ACK_REQUIRED = false;
 
   bool operator==(const ListLobbies &) const = default;
 };
 
 struct Ack {
   static constexpr std::string_view KEYWORD = "ACK";
+  static constexpr bool ACK_REQUIRED = false;
 
   bool operator==(const Ack &) const = default;
 };
 
 struct Ping {
   static constexpr std::string_view KEYWORD = "PING";
+  static constexpr bool ACK_REQUIRED = true;
 
   bool operator==(const Ping &) const = default;
 };
 
 struct Reject {
   static constexpr std::string_view KEYWORD = "REJECT";
+  static constexpr bool ACK_REQUIRED = false;
 
   RejectCode code;
 
@@ -125,6 +136,7 @@ struct Reject {
 
 struct GameStart {
   static constexpr std::string_view KEYWORD = "START";
+  static constexpr bool ACK_REQUIRED = true;
 
   hive::Player color;
   std::string opponent;
@@ -134,6 +146,7 @@ struct GameStart {
 
 struct GameOver {
   static constexpr std::string_view KEYWORD = "OVER";
+  static constexpr bool ACK_REQUIRED = true;
 
   hive::Player winner;
   EndReason reason;
@@ -150,6 +163,7 @@ struct Stack {
 
 struct Resume {
   static constexpr std::string_view KEYWORD = "RESUME";
+  static constexpr bool ACK_REQUIRED = true;
 
   hive::Player color;
   std::string opponent;
@@ -164,6 +178,7 @@ struct Resume {
 
 struct LobbyStatus {
   static constexpr std::string_view KEYWORD = "LOBBY";
+  static constexpr bool ACK_REQUIRED = false;
 
   LobbyState state;
   // Queue position, 1-based. Set iff state == Queued.
@@ -181,6 +196,7 @@ struct LobbyEntry {
 
 struct LobbyList {
   static constexpr std::string_view KEYWORD = "LOBBIES";
+  static constexpr bool ACK_REQUIRED = false;
 
   std::vector<LobbyEntry> entries;
 
@@ -203,6 +219,16 @@ using Message = std::variant<
   Resume,
   LobbyStatus,
   LobbyList>;
+
+// Whether the client must answer this message with an ACK.
+inline bool requires_ack(const Message &message) {
+  return std::visit(
+    [](const auto &msg) {
+      return std::remove_cvref_t<decltype(msg)>::ACK_REQUIRED;
+    },
+    message
+  );
+}
 
 namespace wire {
 

@@ -7,51 +7,57 @@
 #include <server/client.hpp>
 #include <server/lobby.hpp>
 #include <server/session.hpp>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace server {
 
-Member &Lobby::add(std::shared_ptr<Session> session, hive::Player color) {
+Session &Lobby::add(std::shared_ptr<Session> session) {
   // NOLINTNEXTLINE(misc-static-assert)
   assert(!is_full());
-  members_.push_back({.session = std::move(session), .color = color});
-  return members_.back();
+  members_.push_back(std::move(session));
+  return *members_.back();
 }
 
-Member *Lobby::find(const Session *session) {
+Session *Lobby::find(const Session *session) {
   const auto found = std::ranges::find(
-    members_, session, [](const Member &member) { return member.session.get(); }
+    members_, session, [](const auto &member) { return member.get(); }
   );
-  return found == members_.end() ? nullptr : &*found;
+  return found == members_.end() ? nullptr : found->get();
 }
 
-const Member *Lobby::find(const Session *session) const {
+const Session *Lobby::find(const Session *session) const {
   const auto found = std::ranges::find(
-    members_, session, [](const Member &member) { return member.session.get(); }
+    members_, session, [](const auto &member) { return member.get(); }
   );
-  return found == members_.end() ? nullptr : &*found;
+  return found == members_.end() ? nullptr : found->get();
 }
 
-Member *Lobby::find_opponent(const Session *session) {
-  const auto found = std::ranges::find_if(
-    members_,
-    [session](const Member &member) { return member.session.get() != session; }
-  );
-  return found == members_.end() ? nullptr : &*found;
+std::shared_ptr<Session> Lobby::find(std::string_view nick) {
+  const auto found = std::ranges::find(members_, nick, [](const auto &member) {
+    return member->nick;
+  });
+  return found == members_.end() ? nullptr : *found;
 }
 
-const Member *Lobby::find_opponent(const Session *session) const {
+Session *Lobby::find_opponent(const Session *session) {
   const auto found = std::ranges::find_if(
-    members_,
-    [session](const Member &member) { return member.session.get() != session; }
+    members_, [session](const auto &member) { return member.get() != session; }
   );
-  return found == members_.end() ? nullptr : &*found;
+  return found == members_.end() ? nullptr : found->get();
+}
+
+const Session *Lobby::find_opponent(const Session *session) const {
+  const auto found = std::ranges::find_if(
+    members_, [session](const auto &member) { return member.get() != session; }
+  );
+  return found == members_.end() ? nullptr : found->get();
 }
 
 bool Lobby::remove(const Session *session) {
   const auto found = std::ranges::find(
-    members_, session, [](const Member &member) { return member.session.get(); }
+    members_, session, [](const auto &member) { return member.get(); }
   );
   if (found == members_.end()) {
     return false;
@@ -71,8 +77,8 @@ bool Lobby::vote_rematch(const Session *session) {
 
 bool Lobby::all_voted_rematch() const noexcept {
   return !members_.empty() &&
-         std::ranges::all_of(members_, [](const Member &member) {
-           return member.rematch_vote;
+         std::ranges::all_of(members_, [](const auto &member) {
+           return member->rematch_vote;
          });
 }
 
@@ -80,7 +86,7 @@ void Lobby::start(hive::Game game) {
   in_game_ = true;
   game_ = std::move(game);
   for (auto &member : members_) {
-    member.rematch_vote = false;
+    member->rematch_vote = false;
   }
 }
 
@@ -88,7 +94,7 @@ Deliveries Lobby::broadcast(const proto::Message &message) const {
   Deliveries out;
   out.reserve(members_.size());
   for (const auto &member : members_) {
-    if (auto client = connection_of(*member.session)) {
+    if (auto client = connection_of(*member)) {
       out.push_back({.recipient = std::move(client), .message = message});
     }
   }
@@ -110,7 +116,7 @@ proto::Message Lobby::resume_message(const Session &session) const {
 
   return proto::Resume{
     .color = self->color,
-    .opponent = opponent == nullptr ? std::string{} : opponent->session->nick,
+    .opponent = opponent == nullptr ? std::string{} : opponent->nick,
     .current = game_.current_player(),
     .result = game_.result(),
     .white_turns = game_.turns_taken(hive::Player::White),

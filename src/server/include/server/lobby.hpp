@@ -14,16 +14,11 @@
 #include <server/connection_registry.hpp>
 #include <server/session.hpp>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
 namespace server {
-
-struct Member {
-  std::shared_ptr<Session> session;
-  hive::Player color;
-  bool rematch_vote = false;
-};
 
 // Direct-join lobby: the first player waits, the second starts the game.
 class Lobby {
@@ -38,15 +33,17 @@ public:
   }
   [[nodiscard]] bool empty() const noexcept { return members_.empty(); }
   [[nodiscard]] std::size_t size() const noexcept { return members_.size(); }
-  [[nodiscard]] const std::vector<Member> &members() const noexcept {
+  [[nodiscard]] const std::vector<std::shared_ptr<Session>> &
+  members() const noexcept {
     return members_;
   }
 
-  Member &add(std::shared_ptr<Session> session, hive::Player color);
-  Member *find(const Session *session);
-  [[nodiscard]] const Member *find(const Session *session) const;
-  Member *find_opponent(const Session *session);
-  [[nodiscard]] const Member *find_opponent(const Session *session) const;
+  Session &add(std::shared_ptr<Session> session);
+  Session *find(const Session *session);
+  [[nodiscard]] const Session *find(const Session *session) const;
+  [[nodiscard]] std::shared_ptr<Session> find(std::string_view nick);
+  Session *find_opponent(const Session *session);
+  [[nodiscard]] const Session *find_opponent(const Session *session) const;
   bool remove(const Session *session);
 
   bool vote_rematch(const Session *session);
@@ -60,7 +57,7 @@ public:
   [[nodiscard]] proto::Message resume_message(const Session &session) const;
 
 private:
-  std::vector<Member> members_;
+  std::vector<std::shared_ptr<Session>> members_;
   bool in_game_ = false;
   hive::Game game_;
 };
@@ -124,12 +121,12 @@ private:
   Deliveries forfeit(const Session &session, LobbyMap::iterator lobby_it);
   void remove_waiting(const Session &session, LobbyMap::iterator lobby_it);
   void close_lobby(LobbyMap::iterator lobby_it);
+  [[nodiscard]] Session *find_session(std::string_view nick);
 
   std::mutex mutex_;
   GameFactory make_game_;
   watchdog::ConnectionRegistry registry_;
   LobbyMap lobbies_;
-  std::unordered_map<std::string, std::shared_ptr<Session>> sessions_;
 };
 
 } // namespace server

@@ -263,3 +263,20 @@ TEST(ProtoTest, InvalidWireRoundTrip) {
     serde::deserialize<proto::Message>(serde::serialize(bad_nick)).has_value()
   );
 }
+
+TEST(ProtoTest, RequiresAckClassifiesMessages) {
+  EXPECT_TRUE(proto::requires_ack(proto::Ping{}));
+  EXPECT_TRUE(proto::requires_ack(proto::Place{}));
+  EXPECT_TRUE(proto::requires_ack(proto::Move{}));
+  EXPECT_TRUE(proto::requires_ack(proto::Resume{}));
+  EXPECT_TRUE(proto::requires_ack(proto::GameOver{}));
+  EXPECT_TRUE(
+    proto::requires_ack(
+      proto::GameStart{.color = hive::Player::White, .opponent = "bob"}
+    )
+  );
+
+  EXPECT_FALSE(proto::requires_ack(proto::Ack{}));
+  EXPECT_FALSE(proto::requires_ack(proto::Reject{}));
+  EXPECT_FALSE(proto::requires_ack(proto::LobbyList{}));
+}

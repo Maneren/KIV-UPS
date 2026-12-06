@@ -267,7 +267,7 @@ TEST(ConnectionRegistryTest, SessionCanBeAttachedAndDetached) {
   const auto session = std::make_shared<server::Session>(server::Session{
     .nick = "alice",
     .lobby = "demo",
-    .presence = server::Connected{.client = alice},
+    .client = alice,
   });
 
   connections.attach_session(alice, session);

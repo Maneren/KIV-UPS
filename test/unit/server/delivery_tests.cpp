@@ -40,22 +40,9 @@ private:
 };
 
 using server::deliver;
-using server::requires_ack;
 using server::watchdog::ConnectionRegistry;
 
 } // namespace
-
-TEST(DeliveryTest, RequiresAckClassifiesProtocolMessages) {
-  EXPECT_TRUE(requires_ack(proto::Ping{}));
-  EXPECT_TRUE(requires_ack(proto::Place{}));
-  EXPECT_TRUE(requires_ack(proto::Move{}));
-  EXPECT_TRUE(requires_ack(proto::Resume{}));
-  EXPECT_TRUE(requires_ack(proto::GameOver{}));
-
-  EXPECT_FALSE(requires_ack(proto::Ack{}));
-  EXPECT_FALSE(requires_ack(proto::Reject{}));
-  EXPECT_FALSE(requires_ack(proto::LobbyList{}));
-}
 
 TEST(DeliveryTest, FailingRecipientDoesNotAbortTheBatch) {
   ConnectionRegistry acks;
