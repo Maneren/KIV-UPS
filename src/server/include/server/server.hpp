@@ -6,10 +6,7 @@
 #include <net/listener.hpp>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
-#include <server/ack_tracker.hpp>
 #include <server/client.hpp>
-#include <server/error_tracker.hpp>
-#include <server/heartbeat.hpp>
 #include <server/lobby.hpp>
 #include <stop_token>
 #include <thread>
@@ -43,9 +40,6 @@ private:
 
   net::TcpListener listener_;
   LobbyManager lobbies_;
-  watchdog::AckTracker acks_;
-  watchdog::ErrorTracker errors_;
-  watchdog::Heartbeat heartbeat_;
   std::mutex workers_mutex_;
   std::vector<Worker> workers_;
 };

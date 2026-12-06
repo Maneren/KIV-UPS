@@ -61,7 +61,7 @@ Deliveries LobbyManager::handle_login(
 ) {
   const std::scoped_lock lock(mutex_);
 
-  if (connections_.contains(client.get()) || sessions_.contains(login.nick)) {
+  if (registry_.session_of(*client) || sessions_.contains(login.nick)) {
     return reject(client, proto::RejectCode::BadState);
   }
 
@@ -85,7 +85,7 @@ Deliveries LobbyManager::handle_login(
   });
 
   sessions_.emplace(session->nick, session);
-  connections_.emplace(client.get(), session);
+  registry_.attach_session(client, session);
 
   if (existing == lobbies_.end()) {
     return open_lobby(client, session, login.lobby);
@@ -148,7 +148,7 @@ ReconnectOutcome LobbyManager::handle_reconnect(
 ) {
   const std::scoped_lock lock(mutex_);
 
-  if (connections_.contains(client.get())) {
+  if (registry_.session_of(*client)) {
     return bad_reconnect(client);
   }
 
@@ -177,14 +177,14 @@ ReconnectOutcome LobbyManager::handle_reconnect(
       return bad_reconnect(client);
     }
     superseded = connected->client;
-    connections_.erase(superseded.get());
+    registry_.detach_session(*superseded);
     log::warn(
       "Connection for '{}' taken over by {}", session->nick, client->name()
     );
   }
 
   session->presence = Connected{.client = client};
-  connections_.emplace(client.get(), session);
+  registry_.attach_session(client, session);
 
   const auto &lobby = lobby_it->second;
   if (!lobby.in_game()) {
@@ -239,12 +239,11 @@ Deliveries LobbyManager::play(
 ) {
   const std::scoped_lock lock(mutex_);
 
-  const auto connection = connections_.find(client.get());
-  if (connection == connections_.end()) {
+  const auto session = registry_.session_of(*client);
+  if (!session) {
     return reject(client, proto::RejectCode::BadState);
   }
 
-  const auto &session = connection->second;
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end() || !lobby_it->second.in_game()) {
     return reject(client, proto::RejectCode::BadState);
@@ -296,12 +295,11 @@ Deliveries LobbyManager::play(
 Deliveries LobbyManager::handle_rematch(const std::shared_ptr<Client> &client) {
   const std::scoped_lock lock(mutex_);
 
-  const auto connection = connections_.find(client.get());
-  if (connection == connections_.end()) {
+  const auto session = registry_.session_of(*client);
+  if (!session) {
     return reject(client, proto::RejectCode::BadState);
   }
 
-  const auto &session = connection->second;
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end()) {
     return reject(client, proto::RejectCode::BadState);
@@ -364,14 +362,13 @@ void LobbyManager::handle_disconnect(
 ) {
   const std::scoped_lock lock(mutex_);
 
-  const auto connection = connections_.find(client.get());
-  if (connection == connections_.end()) {
+  const auto session = registry_.session_of(*client);
+  if (!session) {
     return;
   }
 
-  const auto session = connection->second;
   const auto *connected = std::get_if<Connected>(&session->presence);
-  connections_.erase(connection);
+  registry_.detach_session(*client);
 
   if (connected == nullptr || connected->client.get() != client.get()) {
     return;
@@ -459,13 +456,12 @@ Deliveries LobbyManager::handle_list(const std::shared_ptr<Client> &client) {
 }
 
 Deliveries LobbyManager::leave(const Client &client) {
-  const auto connection = connections_.find(&client);
-  if (connection == connections_.end()) {
+  const auto session = registry_.session_of(client);
+  if (!session) {
     return {};
   }
 
-  const auto session = connection->second;
-  connections_.erase(connection);
+  registry_.detach_session(client);
 
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end()) {
@@ -533,7 +529,7 @@ void LobbyManager::close_lobby(LobbyMap::iterator lobby_it) {
     if (
       const auto *connected = std::get_if<Connected>(&member.session->presence)
     ) {
-      connections_.erase(connected->client.get());
+      registry_.detach_session(*connected->client);
     }
     sessions_.erase(member.session->nick);
   }

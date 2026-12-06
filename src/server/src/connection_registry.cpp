@@ -1,0 +1,175 @@
+#include <server/connection_registry.hpp>
+
+#include <chrono>
+#include <memory>
+#include <mutex>
+#include <proto/message.hpp>
+#include <server/client.hpp>
+#include <server/clock.hpp>
+#include <server/log.hpp>
+#include <server/session.hpp>
+#include <utility>
+#include <vector>
+
+namespace server::watchdog {
+
+ConnectionRegistry::Connection &
+ConnectionRegistry::entry(const std::shared_ptr<Client> &client) {
+  auto &connection = connections_[client.get()];
+  connection.client = client;
+  return connection;
+}
+
+void ConnectionRegistry::connect(
+  const std::shared_ptr<Client> &client, TimePoint now
+) {
+  const std::scoped_lock lock(mutex_);
+  auto &connection = connections_[client.get()];
+  connection = Connection{};
+  connection.client = client;
+  connection.last_received = now;
+}
+
+void ConnectionRegistry::touch(const Client &client, TimePoint now) {
+  const std::scoped_lock lock(mutex_);
+  const auto connection = connections_.find(&client);
+  if (connection == connections_.end()) {
+    return;
+  }
+  connection->second.last_received = now;
+  connection->second.pinged = false;
+}
+
+void ConnectionRegistry::remove(const Client &client) {
+  const std::scoped_lock lock(mutex_);
+  connections_.erase(&client);
+}
+
+std::vector<std::shared_ptr<Client>> ConnectionRegistry::clients() const {
+  const std::scoped_lock lock(mutex_);
+
+  std::vector<std::shared_ptr<Client>> out;
+  out.reserve(connections_.size());
+  for (const auto &connection : connections_) {
+    out.push_back(connection.second.client);
+  }
+  return out;
+}
+
+Deliveries ConnectionRegistry::due_pings(TimePoint now) {
+  const std::scoped_lock lock(mutex_);
+
+  Deliveries out;
+  for (auto &[key, connection] : connections_) {
+    if (!connection.pinged && now - connection.last_received >= IDLE_LIMIT) {
+      connection.pinged = true;
+      log::debug("{} idle, sending PING", connection.client->name());
+      out.push_back({.recipient = connection.client, .message = proto::Ping{}});
+    }
+  }
+  return out;
+}
+
+void ConnectionRegistry::expect(
+  const std::shared_ptr<Client> &client, TimePoint now
+) {
+  const std::scoped_lock lock(mutex_);
+  entry(client).ack_deadlines.push_back(now + ACK_TIMEOUT);
+}
+
+void ConnectionRegistry::acknowledge(const Client &client) {
+  const std::scoped_lock lock(mutex_);
+
+  const auto connection = connections_.find(&client);
+  if (connection == connections_.end()) {
+    return;
+  }
+
+  auto &state = connection->second;
+  if (state.ack_deadlines.empty()) {
+    return;
+  }
+
+  state.ack_deadlines.pop_front();
+  if (state.afk) {
+    state.afk = false;
+    log::info("{} is no longer AFK", client.name());
+  }
+}
+
+void ConnectionRegistry::forget_acks(const Client &client) {
+  const std::scoped_lock lock(mutex_);
+  const auto connection = connections_.find(&client);
+  if (connection == connections_.end()) {
+    return;
+  }
+  connection->second.ack_deadlines.clear();
+  connection->second.afk = false;
+}
+
+std::vector<std::shared_ptr<Client>>
+ConnectionRegistry::check_and_mark_afk(TimePoint now) {
+  const std::scoped_lock lock(mutex_);
+
+  std::vector<std::shared_ptr<Client>> overdue;
+  for (auto &[key, connection] : connections_) {
+    if (
+      !connection.ack_deadlines.empty() &&
+      connection.ack_deadlines.front() <= now && !connection.afk
+    ) {
+      connection.afk = true;
+      log::info(
+        "{} is AFK: no ACK within {}s",
+        connection.client->name(),
+        ACK_TIMEOUT.count()
+      );
+      overdue.push_back(connection.client);
+    }
+  }
+  return overdue;
+}
+
+bool ConnectionRegistry::is_afk(const Client &client) const {
+  const std::scoped_lock lock(mutex_);
+  const auto connection = connections_.find(&client);
+  return connection != connections_.end() && connection->second.afk;
+}
+
+bool ConnectionRegistry::record_error(const Client &client, TimePoint now) {
+  const std::scoped_lock lock(mutex_);
+
+  auto &errors = connections_[&client].errors;
+  errors.push_back(now);
+
+  while (!errors.empty() && now - errors.front() >= ERROR_WINDOW) {
+    errors.pop_front();
+  }
+
+  return errors.size() > MAX_ERRORS;
+}
+
+void ConnectionRegistry::attach_session(
+  const std::shared_ptr<Client> &client, std::shared_ptr<Session> session
+) {
+  const std::scoped_lock lock(mutex_);
+  entry(client).session = std::move(session);
+}
+
+std::shared_ptr<Session>
+ConnectionRegistry::session_of(const Client &client) const {
+  const std::scoped_lock lock(mutex_);
+  const auto connection = connections_.find(&client);
+  return connection == connections_.end() ? nullptr
+                                          : connection->second.session;
+}
+
+void ConnectionRegistry::detach_session(const Client &client) {
+  const std::scoped_lock lock(mutex_);
+  const auto connection = connections_.find(&client);
+  if (connection == connections_.end()) {
+    return;
+  }
+  connection->second.session.reset();
+}
+
+} // namespace server::watchdog

@@ -3,9 +3,9 @@
 #include <hive/types.hpp>
 #include <memory>
 #include <proto/message.hpp>
-#include <server/ack_tracker.hpp>
 #include <server/client.hpp>
 #include <server/clock.hpp>
+#include <server/connection_registry.hpp>
 #include <server/delivery.hpp>
 #include <stdexcept>
 #include <string>
@@ -41,7 +41,7 @@ private:
 
 using server::deliver;
 using server::requires_ack;
-using server::watchdog::AckTracker;
+using server::watchdog::ConnectionRegistry;
 
 } // namespace
 
@@ -58,7 +58,7 @@ TEST(DeliveryTest, RequiresAckClassifiesProtocolMessages) {
 }
 
 TEST(DeliveryTest, FailingRecipientDoesNotAbortTheBatch) {
-  AckTracker acks;
+  ConnectionRegistry acks;
   const auto failing = std::make_shared<Seat>("failing", true);
   const auto healthy = std::make_shared<Seat>("healthy");
 
@@ -89,19 +89,20 @@ TEST(DeliveryTest, FailingRecipientDoesNotAbortTheBatch) {
 }
 
 TEST(DeliveryTest, FailedRecipientIsDroppedFromAckTracking) {
-  AckTracker acks;
+  ConnectionRegistry acks;
   const auto failing = std::make_shared<Seat>("failing", true);
 
   deliver(acks, {{.recipient = failing, .message = proto::Ping{}}});
-  acks.check_and_mark_afk(
-    server::Clock::now() + AckTracker::TIMEOUT + std::chrono::seconds(1)
+  (void)acks.check_and_mark_afk(
+    server::Clock::now() + ConnectionRegistry::ACK_TIMEOUT +
+    std::chrono::seconds(1)
   );
 
   EXPECT_FALSE(acks.is_afk(*failing));
 }
 
 TEST(DeliveryTest, MessagesWithoutAckRequirementAreNotTracked) {
-  AckTracker acks;
+  ConnectionRegistry acks;
   const auto healthy = std::make_shared<Seat>("healthy");
 
   deliver(
@@ -113,8 +114,9 @@ TEST(DeliveryTest, MessagesWithoutAckRequirementAreNotTracked) {
       },
     }
   );
-  acks.check_and_mark_afk(
-    server::Clock::now() + AckTracker::TIMEOUT + std::chrono::seconds(1)
+  (void)acks.check_and_mark_afk(
+    server::Clock::now() + ConnectionRegistry::ACK_TIMEOUT +
+    std::chrono::seconds(1)
   );
 
   EXPECT_FALSE(acks.is_afk(*healthy));

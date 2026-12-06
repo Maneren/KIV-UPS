@@ -11,6 +11,7 @@
 #include <proto/message.hpp>
 #include <server/client.hpp>
 #include <server/clock.hpp>
+#include <server/connection_registry.hpp>
 #include <server/session.hpp>
 #include <string>
 #include <unordered_map>
@@ -79,6 +80,13 @@ public:
 
   explicit LobbyManager(GameFactory make_game = [] { return hive::Game{}; });
 
+  [[nodiscard]] watchdog::ConnectionRegistry &registry() noexcept {
+    return registry_;
+  }
+  [[nodiscard]] const watchdog::ConnectionRegistry &registry() const noexcept {
+    return registry_;
+  }
+
   Deliveries handle_login(
     const std::shared_ptr<Client> &client, const proto::Login &login
   );
@@ -119,9 +127,9 @@ private:
 
   std::mutex mutex_;
   GameFactory make_game_;
+  watchdog::ConnectionRegistry registry_;
   LobbyMap lobbies_;
   std::unordered_map<std::string, std::shared_ptr<Session>> sessions_;
-  std::unordered_map<const Client *, std::shared_ptr<Session>> connections_;
 };
 
 } // namespace server

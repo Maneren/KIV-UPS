@@ -15,11 +15,10 @@
 #include <net/tcp_iostream.hpp>
 #include <proto/message.hpp>
 #include <ranges>
-#include <server/ack_tracker.hpp>
 #include <server/client.hpp>
 #include <server/clock.hpp>
+#include <server/connection_registry.hpp>
 #include <server/delivery.hpp>
-#include <server/error_tracker.hpp>
 #include <server/lobby.hpp>
 #include <server/log.hpp>
 #include <server/server.hpp>
@@ -92,7 +91,7 @@ private:
 
 Deliveries dispatch(
   LobbyManager &lobbies,
-  watchdog::AckTracker &acks,
+  watchdog::ConnectionRegistry &connections,
   const std::shared_ptr<Client> &client,
   const proto::Message &message
 ) {
@@ -109,7 +108,7 @@ Deliveries dispatch(
       return std::move(outcome.deliveries);
     },
     [&](const proto::Ack & /*ack*/) {
-      acks.acknowledge(*client);
+      connections.acknowledge(*client);
       return Deliveries{};
     },
     [&](const proto::Place &place) {
@@ -142,7 +141,7 @@ Server::Server(net::TcpListener listener) : listener_(std::move(listener)) {}
 
 Server::~Server() {
   try {
-    for (const auto &client : heartbeat_.clients()) {
+    for (const auto &client : lobbies_.registry().clients()) {
       client->close();
     }
 
@@ -175,12 +174,13 @@ void Server::watchdog(const std::stop_token &stop) {
   while (!stop.stop_requested()) {
     std::this_thread::sleep_for(WATCHDOG_INTERVAL);
     const auto now = Clock::now();
+    auto &connections = lobbies_.registry();
 
-    for (const auto &ping : heartbeat_.due(now)) {
-      deliver(acks_, {ping});
+    for (const auto &ping : connections.due_pings(now)) {
+      deliver(connections, {ping});
     }
 
-    for (const auto &client : acks_.check_and_mark_afk(now)) {
+    for (const auto &client : connections.check_and_mark_afk(now)) {
       log::warn("Disconnecting {}: missing ACK", client->name());
       try {
         client->close();
@@ -189,7 +189,7 @@ void Server::watchdog(const std::stop_token &stop) {
       }
     }
 
-    deliver(acks_, lobbies_.expire_disconnected(now));
+    deliver(connections, lobbies_.expire_disconnected(now));
 
     reap_workers();
   }
@@ -247,7 +247,7 @@ void Server::handle_client(
   );
 
   log::info("Accepted connection from {}", address);
-  heartbeat_.connect(client);
+  lobbies_.registry().connect(client);
 
   try {
     serve(client, client->stream());
@@ -258,10 +258,8 @@ void Server::handle_client(
   }
 
   log::debug("EOF from {}", address);
-  heartbeat_.disconnect(*client);
-  acks_.forget(*client);
-  errors_.forget(*client);
   lobbies_.handle_disconnect(client);
+  lobbies_.registry().remove(*client);
   log::info("Connection closed from {}", address);
 }
 
@@ -270,16 +268,22 @@ void Server::serve(
 ) {
   const auto on_message =
     [&](const std::string &raw, const proto::Message &message) {
-      heartbeat_.touch(*client);
+      lobbies_.registry().touch(*client);
       log::debug("<- {}: {}", client->name(), printable(raw));
-      deliver(acks_, dispatch(lobbies_, acks_, client, message));
+      deliver(
+        lobbies_.registry(),
+        dispatch(lobbies_, lobbies_.registry(), client, message)
+      );
     };
 
   // Returns true when the client has sent too many erroneous messages and must
   // be disconnected.
   const auto on_error = [&](const proto::RejectCode &reject) {
-    deliver(acks_, {{.recipient = client, .message = proto::Reject{reject}}});
-    if (errors_.record(*client) == watchdog::ErrorTracker::Limit::Exceeded) {
+    deliver(
+      lobbies_.registry(),
+      {{.recipient = client, .message = proto::Reject{reject}}}
+    );
+    if (lobbies_.registry().record_error(*client)) {
       log::warn(
         "{}: too many erroneous messages, disconnecting", client->name()
       );

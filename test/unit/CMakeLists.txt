@@ -38,9 +38,7 @@ create_test_executable(
     SOURCES
         server/lobby_tests.cpp
         server/delivery_tests.cpp
-        server/ack_tracker_tests.cpp
-        server/error_tracker_tests.cpp
-        server/heartbeat_tests.cpp
+        server/connection_registry_tests.cpp
     DEPENDS server proto utils
     CXX_STD 23
 )
