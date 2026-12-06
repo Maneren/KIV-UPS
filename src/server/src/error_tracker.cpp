@@ -2,7 +2,6 @@
 
 #include <mutex>
 #include <server/lobby.hpp>
-#include <server/watchdog.hpp>
 
 namespace server::watchdog {
 

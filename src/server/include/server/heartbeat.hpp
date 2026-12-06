@@ -3,8 +3,8 @@
 #include <chrono>
 #include <memory>
 #include <mutex>
-#include <server/lobby.hpp>
-#include <server/watchdog.hpp>
+#include <server/client.hpp>
+#include <server/clock.hpp>
 #include <unordered_map>
 
 namespace server::watchdog {

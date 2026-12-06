@@ -4,7 +4,6 @@
 #include <proto/message.hpp>
 #include <server/error_tracker.hpp>
 #include <server/lobby.hpp>
-#include <server/watchdog.hpp>
 #include <string>
 
 namespace {
@@ -20,7 +19,7 @@ public:
 using server::watchdog::ErrorTracker;
 using Limit = ErrorTracker::Limit;
 
-constexpr server::watchdog::TimePoint T0{};
+constexpr server::TimePoint T0{};
 
 } // namespace
 

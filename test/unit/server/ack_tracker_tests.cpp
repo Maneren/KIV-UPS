@@ -17,7 +17,7 @@ using namespace std::chrono_literals;
 
 using server::watchdog::AckTracker;
 
-const server::watchdog::TimePoint T0{};
+const server::TimePoint T0{};
 
 } // namespace
 

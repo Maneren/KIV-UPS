@@ -3,8 +3,8 @@
 #include <chrono>
 #include <deque>
 #include <mutex>
-#include <server/lobby.hpp>
-#include <server/watchdog.hpp>
+#include <server/client.hpp>
+#include <server/clock.hpp>
 #include <unordered_map>
 #include <unordered_set>
 

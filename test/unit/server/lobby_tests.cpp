@@ -27,7 +27,7 @@ public:
 };
 
 using SeatPtr = std::shared_ptr<Seat>;
-using TimePoint = server::watchdog::TimePoint;
+using TimePoint = server::TimePoint;
 
 const TimePoint T0{};
 constexpr auto GRACE = server::LobbyManager::RECONNECT_GRACE;
@@ -494,6 +494,36 @@ TEST(LobbyManagerTest, ExpiredWaitingSessionFreesLobby) {
   lobbies.handle_login(bob, login("bob"));
 
   EXPECT_EQ(lobbies.messages_for(bob), std::vector{waiting()});
+}
+
+TEST(LobbyManagerTest, RejectedLoginDoesNotReserveNickOrConnection) {
+  Lobbies lobbies;
+  std::vector<SeatPtr> seats;
+  seats.reserve(proto::MAX_LOBBY_COUNT);
+
+  for (unsigned i = 0; i < proto::MAX_LOBBY_COUNT; ++i) {
+    auto seat = make_seat();
+    const auto suffix = std::to_string(i);
+    lobbies.handle_login(seat, login("user" + suffix, "lobby" + suffix));
+    seats.push_back(std::move(seat));
+  }
+
+  const auto overflow = make_seat();
+  lobbies.handle_login(overflow, login("overflow", "overflow"));
+
+  EXPECT_EQ(
+      lobbies.messages_for(overflow),
+      std::vector{rejection(proto::RejectCode::BadState)}
+  );
+
+  // Freeing a slot must also free the rejected nick, which was never
+  // registered in the first place.
+  lobbies.handle_leave(seats.front());
+
+  const auto retry = make_seat();
+  lobbies.handle_login(retry, login("overflow", "overflow"));
+
+  EXPECT_EQ(lobbies.messages_for(retry), std::vector{waiting()});
 }
 
 TEST(LobbyManagerTest, ListWithoutLobbiesReturnsEmptyListing) {

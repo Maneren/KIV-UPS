@@ -49,6 +49,10 @@ Deliveries LobbyManager::handle_login(
     return reject(client, proto::RejectCode::BadState);
   }
 
+  if (existing == lobbies_.end() && lobbies_.size() >= proto::MAX_LOBBY_COUNT) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
   auto session = std::make_shared<Session>(Session{
       .nick = login.nick,
       .lobby = login.lobby,
@@ -59,10 +63,6 @@ Deliveries LobbyManager::handle_login(
   connections_.emplace(client.get(), session);
 
   if (existing == lobbies_.end()) {
-    if (sessions_.size() >= proto::MAX_LOBBY_COUNT) {
-      return reject(client, proto::RejectCode::BadState);
-    }
-
     auto &lobby = lobbies_.try_emplace(login.lobby).first->second;
     lobby.name = login.lobby;
     lobby.members.push_back({.session = session, .color = hive::Player::White});
@@ -424,7 +424,7 @@ Deliveries LobbyManager::handle_leave(const std::shared_ptr<Client> &client) {
 }
 
 Deliveries LobbyManager::handle_disconnect(
-    const std::shared_ptr<Client> &client, watchdog::TimePoint now
+    const std::shared_ptr<Client> &client, TimePoint now
 ) {
   const std::scoped_lock lock(mutex_);
 
@@ -450,7 +450,7 @@ Deliveries LobbyManager::handle_disconnect(
   return {};
 }
 
-Deliveries LobbyManager::expire_disconnected(watchdog::TimePoint now) {
+Deliveries LobbyManager::expire_disconnected(TimePoint now) {
   const std::scoped_lock lock(mutex_);
 
   std::vector<std::shared_ptr<Session>> expired;

@@ -2,9 +2,9 @@
 
 #include <chrono>
 
-namespace server::watchdog {
+namespace server {
 
 using Clock = std::chrono::steady_clock;
 using TimePoint = Clock::time_point;
 
-} // namespace server::watchdog
+} // namespace server

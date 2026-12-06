@@ -9,36 +9,14 @@
 #include <mutex>
 #include <optional>
 #include <proto/message.hpp>
-#include <server/watchdog.hpp>
+#include <server/client.hpp>
+#include <server/clock.hpp>
 #include <string>
 #include <unordered_map>
 #include <variant>
 #include <vector>
 
 namespace server {
-
-// A connected player, abstracted so lobby logic can be tested without sockets.
-class Client {
-public:
-  Client() = default;
-  Client(const Client &) = delete;
-  Client &operator=(const Client &) = delete;
-  Client(Client &&) = delete;
-  Client &operator=(Client &&) = delete;
-  virtual ~Client() = default;
-
-  [[nodiscard]] virtual std::string name() const = 0;
-  virtual void send(const proto::Message &message) = 0;
-  // Request that the transport stop; used when a reconnect supersedes it.
-  virtual void close() {}
-};
-
-struct Delivery {
-  std::shared_ptr<Client> recipient;
-  proto::Message message;
-};
-
-using Deliveries = std::vector<Delivery>;
 
 // Direct-join lobbies: the first player waits, the second starts the game.
 class LobbyManager {
@@ -64,10 +42,10 @@ public:
   Deliveries handle_leave(const std::shared_ptr<Client> &client);
   Deliveries handle_disconnect(
       const std::shared_ptr<Client> &client,
-      watchdog::TimePoint now = watchdog::Clock::now()
+      TimePoint now = Clock::now()
   );
   Deliveries
-  expire_disconnected(watchdog::TimePoint now = watchdog::Clock::now());
+  expire_disconnected(TimePoint now = Clock::now());
   Deliveries handle_list(const std::shared_ptr<Client> &client);
 
 private:
@@ -76,7 +54,7 @@ private:
   };
 
   struct Disconnected {
-    watchdog::TimePoint since;
+    TimePoint since;
   };
 
   using Presence = std::variant<Connected, Disconnected>;

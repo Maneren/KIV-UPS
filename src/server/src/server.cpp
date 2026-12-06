@@ -10,6 +10,9 @@
 #include <net/tcp_iostream.hpp>
 #include <proto/message.hpp>
 #include <server/ack_tracker.hpp>
+#include <server/client.hpp>
+#include <server/clock.hpp>
+#include <server/delivery.hpp>
 #include <server/error_tracker.hpp>
 #include <server/lobby.hpp>
 #include <server/log.hpp>
@@ -35,6 +38,17 @@ std::string_view wire_line(const std::string_view frame) {
   return frame.substr(0, frame.size() - 1);
 }
 
+// Replaces control characters so client-supplied text cannot forge log lines.
+std::string printable(const std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (const char c : text) {
+    const auto byte = static_cast<unsigned char>(c);
+    out.push_back(byte < 0x20 || byte == 0x7F ? '?' : c);
+  }
+  return out;
+}
+
 class SocketClient : public Client {
 public:
   SocketClient(net::TcpStream stream, net::SocketAddr address)
@@ -47,7 +61,7 @@ public:
   void send(const proto::Message &message) override {
     const std::scoped_lock lock(write_mutex_);
     const auto frame = serde::serialize(message);
-    log::debug("-> {}: {}", name(), wire_line(frame));
+    log::debug("-> {}: {}", name(), printable(wire_line(frame)));
     const auto written = stream_.write_all(std::as_bytes(std::span{frame}));
     if (!written) {
       throw std::runtime_error(
@@ -70,27 +84,6 @@ private:
   net::SocketAddr address_;
   std::mutex write_mutex_;
 };
-
-// Messages the client answers with an ACK. Replies to its own requests are not
-// acknowledged, nor are the sender's own moves, which are answered by an ACK.
-bool requires_ack(const proto::Message &message) {
-  return std::holds_alternative<proto::GameStart>(message) ||
-         std::holds_alternative<proto::GameOver>(message) ||
-         std::holds_alternative<proto::Resume>(message) ||
-         std::holds_alternative<proto::Place>(message) ||
-         std::holds_alternative<proto::Move>(message) ||
-         std::holds_alternative<proto::Ping>(message);
-}
-
-void deliver(watchdog::AckTracker &acks, const Deliveries &deliveries) {
-  const auto now = watchdog::Clock::now();
-  for (const auto &[recipient, message] : deliveries) {
-    if (requires_ack(message)) {
-      acks.expect(*recipient, now);
-    }
-    recipient->send(message);
-  }
-}
 
 Deliveries dispatch(
     LobbyManager &lobbies,
@@ -141,7 +134,7 @@ void Server::run() {
   std::jthread const watchdog([this](const std::stop_token &stop) {
     while (!stop.stop_requested()) {
       std::this_thread::sleep_for(WATCHDOG_INTERVAL);
-      const auto now = watchdog::Clock::now();
+      const auto now = Clock::now();
       for (const auto &ping : heartbeat_.due(now)) {
         try {
           deliver(acks_, {ping});
@@ -161,7 +154,14 @@ void Server::run() {
   log::info("Accepting connections");
   for (auto connection : listener_.incoming()) {
     if (!connection) {
-      log::error("Failed to accept connection: {}", connection.error());
+      const auto &error = connection.error();
+      if (error.kind() == net::error::ErrorKind::Interrupted ||
+          error.kind() == net::error::ErrorKind::ConnectionAborted ||
+          error.kind() == net::error::ErrorKind::WouldBlock) {
+        log::warn("Transient accept failure: {}", error);
+        continue;
+      }
+      log::error("Failed to accept connection: {}", error);
       break;
     }
 
@@ -185,10 +185,29 @@ void Server::handle_client(
   log::info("Accepted connection from {}", address);
   heartbeat_.connect(client);
 
+  try {
+    serve(client, client->stream());
+  } catch (const std::exception &e) {
+    log::error("Error while handling {}: {}", client->name(), e.what());
+  } catch (...) {
+    log::error("Unknown error while handling {}", client->name());
+  }
+
+  log::debug("EOF from {}", address);
+  heartbeat_.disconnect(*client);
+  acks_.forget(*client);
+  errors_.forget(*client);
+  deliver(acks_, lobbies_.handle_disconnect(client));
+  log::info("Connection closed from {}", address);
+}
+
+void Server::serve(
+    const std::shared_ptr<Client> &client, net::TcpStream &stream
+) {
   const auto on_message = [&](const std::string &raw,
                               const proto::Message &message) {
     heartbeat_.touch(*client);
-    log::debug("<- {}: {}", client->name(), raw);
+    log::debug("<- {}: {}", client->name(), printable(raw));
     deliver(acks_, dispatch(lobbies_, acks_, client, message));
   };
 
@@ -207,19 +226,19 @@ void Server::handle_client(
   };
 
   std::string line;
-  line.reserve(proto::MAX_LINE);
-  net::TcpIostream iostream{client->stream()};
+  line.reserve(proto::MAX_LINE + 1);
+  net::TcpIostream iostream{stream};
 
   for (auto line_rng : iostream | std::views::lazy_split('\n')) {
-    // Read the line into the buffer, but don't read past the maximum line
-    // length.
-    line.assign_range(line_rng | std::views::take(proto::MAX_LINE));
+    // Read one byte past the protocol limit so an exactly-limit line is
+    // accepted while an overlong one is detected without buffering it.
+    line.assign_range(line_rng | std::views::take(proto::MAX_LINE + 1));
 
     if (line.empty()) {
       continue;
     }
 
-    if (line.size() == proto::MAX_LINE) {
+    if (line.size() > proto::MAX_LINE) {
       log::warn("{}: too long input, rejecting", client->name());
       if (on_error(proto::RejectCode::BadSyntax) == utils::ControlFlow::Break) {
         break;
@@ -233,13 +252,6 @@ void Server::handle_client(
       }
     }
   }
-
-  log::debug("EOF from {}", address);
-  heartbeat_.disconnect(*client);
-  acks_.forget(*client);
-  errors_.forget(*client);
-  deliver(acks_, lobbies_.handle_disconnect(client));
-  log::info("Connection closed from {}", address);
 }
 
 } // namespace server

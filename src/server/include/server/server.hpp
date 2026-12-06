@@ -4,6 +4,7 @@
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
 #include <server/ack_tracker.hpp>
+#include <server/client.hpp>
 #include <server/error_tracker.hpp>
 #include <server/heartbeat.hpp>
 #include <server/lobby.hpp>
@@ -25,6 +26,7 @@ public:
 
 private:
   void handle_client(net::TcpStream stream, const net::SocketAddr &address);
+  void serve(const std::shared_ptr<Client> &client, net::TcpStream &stream);
 
   net::TcpListener listener_;
   LobbyManager lobbies_;

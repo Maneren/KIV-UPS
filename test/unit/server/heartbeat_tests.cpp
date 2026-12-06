@@ -18,7 +18,7 @@ using namespace std::chrono_literals;
 
 using server::watchdog::Heartbeat;
 
-const server::watchdog::TimePoint T0{};
+const server::TimePoint T0{};
 
 std::shared_ptr<Seat> make_seat() { return std::make_shared<Seat>(); }
 
