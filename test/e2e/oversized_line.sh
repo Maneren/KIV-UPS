@@ -30,7 +30,10 @@ die() {
 BINARY=$1
 
 command -v nc >/dev/null || die "netcat (nc) is required"
-[[ -r /proc/self/status ]] || die "/proc is required for RSS accounting"
+if [[ ! -r /proc/self/status ]]; then
+	echo "SKIP: /proc is required for RSS accounting" >&2
+	exit 77 # CTest treats this as 'SKIP'
+fi
 
 cleanup() {
 	exec 3>&- 2>/dev/null || true

@@ -10,6 +10,10 @@ add_custom_target(
 
 add_custom_target(all_tests)
 
-add_subdirectory(unit)
-add_subdirectory(e2e)
-add_subdirectory(python)
+# Auto-discover and add all test subdirectories
+file(GLOB TEST_DIRS CONFIGURE_DEPENDS LIST_DIRECTORIES TRUE ./*)
+foreach(DIR ${TEST_DIRS})
+    if(IS_DIRECTORY ${DIR} AND EXISTS ${DIR}/CMakeLists.txt)
+        add_subdirectory(${DIR})
+    endif()
+endforeach()

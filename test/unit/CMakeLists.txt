@@ -1,46 +1,21 @@
-create_test_executable(
-    proto_tests
-    SOURCES proto/message_tests.cpp
-    DEPENDS proto utils
-    CXX_STD 23
-)
+# Each source subdirectory becomes <name>_tests and links the library with the
+# same name.
+file(GLOB TEST_DIRS CONFIGURE_DEPENDS LIST_DIRECTORIES TRUE ./*)
+set(TEST_TARGETS)
+foreach(DIR ${TEST_DIRS})
+    get_filename_component(DIR_NAME ${DIR} NAME)
+    file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS "${DIR}/*.cpp")
+    if(TEST_SOURCES)
+        create_test_executable(
+            ${DIR_NAME}_tests
+            SOURCES ${TEST_SOURCES}
+            DEPENDS ${DIR_NAME}
+            CXX_STD 23
+        )
+        list(APPEND TEST_TARGETS ${DIR_NAME}_tests)
+    endif()
+endforeach()
 
-create_test_executable(
-    net_tests
-    SOURCES net/address_tests.cpp net/stream_tests.cpp
-    DEPENDS net
-    CXX_STD 23
-)
-
-create_test_executable(
-    utils_tests
-    SOURCES utils/serde_tests.cpp
-    DEPENDS utils
-    CXX_STD 23
-)
-
-create_test_executable(
-    hive_tests
-    SOURCES hive/board_tests.cpp hive/game_tests.cpp
-    DEPENDS hive utils
-    CXX_STD 23
-)
-
-create_test_executable(
-    server_tests
-    SOURCES
-        server/lobby_tests.cpp
-        server/delivery_tests.cpp
-        server/connection_registry_tests.cpp
-    DEPENDS server proto utils
-    CXX_STD 23
-)
-
-add_dependencies(
-    all_tests
-    proto_tests
-    net_tests
-    utils_tests
-    hive_tests
-    server_tests
-)
+if(TEST_TARGETS)
+    add_dependencies(all_tests ${TEST_TARGETS})
+endif()

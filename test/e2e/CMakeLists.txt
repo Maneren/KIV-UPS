@@ -1,27 +1,19 @@
 if(UNIX)
-    add_test(
-        NAME "e2e.play_game"
-        COMMAND
-            "${CMAKE_COMMAND}" -E env "${CMAKE_CURRENT_SOURCE_DIR}/play_game.sh"
-            "$<TARGET_FILE:hive_server>"
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    )
-    set_tests_properties("e2e.play_game" PROPERTIES LABELS "e2e" TIMEOUT 60)
-
-    if(EXISTS "/proc/self/status")
+    file(GLOB E2E_SCRIPTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.sh")
+    foreach(SCRIPT ${E2E_SCRIPTS})
+        get_filename_component(TEST_NAME ${SCRIPT} NAME_WE)
         add_test(
-            NAME "e2e.oversized_line"
+            NAME "e2e.${TEST_NAME}"
             COMMAND
-                "${CMAKE_COMMAND}" -E env
-                "${CMAKE_CURRENT_SOURCE_DIR}/oversized_line.sh"
+                "${CMAKE_COMMAND}" -E env "${SCRIPT}"
                 "$<TARGET_FILE:hive_server>"
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         )
         set_tests_properties(
-            "e2e.oversized_line"
-            PROPERTIES LABELS "e2e" TIMEOUT 60
+            "e2e.${TEST_NAME}"
+            PROPERTIES LABELS "e2e" TIMEOUT 60 SKIP_RETURN_CODE 77
         )
-    endif()
+    endforeach()
 
     add_dependencies(all_tests hive_server)
 endif()
