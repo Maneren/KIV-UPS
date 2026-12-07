@@ -181,6 +181,217 @@ TEST(BoardTest, BeetleMovesOntoNeighbor) {
   EXPECT_TRUE(moves.contains(Coordinates{1, 0}));
 }
 
+TEST(BoardTest, BeetleMovesToEmptyNeighborConnectedToHive) {
+  Board board;
+  board.apply_move(place(0, 0, PieceKind::Queen), Player::White);
+  board.apply_move(place(1, 0, PieceKind::Ant), Player::Black);
+  board.apply_move(place(0, 1, PieceKind::Beetle), Player::White);
+
+  const auto moves = destinations(
+    board.moves_for_piece(tile(0, 1), board.get_top(tile(0, 1)))
+  );
+  EXPECT_TRUE(moves.contains(Coordinates{1, 1}));
+}
+
+TEST(BoardTest, BeetleCannotMoveToDisconnectedEmptyNeighbor) {
+  Board board;
+  board.apply_move(place(0, 0, PieceKind::Queen), Player::White);
+  board.apply_move(place(1, 0, PieceKind::Beetle), Player::Black);
+
+  const auto moves = destinations(
+    board.moves_for_piece(tile(1, 0), board.get_top(tile(1, 0)))
+  );
+  EXPECT_TRUE(moves.contains(Coordinates{0, 0}));
+  EXPECT_FALSE(moves.contains(Coordinates{2, 0}));
+}
+
+TEST(BoardTest, BeetleMovesOffStackToEmptyNeighbor) {
+  Board board;
+  board.apply_move(place(0, 0, PieceKind::Queen), Player::White);
+  board.apply_move(place(0, 0, PieceKind::Beetle), Player::White);
+  board.apply_move(place(0, 1, PieceKind::Ant), Player::Black);
+
+  const auto moves = destinations(
+    board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
+  );
+  EXPECT_TRUE(moves.contains(Coordinates{1, 0}));
+}
+
+TEST(BoardTest, BeetleClimbsOntoBeetleOnTopOfAnotherPiece) {
+  Board board;
+  board.add_piece(
+    tile(0, 0), Piece{.kind = PieceKind::Queen, .owner = Player::Black}
+  );
+  board.add_piece(
+    tile(0, 0), Piece{.kind = PieceKind::Beetle, .owner = Player::Black}
+  );
+  board.add_piece(
+    tile(1, 0), Piece{.kind = PieceKind::Beetle, .owner = Player::White}
+  );
+
+  const auto moves = destinations(
+    board.moves_for_piece(tile(1, 0), board.get_top(tile(1, 0)))
+  );
+  EXPECT_TRUE(moves.contains(Coordinates{0, 0}));
+}
+
+TEST(BoardTest, BeetleClimbsDirectlyOntoFivePieceStack) {
+  Board board;
+  board.add_piece(
+    tile(0, 0), Piece{.kind = PieceKind::Queen, .owner = Player::Black}
+  );
+  for (int level = 0; level < 4; ++level) {
+    board.add_piece(
+      tile(0, 0), Piece{.kind = PieceKind::Beetle, .owner = Player::Black}
+    );
+  }
+  board.add_piece(
+    tile(1, 0), Piece{.kind = PieceKind::Beetle, .owner = Player::White}
+  );
+
+  ASSERT_EQ(board.stacks().at(0).pieces.size(), 5);
+  const auto moves = destinations(
+    board.moves_for_piece(tile(1, 0), board.get_top(tile(1, 0)))
+  );
+  EXPECT_TRUE(moves.contains(Coordinates{0, 0}));
+}
+
+TEST(BoardTest, BeetleClimbsDownFromTallStackToGround) {
+  Board board;
+  board.add_piece(
+    tile(0, 0), Piece{.kind = PieceKind::Queen, .owner = Player::White}
+  );
+  for (int level = 0; level < 3; ++level) {
+    board.add_piece(
+      tile(0, 0), Piece{.kind = PieceKind::Beetle, .owner = Player::White}
+    );
+  }
+
+  const auto moves = destinations(
+    board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
+  );
+  EXPECT_TRUE(moves.contains(Coordinates{1, 0}));
+}
+
+TEST(BoardTest, BeetleGroundMoveFollowsQueenSlidingRule) {
+  Board board;
+  board.add_piece(
+    tile(0, 0), Piece{.kind = PieceKind::Beetle, .owner = Player::White}
+  );
+  board.add_piece(
+    tile(1, -1), Piece{.kind = PieceKind::Ant, .owner = Player::Black}
+  );
+  board.add_piece(
+    tile(0, 1), Piece{.kind = PieceKind::Ant, .owner = Player::Black}
+  );
+
+  const auto moves = destinations(
+    board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
+  );
+  EXPECT_FALSE(moves.contains(Coordinates{1, 0}));
+}
+
+TEST(BoardTest, BeetleGroundMoveAllowedThroughSingleGap) {
+  Board board;
+  board.add_piece(
+    tile(0, 0), Piece{.kind = PieceKind::Beetle, .owner = Player::White}
+  );
+  board.add_piece(
+    tile(1, -1), Piece{.kind = PieceKind::Ant, .owner = Player::Black}
+  );
+
+  const auto moves = destinations(
+    board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
+  );
+  EXPECT_TRUE(moves.contains(Coordinates{1, 0}));
+}
+
+TEST(BoardTest, BeetleClimbBlockedByTallerFlanks) {
+  Board board;
+  board.add_piece(
+    tile(0, 0), Piece{.kind = PieceKind::Queen, .owner = Player::White}
+  );
+  board.add_piece(
+    tile(0, 0), Piece{.kind = PieceKind::Beetle, .owner = Player::White}
+  );
+  board.add_piece(
+    tile(1, 0), Piece{.kind = PieceKind::Ant, .owner = Player::Black}
+  );
+  board.add_piece(
+    tile(1, -1), Piece{.kind = PieceKind::Queen, .owner = Player::Black}
+  );
+  board.add_piece(
+    tile(1, -1), Piece{.kind = PieceKind::Beetle, .owner = Player::Black}
+  );
+  board.add_piece(
+    tile(0, 1), Piece{.kind = PieceKind::Queen, .owner = Player::Black}
+  );
+  board.add_piece(
+    tile(0, 1), Piece{.kind = PieceKind::Beetle, .owner = Player::Black}
+  );
+
+  const auto moves = destinations(
+    board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
+  );
+  EXPECT_FALSE(moves.contains(Coordinates{1, 0}));
+}
+
+TEST(BoardTest, BeetleClimbAllowedWhenFlankIsNotTaller) {
+  Board board;
+  board.add_piece(
+    tile(0, 0), Piece{.kind = PieceKind::Queen, .owner = Player::White}
+  );
+  board.add_piece(
+    tile(0, 0), Piece{.kind = PieceKind::Beetle, .owner = Player::White}
+  );
+  board.add_piece(
+    tile(1, 0), Piece{.kind = PieceKind::Ant, .owner = Player::Black}
+  );
+  board.add_piece(
+    tile(1, -1), Piece{.kind = PieceKind::Queen, .owner = Player::Black}
+  );
+  board.add_piece(
+    tile(0, 1), Piece{.kind = PieceKind::Queen, .owner = Player::Black}
+  );
+  board.add_piece(
+    tile(0, 1), Piece{.kind = PieceKind::Beetle, .owner = Player::Black}
+  );
+  board.add_piece(
+    tile(0, 1), Piece{.kind = PieceKind::Beetle, .owner = Player::Black}
+  );
+
+  const auto moves = destinations(
+    board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
+  );
+  EXPECT_TRUE(moves.contains(Coordinates{1, 0}));
+}
+
+TEST(BoardTest, PlacementAllowedNextToOwnBeetleOnEnemyPiece) {
+  Board board;
+  board.apply_move(place(0, 2, PieceKind::Queen), Player::White);
+  board.apply_move(place(0, 0, PieceKind::Queen), Player::Black);
+  board.apply_move(place(0, 0, PieceKind::Beetle), Player::White);
+
+  EXPECT_TRUE(board.can_player_place_at(Player::White, tile(1, 0)));
+}
+
+TEST(BoardTest, PlacementRejectedNextToEnemyTopPiece) {
+  Board board;
+  board.apply_move(place(0, 2, PieceKind::Queen), Player::White);
+  board.apply_move(place(0, 0, PieceKind::Queen), Player::Black);
+  board.apply_move(place(0, 0, PieceKind::Beetle), Player::Black);
+
+  EXPECT_FALSE(board.can_player_place_at(Player::White, tile(1, 0)));
+}
+
+TEST(BoardTest, CannotPlaceOnOccupiedTile) {
+  Board board;
+  board.apply_move(place(0, 0, PieceKind::Queen), Player::White);
+  board.apply_move(place(0, 0, PieceKind::Beetle), Player::White);
+
+  EXPECT_FALSE(board.can_player_place_at(Player::White, tile(0, 0)));
+}
+
 TEST(BoardTest, MovingBreaksHiveDetected) {
   Board board;
   board.apply_move(place(0, 0, PieceKind::Queen), Player::White);

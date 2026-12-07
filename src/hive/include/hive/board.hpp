@@ -55,7 +55,6 @@ public:
 
 private:
   [[nodiscard]] std::size_t height(TilePointer ptr, Lifted lifted) const;
-  [[nodiscard]] bool has_neighbor(TilePointer cell, Lifted lifted) const;
   [[nodiscard]] bool has_neighbor_in_direction(
     TilePointer cell, Direction direction, Lifted lifted
   ) const;

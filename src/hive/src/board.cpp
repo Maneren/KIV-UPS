@@ -251,13 +251,6 @@ bool Board::moving_breaks_hive(TilePointer ptr) const {
   });
 }
 
-bool Board::has_neighbor(TilePointer cell, Lifted lifted) const {
-  return data.size() == MAX_STACK_IGNORE ||
-         ranges::any_of(around(cell), [this, lifted](TilePointer n) {
-           return !is_empty(n, lifted);
-         });
-}
-
 bool Board::has_neighbor_in_direction(
   TilePointer cell, Direction direction, Lifted lifted
 ) const {
@@ -319,8 +312,30 @@ std::vector<TilePointer> Board::queen_steps(TilePointer queen) const {
 }
 
 std::vector<TilePointer> Board::beetle_steps(TilePointer beetle) const {
-  return around(beetle) | views::filter([this, beetle](TilePointer n) {
-           return has_neighbor(n, beetle);
+  const auto lifted_height = height(beetle, beetle);
+
+  return around(beetle) |
+         views::filter([this, beetle, lifted_height](TilePointer target) {
+           const auto target_height = height(target, std::nullopt);
+           if (lifted_height == 0 && target_height == 0) {
+             // Ground-to-ground movement follows the Queen Bee sliding rules.
+             return can_move_to(beetle, target, true, beetle);
+           }
+
+           // Climbing is blocked when both flanking stacks are strictly taller
+           // than the source and destination stacks.
+           const auto dir = target - beetle;
+           const auto left_height = height(
+             beetle + dir.rotate_left(), std::nullopt
+           );
+           const auto right_height = height(
+             beetle + dir.rotate_right(), std::nullopt
+           );
+           const bool blocked = lifted_height < left_height &&
+                                lifted_height < right_height &&
+                                target_height < left_height &&
+                                target_height < right_height;
+           return !blocked;
          }) |
          ranges::to<std::vector>();
 }
