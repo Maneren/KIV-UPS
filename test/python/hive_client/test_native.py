@@ -142,7 +142,7 @@ def test_enum_parity() -> None:
     assert [kind.value for kind in PieceKind] == list(range(5))
     assert Player.Black.value == BLACK
     assert Player.White.value == WHITE
-    assert [result.value for result in GameResult] == list(range(4))
+    assert [result.value for result in GameResult] == list(range(3))
 
 
 def test_clone_is_independent() -> None:
@@ -160,7 +160,7 @@ def test_clone_is_independent() -> None:
 def test_reset_restores_opening_state() -> None:
     game = hive_native.Game()
     game.apply(Move.place(ORIGIN, PieceKind.Queen))
-    game.set_result(GameResult.DRAW)
+    game.set_result(GameResult.BLACK_WINS)
 
     game.reset()
 
@@ -245,8 +245,8 @@ def test_set_result_overrides_outcome() -> None:
     game.set_result(GameResult.WHITE_WINS)
     assert game.result is GameResult.WHITE_WINS
 
-    game.set_result(GameResult.DRAW)
-    assert game.result is GameResult.DRAW
+    game.set_result(GameResult.BLACK_WINS)
+    assert game.result is GameResult.BLACK_WINS
 
     with pytest.raises(ValueError):
         game.set_result(cast(GameResult, 7))

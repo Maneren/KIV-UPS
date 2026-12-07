@@ -75,6 +75,10 @@ public:
     record(manager_.handle_rematch(seat));
   }
 
+  void handle_forfeit(const SeatPtr &seat) {
+    record(manager_.handle_forfeit(seat));
+  }
+
   void handle_leave(const SeatPtr &seat) {
     record(manager_.handle_leave(seat));
   }
@@ -221,7 +225,7 @@ TEST(LobbyManagerTest, LeavingActiveGameForfeitsToOpponentAndAcksLeaver) {
 
   const proto::Message forfeit{proto::GameOver{
     .winner = hive::Player::White,
-    .reason = proto::EndReason::Forfeit,
+    .reason = proto::EndReason::Disconnect,
   }};
 
   EXPECT_EQ(
@@ -310,7 +314,7 @@ TEST(LobbyManagerTest, ExpiredDisconnectForfeitsWithoutReplyingToLeaver) {
 
   const proto::Message forfeit{proto::GameOver{
     .winner = hive::Player::White,
-    .reason = proto::EndReason::Forfeit,
+    .reason = proto::EndReason::Disconnect,
   }};
   EXPECT_EQ(lobbies.messages_for(alice).back(), forfeit);
   EXPECT_EQ(
@@ -625,6 +629,10 @@ proto::Message game_over(hive::Player winner, proto::EndReason reason) {
   return proto::GameOver{.winner = winner, .reason = reason};
 }
 
+proto::Message disconnect_over(hive::Player winner) {
+  return game_over(winner, proto::EndReason::Disconnect);
+}
+
 proto::Message rematch_wait() {
   return proto::LobbyStatus{
     .state = proto::LobbyState::RematchWait,
@@ -760,14 +768,14 @@ TEST(LobbyPlayTest, SurroundingQueenSendsGameOverAfterAckAndEcho) {
   EXPECT_EQ(table.lobbies.messages_for(table.black).back(), over);
 }
 
-TEST(LobbyPlayTest, LeavingFinishedGameDoesNotForfeitAgain) {
+TEST(LobbyPlayTest, LeavingFinishedGameMovesSurvivorToWaiting) {
   Table table{surround_ready_game};
   surround_black_queen(table);
-  const auto black_messages = table.lobbies.messages_for(table.black).size();
 
   table.lobbies.handle_leave(table.white);
 
-  EXPECT_EQ(table.lobbies.messages_for(table.black).size(), black_messages);
+  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), ack());
+  EXPECT_EQ(table.lobbies.messages_for(table.black).back(), waiting());
 }
 
 TEST(LobbyPlayTest, FirstRematchVoteWaitsForOpponent) {
@@ -961,17 +969,82 @@ TEST(LobbyPlayTest, MovingAnotherPlayersPieceIsIllegal) {
   );
 }
 
-TEST(LobbyPlayTest, ForfeitFreesLeftoverPlayerToJoinAnotherLobby) {
+TEST(LobbyPlayTest, SurvivorMustLeaveBeforeJoiningAnotherLobby) {
   Table table;
   table.lobbies.handle_leave(table.black);
-  const auto carol = make_seat();
 
+  // The survivor stays in the finished lobby, so a fresh LOGIN is rejected.
+  table.lobbies.handle_login(table.white, login("alice", "fresh"));
+  EXPECT_EQ(
+    table.lobbies.messages_for(table.white).back(),
+    rejection(proto::RejectCode::BadState)
+  );
+
+  table.lobbies.handle_leave(table.white);
+  const auto carol = make_seat();
   table.lobbies.handle_login(table.white, login("alice", "fresh"));
   table.lobbies.handle_login(carol, login("carol", "fresh"));
 
   EXPECT_EQ(
     table.lobbies.messages_for(table.white).back(),
     start(hive::Player::White, "carol")
+  );
+}
+
+TEST(LobbyPlayTest, ManualForfeitEndsGameForBothAndKeepsLobby) {
+  Table table;
+
+  table.lobbies.handle_forfeit(table.white);
+
+  const auto over = game_over(hive::Player::Black, proto::EndReason::Forfeit);
+  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), over);
+  EXPECT_EQ(table.lobbies.messages_for(table.black).back(), over);
+
+  table.lobbies.handle_rematch(table.white);
+  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), rematch_wait());
+  table.lobbies.handle_rematch(table.black);
+  EXPECT_EQ(
+    table.lobbies.messages_for(table.white).back(),
+    start(hive::Player::White, "bob")
+  );
+}
+
+TEST(LobbyPlayTest, ForfeitOutsideActiveGameIsRejected) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  lobbies.handle_login(alice, login("alice"));
+
+  lobbies.handle_forfeit(alice);
+
+  EXPECT_EQ(
+    lobbies.messages_for(alice).back(), rejection(proto::RejectCode::BadState)
+  );
+}
+
+TEST(LobbyPlayTest, SurvivorRematchAfterDisconnectMovesToWaiting) {
+  Table table;
+  table.lobbies.handle_leave(table.black);
+
+  table.lobbies.handle_rematch(table.white);
+
+  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), waiting());
+}
+
+TEST(LobbyPlayTest, ReopenedLobbyAcceptsNewOpponent) {
+  Table table;
+  table.lobbies.handle_leave(table.black);
+  table.lobbies.handle_rematch(table.white);
+  const auto carol = make_seat();
+
+  table.lobbies.handle_login(carol, login("carol"));
+
+  EXPECT_EQ(
+    table.lobbies.messages_for(table.white).back(),
+    start(hive::Player::White, "carol")
+  );
+  EXPECT_EQ(
+    table.lobbies.messages_for(carol).back(),
+    start(hive::Player::Black, "alice")
   );
 }
 

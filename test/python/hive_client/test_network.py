@@ -259,7 +259,52 @@ def test_forfeit_names_winner_and_reason(
     server.send_message("HIVE OVER B FORFEIT")
     poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
 
+    assert status_line(network.session_status()) == "Black wins: forfeit"
+
+
+def test_disconnect_names_winner_and_reason(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+
+    server.send_message("HIVE OVER B DISCONNECT")
+    poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
+
     assert status_line(network.session_status()) == "Black wins: opponent left"
+
+
+def test_forfeit_sends_command(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+
+    assert network.forfeit()
+    server.wait_for_command("HIVE FORFEIT")
+
+
+def test_forfeit_is_rejected_outside_a_game(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    assert not network.forfeit()
+
+
+def test_waiting_status_after_finish_returns_to_lobby(
+    server: MockHiveServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    server.send_message("HIVE OVER B DISCONNECT")
+    poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
+
+    server.send_message("HIVE LOBBY WAITING")
+    poll_until(network, lambda: network.session.state is ConnectionState.LOBBY)
+
+    assert network.session.end_reason is None
+    assert network.session.rematch_voted is False
+    assert network.session.opponent is None
 
 
 def test_rematch_vote_waits_for_opponent(
@@ -612,9 +657,9 @@ def test_select_lobby_rejects_invalid_name(server: MockHiveServer) -> None:
     try:
         server.wait_for_command(serialize(ListRequest()))
 
-        assert not network.select_lobby("bad name")
+        assert not network.select_lobby("ab")
         assert network.session.state is ConnectionState.CHOOSING
-        assert network.session.reject_code == "BAD_NAME"
+        assert network.session.reject_code == "BAD_SYNTAX"
     finally:
         network.close()
 
@@ -638,9 +683,9 @@ def test_select_lobby_rejects_invalid_nick(server: MockHiveServer) -> None:
     try:
         server.wait_for_command(serialize(ListRequest()))
 
-        assert not network.select_lobby("alpha", nick="bad nick")
+        assert not network.select_lobby("alpha", nick="ab")
         assert network.nick == "alice"
         assert network.session.state is ConnectionState.CHOOSING
-        assert network.session.reject_code == "BAD_NAME"
+        assert network.session.reject_code == "BAD_SYNTAX"
     finally:
         network.close()

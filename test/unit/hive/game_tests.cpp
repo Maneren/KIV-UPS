@@ -193,7 +193,7 @@ TEST(GameTest, CloneIsIndependent) {
 TEST(GameTest, ResetRestoresOpeningState) {
   Game game;
   game.apply(place(0, 0, PieceKind::Queen));
-  game.set_result(GameResult::Draw);
+  game.set_result(GameResult::BlackWins);
 
   game.reset();
 
@@ -210,8 +210,12 @@ TEST(GameTest, SetResultOverridesOutcome) {
   EXPECT_TRUE(game.is_over());
   EXPECT_EQ(game.winner(), Player::White);
 
-  game.set_result(GameResult::Draw);
-  EXPECT_EQ(game.result(), GameResult::Draw);
+  game.set_result(GameResult::BlackWins);
+  EXPECT_EQ(game.result(), GameResult::BlackWins);
+  EXPECT_EQ(game.winner(), Player::Black);
+
+  game.set_result(GameResult::Ongoing);
+  EXPECT_FALSE(game.is_over());
   EXPECT_FALSE(game.winner().has_value());
 }
 

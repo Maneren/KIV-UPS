@@ -1,8 +1,11 @@
+#include <cstddef>
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <hive/types.hpp>
 #include <optional>
 #include <proto/message.hpp>
+#include <string>
+#include <utility>
 #include <utils/serde.hpp>
 
 namespace {
@@ -154,13 +157,38 @@ TEST(ProtoTest, BareCommandsRoundTrip) {
 TEST(ProtoTest, AllRejectCodesRoundTrip) {
   for (const auto code : {
          proto::RejectCode::BadSyntax,
-         proto::RejectCode::BadNick,
          proto::RejectCode::NotYourTurn,
          proto::RejectCode::IllegalMove,
          proto::RejectCode::BadState,
        }) {
     expect_round_trip(proto::Reject{.code = code});
   }
+}
+
+TEST(ProtoTest, ForfeitRoundTrip) {
+  expect_round_trip(proto::Forfeit{});
+  EXPECT_EQ(
+    serde::serialize(proto::Message{proto::Forfeit{}}), "HIVE FORFEIT\n"
+  );
+  EXPECT_FALSE(proto::requires_ack(proto::Forfeit{}));
+}
+
+TEST(ProtoTest, DisconnectEndReasonRoundTrip) {
+  expect_round_trip(
+    proto::GameOver{
+      .winner = hive::Player::White,
+      .reason = proto::EndReason::Disconnect,
+    }
+  );
+  EXPECT_EQ(
+    serde::serialize(
+      proto::Message{proto::GameOver{
+        .winner = hive::Player::White,
+        .reason = proto::EndReason::Disconnect,
+      }}
+    ),
+    "HIVE OVER W DISCONNECT\n"
+  );
 }
 
 TEST(ProtoTest, AllLobbyStatesRoundTrip) {
@@ -240,18 +268,42 @@ TEST(ProtoTest, InvalidCoordinatesRejected) {
   expect_invalid("HIVE PLACE - 0 Q\n");
 }
 
+TEST(ProtoTest, ValidNamesRoundTrip) {
+  // Interior spaces and punctuation are allowed.
+  expect_round_trip(proto::Login{.nick = "alice huang", .lobby = "my lobby!"});
+  expect_round_trip(proto::Login{.nick = "a.b-c_d", .lobby = "lobby~42"});
+  // Minimum and maximum lengths.
+  expect_round_trip(proto::Login{.nick = "abc", .lobby = "xyz"});
+  expect_round_trip(
+    proto::Login{
+      .nick = "abcdefghijklmnop",
+      .lobby = "abcdefghijklmnopqrstuvwxyz123456",
+    }
+  );
+}
+
 TEST(ProtoTest, InvalidNamesRejected) {
-  // '!' is outside [A-Za-z0-9_-]; lengths are consistent on purpose.
-  expect_invalid("HIVE LOGIN 05al!ce 08my-lobby\n");
   expect_invalid("HIVE LOGIN 00 08my-lobby\n");
   expect_invalid("HIVE LOGIN 05alice 00\n");
-  // Nick can't start/end with a space
+  // Nick can't start/end with a space.
   expect_invalid("HIVE START W 04bob \n");
   expect_invalid("HIVE START W 04 bob\n");
   // Length prefix must match limits from PROTOCOL.md.
   expect_invalid("HIVE LOGIN 01a 01l\n");
-  expect_invalid("HIVE LOGIN 17abcdefghijklmnopq 01l\n");
+  expect_invalid("HIVE LOGIN 02ab 03abc\n");
+  expect_invalid("HIVE LOGIN 17abcdefghijklmnopq 03abc\n");
   expect_invalid("HIVE LOGIN 05alice 33abcdefghijklmnopqrstuvwxyz1234567\n");
+  // Control characters and DEL are rejected.
+  expect_invalid("HIVE LOGIN 05al\tce 08my-lobby\n");
+  expect_invalid(
+    "HIVE LOGIN 05al\x7f"
+    "ce 08my-lobby\n"
+  );
+  // Non-ASCII bytes are rejected.
+  expect_invalid(
+    "HIVE LOGIN 05al\x80"
+    "ce 08my-lobby\n"
+  );
 }
 
 TEST(ProtoTest, InvalidWireRoundTrip) {
@@ -262,6 +314,82 @@ TEST(ProtoTest, InvalidWireRoundTrip) {
   EXPECT_FALSE(
     serde::deserialize<proto::Message>(serde::serialize(bad_nick)).has_value()
   );
+}
+
+namespace {
+
+// Two-digit turn count; one byte wider than a single digit.
+constexpr std::size_t TWO_DIGIT_TURN = 10;
+
+proto::Resume resume_with_stacks(std::size_t stack_count) {
+  proto::Resume msg{
+    .color = hive::Player::White,
+    .opponent = "bob",
+    .current = hive::Player::White,
+    .result = hive::GameResult::Ongoing,
+    .white_turns = 0,
+    .black_turns = 0,
+    .stacks = {},
+  };
+  msg.stacks.reserve(stack_count);
+  for (std::size_t i = 0; i < stack_count; ++i) {
+    msg.stacks.push_back(proto::Stack{.pos = {.p = 0, .q = 0}, .pieces = {}});
+  }
+  return msg;
+}
+
+std::size_t frame_size(const proto::Message &msg) {
+  // Exclude the trailing newline.
+  return serde::serialize(msg).size() - 1;
+}
+
+// Build a valid Resume whose frame is exactly MAX_MESSAGE_SIZE bytes.
+std::optional<proto::Resume> resume_at_limit() {
+  for (std::size_t count = 1; count <= proto::MAX_LOBBY_COUNT; ++count) {
+    auto msg = resume_with_stacks(count);
+    const auto size = frame_size(proto::Message{msg});
+    if (size > proto::MAX_MESSAGE_SIZE) {
+      continue;
+    }
+    const auto diff = proto::MAX_MESSAGE_SIZE - size;
+    if (diff % 4 != 0) {
+      continue;
+    }
+    const auto pieces = diff / 4;
+    if (pieces > count * proto::MAX_LOBBY_COUNT) {
+      continue;
+    }
+    for (std::size_t i = 0; i < pieces; ++i) {
+      msg.stacks[i % count].pieces.push_back(
+        hive::Piece{
+          .kind = hive::PieceKind::Queen,
+          .owner = hive::Player::White,
+        }
+      );
+    }
+    if (frame_size(proto::Message{msg}) == proto::MAX_MESSAGE_SIZE) {
+      return msg;
+    }
+  }
+  return std::nullopt;
+}
+
+} // namespace
+
+TEST(ProtoTest, MessageSizeLimitBoundary) {
+  const auto exact = resume_at_limit();
+  ASSERT_TRUE(exact.has_value());
+
+  auto frame = serde::serialize(proto::Message{*exact});
+  EXPECT_EQ(frame.size() - 1, proto::MAX_MESSAGE_SIZE);
+  EXPECT_TRUE(serde::deserialize<proto::Message>(frame).has_value());
+
+  // Turn counts are variable width, so `10` adds exactly one byte.
+  auto over = *exact;
+  over.white_turns = TWO_DIGIT_TURN;
+  frame = serde::serialize(proto::Message{over});
+  EXPECT_EQ(frame.size() - 1, proto::MAX_MESSAGE_SIZE + 1);
+  EXPECT_FALSE(serde::deserialize<proto::Message>(frame).has_value());
 }
 
 TEST(ProtoTest, RequiresAckClassifiesMessages) {

@@ -21,6 +21,7 @@ from hive_client.wire.codec import (
 )
 from hive_client.wire.messages import (
     Ack,
+    Forfeit,
     Leave,
     ListRequest,
     Login,
@@ -300,7 +301,9 @@ def test_prop_serialize_parse_roundtrip(piece_letter: str) -> None:
     assert reparsed == cmd
 
 
-@given(st.sampled_from(["LOGIN", "PLACE", "MOVE", "REMATCH", "LEAVE", "LIST"]))
+@given(
+    st.sampled_from(["LOGIN", "PLACE", "MOVE", "REMATCH", "FORFEIT", "LEAVE", "LIST"])
+)
 @settings(max_examples=100)
 def test_prop_command_roundtrip(command: str) -> None:
     """Every serializable command round-trips through parse/serialize."""
@@ -309,6 +312,7 @@ def test_prop_command_roundtrip(command: str) -> None:
         "PLACE": PlaceCommand(p=1, q=2, piece=PieceKind.Queen),
         "MOVE": MoveCommand(from_p=0, from_q=0, to_p=1, to_q=0, piece=PieceKind.Queen),
         "REMATCH": Rematch(),
+        "FORFEIT": Forfeit(),
         "LEAVE": Leave(),
         "LIST": ListRequest(),
     }
