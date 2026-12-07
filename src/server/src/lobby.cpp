@@ -85,7 +85,15 @@ bool Lobby::all_voted_rematch() const noexcept {
 void Lobby::start(hive::Game game) {
   in_game_ = true;
   game_ = std::move(game);
-  for (auto &member : members_) {
+  for (const auto &member : members_) {
+    member->rematch_vote = false;
+  }
+}
+
+void Lobby::reopen_for_waiting() {
+  in_game_ = false;
+  game_.reset();
+  for (const auto &member : members_) {
     member->rematch_vote = false;
   }
 }

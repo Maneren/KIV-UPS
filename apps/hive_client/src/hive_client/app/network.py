@@ -26,6 +26,7 @@ from hive_client.wire.codec import player_from_colour, to_domain_move, to_wire_c
 from hive_client.wire.messages import (
     Ack,
     Command,
+    Forfeit,
     IncomingMessage,
     Leave,
     ListRequest,
@@ -136,7 +137,7 @@ class NetworkGame:
             nickname,
             NICK_MAX_LENGTH,
         ):
-            self.session.reject_code = "BAD_NAME"
+            self.session.reject_code = "BAD_SYNTAX"
             return False
         if not self._send(Login(nick=nickname, lobby=name)):
             return False
@@ -202,6 +203,16 @@ class NetworkGame:
             return False
 
         self.session.rematch_voted = True
+        self.session.reject_code = None
+        return True
+
+    def forfeit(self) -> bool:
+        """Voluntarily forfeit the active game."""
+        if self.session.state is not ConnectionState.PLAYING:
+            return False
+        if not self._send(Forfeit()):
+            return False
+
         self.session.reject_code = None
         return True
 
@@ -385,6 +396,17 @@ class NetworkGame:
             and self.session.state is ConnectionState.FINISHED
         ):
             self.session.rematch_voted = True
+        elif (
+            message.state in ("WAITING", "QUEUED", "PROMOTED")
+            and self.session.state is ConnectionState.FINISHED
+        ):
+            # The survivor returned to the lobby after a forced forfeit or a
+            # finished-game leave; show the waiting lobby again.
+            self.session.state = ConnectionState.LOBBY
+            self.session.end_reason = None
+            self.session.rematch_voted = False
+            self.session.opponent = None
+            self.moves.reset()
         if self.session.state in (
             ConnectionState.CONNECTING,
             ConnectionState.RECONNECTING,

@@ -42,6 +42,11 @@ void append(Deliveries &out, Deliveries more) {
   );
 }
 
+hive::GameResult win_result(hive::Player winner) {
+  return winner == hive::Player::White ? hive::GameResult::WhiteWins
+                                       : hive::GameResult::BlackWins;
+}
+
 ReconnectOutcome bad_reconnect(const std::shared_ptr<Connection> &client) {
   return {
     .deliveries = reject(client, proto::RejectCode::BadState),
@@ -298,6 +303,11 @@ LobbyManager::handle_rematch(const std::shared_ptr<Connection> &client) {
     return reject(client, proto::RejectCode::BadState);
   }
 
+  // A lone survivor of a forced forfeit cannot wait for an opponent vote.
+  if (lobby.size() == 1) {
+    return enter_waiting_or_queue(*session);
+  }
+
   if (!lobby.vote_rematch(session.get())) {
     return reject(client, proto::RejectCode::BadState);
   }
@@ -331,6 +341,47 @@ LobbyManager::handle_rematch(const std::shared_ptr<Connection> &client) {
     );
   }
   return out;
+}
+
+Deliveries
+LobbyManager::handle_forfeit(const std::shared_ptr<Connection> &client) {
+  const std::scoped_lock lock(mutex_);
+
+  const auto session = registry_.session_of(*client);
+  if (!session) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  const auto lobby_it = lobbies_.find(session->lobby);
+  if (lobby_it == lobbies_.end()) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  auto &lobby = lobby_it->second;
+  if (
+    lobby.find(session.get()) == nullptr || !lobby.in_game() ||
+    lobby.game().is_over()
+  ) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  const auto *opponent = lobby.find_opponent(session.get());
+  if (opponent == nullptr) {
+    return reject(client, proto::RejectCode::BadState);
+  }
+
+  lobby.game().set_result(win_result(opponent->color));
+  log::info(
+    "Game in lobby '{}' forfeited: {} wins", lobby_it->first, opponent->nick
+  );
+
+  // Both players stay in the lobby so they can vote for a rematch.
+  return lobby.broadcast(
+    proto::GameOver{
+      .winner = opponent->color,
+      .reason = proto::EndReason::Forfeit,
+    }
+  );
 }
 
 Deliveries
@@ -405,7 +456,7 @@ Deliveries LobbyManager::expire_disconnected(TimePoint now) {
     }
 
     log::info("Session for '{}' expired; forfeiting", session->nick);
-    append(out, forfeit(*session, lobby_it));
+    append(out, abandon(*session, lobby_it));
   }
   return out;
 }
@@ -459,37 +510,87 @@ Deliveries LobbyManager::leave(const Connection &client) {
     return {};
   }
 
-  if (lobby.in_game()) {
-    return forfeit(*session, lobby_it);
+  if (!lobby.in_game()) {
+    log::info("{} left lobby '{}'", session->nick, lobby_it->first);
+    remove_waiting(*session, lobby_it);
+    return {};
   }
 
-  log::info("{} left lobby '{}'", session->nick, lobby_it->first);
-  remove_waiting(*session, lobby_it);
-  return {};
+  if (!lobby.game().is_over()) {
+    return abandon(*session, lobby_it);
+  }
+
+  // Leaving a finished game: the survivor returns to waiting for a new player.
+  log::info("{} left finished lobby '{}'", session->nick, lobby_it->first);
+  lobby.remove(session.get());
+  if (lobby.empty()) {
+    close_lobby(lobby_it);
+    return {};
+  }
+  return enter_waiting_or_queue(*lobby.members().front());
 }
 
 Deliveries
-LobbyManager::forfeit(const Session &session, LobbyMap::iterator lobby_it) {
+LobbyManager::abandon(const Session &session, LobbyMap::iterator lobby_it) {
   auto &lobby = lobby_it->second;
+  const bool was_over = lobby.game().is_over();
+  const auto *opponent = lobby.find_opponent(&session);
+  lobby.remove(&session);
 
-  Deliveries out;
-  if (!lobby.game().is_over()) {
-    if (const auto *opponent = lobby.find_opponent(&session)) {
-      log::info(
-        "Game in lobby '{}' forfeited: {} wins", lobby_it->first, opponent->nick
-      );
-      deliver_to(
-        out,
-        *opponent,
-        proto::GameOver{
-          .winner = opponent->color,
-          .reason = proto::EndReason::Forfeit,
-        }
-      );
-    }
+  if (opponent == nullptr) {
+    close_lobby(lobby_it);
+    return {};
   }
 
-  close_lobby(lobby_it);
+  Deliveries out;
+  if (was_over) {
+    append(out, enter_waiting_or_queue(*opponent));
+    return out;
+  }
+
+  lobby.game().set_result(win_result(opponent->color));
+  log::info(
+    "Game in lobby '{}' abandoned: {} wins by disconnect",
+    lobby_it->first,
+    opponent->nick
+  );
+  deliver_to(
+    out,
+    *opponent,
+    proto::GameOver{
+      .winner = opponent->color,
+      .reason = proto::EndReason::Disconnect,
+    }
+  );
+  return out;
+}
+
+Deliveries LobbyManager::enter_waiting_or_queue(const Session &session) {
+  const auto lobby_it = lobbies_.find(session.lobby);
+  if (lobby_it == lobbies_.end()) {
+    return {};
+  }
+
+  auto &lobby = lobby_it->second;
+  if (lobby.find(&session) == nullptr) {
+    return {};
+  }
+
+  lobby.reopen_for_waiting();
+  log::info(
+    "{} is waiting for an opponent in '{}'", session.nick, lobby_it->first
+  );
+
+  // Future queue support emits LOBBY QUEUED with a position from this path.
+  Deliveries out;
+  deliver_to(
+    out,
+    session,
+    proto::LobbyStatus{
+      .state = proto::LobbyState::Waiting,
+      .position = std::nullopt,
+    }
+  );
   return out;
 }
 

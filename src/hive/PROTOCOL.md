@@ -2,17 +2,21 @@
 
 ```lpeg
 digit     ::= [0-9]
-alpha_num ::= [A-Za-z0-9_-]
+-- Printable ASCII; interior names may contain a space.
+name_char ::= [\x20-\x7E]
+-- Printable ASCII excluding space for the first and last character.
+edge_char ::= [\x21-\x7E]
 sep       ::= " "
 
 magic     ::= "HIVE" sep
 
-nick_len  ::= digit digit -- 01-16
-lobby_len ::= digit digit -- 01-32
+nick_len  ::= digit digit -- 03-16
+lobby_len ::= digit digit -- 03-32
 count     ::= digit digit -- 00-99
+queue_pos ::= digit digit -- 01-99, 1-based
 uint      ::= digit+      -- variable-width unsigned, e.g. turn counts
-nick      ::= SEQUENCE { nick_len, alpha_num* }
-lobby     ::= SEQUENCE { lobby_len, alpha_num* }
+nick      ::= SEQUENCE { nick_len, edge_char, name_char+, edge_char }
+lobby     ::= SEQUENCE { lobby_len, edge_char, name_char+, edge_char }
 
 coord     ::= SEQUENCE { ["-"], digit+ }   -- int32 range, variable width
 -- tile position (p, q)
@@ -33,19 +37,18 @@ piece ::= "Q" -- queen
         / "G" -- grasshopper
         / "A" -- ant
 color ::= "W" / "B" -- white / black
-rej_code ::= "BAD_SYNTAX"    -- malformed message (bad name lens,
-           / "BAD_NAME"      -- bad nick/lobby charset or len,
-           / "NOT_YOUR_TURN" -- not your turn,
-           / "ILLEGAL_MOVE"  -- illegal place/move per rules,
+rej_code ::= "BAD_SYNTAX"    -- malformed message, including invalid names
+           / "NOT_YOUR_TURN" -- not your turn
+           / "ILLEGAL_MOVE"  -- illegal place/move per rules
            / "BAD_STATE"     -- message illegal in this state
-end_reason ::= "SURROUND" -- queen surrounded
-             / "FORFEIT"  -- opponent left / disconnected
+end_reason ::= "SURROUND"   -- queen surrounded
+             / "FORFEIT"    -- voluntary forfeit, both players present
+             / "DISCONNECT" -- opponent left / reconnect grace expired
 result ::= "ONGOING" -- game still running
          / "WHITE"   -- white wins
          / "BLACK"   -- black wins
-         / "DRAW"
 lobby_state ::= "WAITING"       -- host waiting for guest
-              / "QUEUED"        -- queued, `count` = 1-based pos
+              / "QUEUED"        -- queued, must carry `queue_pos`
               / "PROMOTED"      -- promoted queue -> active seat
               / "REMATCH_WAIT"  -- REMATCH vote recorded, wait opp.
 
@@ -85,9 +88,11 @@ move ::= SEQUENCE {
 }
 rematch ::= "REMATCH"  -- vote play-again
 leave ::= "LEAVE"      -- leave lobby / cancel wait
+forfeit ::= "FORFEIT"  -- voluntary in-game forfeit
 list_req ::= "LIST"    -- lobby-listing request
 
-ack ::= "ACK" -- generic accept
+ack ::= "ACK"   -- generic accept
+ping ::= "PING" -- server heartbeat; client must answer with ACK
 -- reject, sender only
 reject ::= SEQUENCE {
     "REJECT",
@@ -129,12 +134,16 @@ resume ::= SEQUENCE {
     count,              -- number of stacks
     ( sep, pos, sep, count, ( sep, piece, sep, color )* )*
 }
--- status (`count` only with QUEUED)
+-- status: QUEUED must carry a position; other states must not.
 lobby_status ::= SEQUENCE {
     "LOBBY",
     sep,
-    lobby_state,
-    [sep, count]
+    (
+        "QUEUED", sep, queue_pos
+      / "WAITING"
+      / "PROMOTED"
+      / "REMATCH_WAIT"
+    )
 }
 -- entries: lobby-name + nplayers each;
 -- outer count = number of entries;
@@ -146,12 +155,16 @@ list_resp ::= SEQUENCE {
 }
 
 command ::= alternative {
-  login, reconnect, place, move, rematch, leave, list_req,
-  ack, reject, start, over, resume, lobby_status, list_resp
+  login, reconnect, place, move, rematch, leave, forfeit, list_req,
+  ack, ping, reject, start, over, resume, lobby_status, list_resp
 }
 
 message ::= SEQUENCE { magic, command, "\n" }
 ```
+
+`MAX_MESSAGE_SIZE` is 16384 bytes (16 KiB). The limit applies to one complete
+message frame, excluding the trailing newline. A longer frame is rejected as a
+bad frame. A message of exactly the limit is accepted.
 
 ## Game flow
 
@@ -162,16 +175,30 @@ message ::= SEQUENCE { magic, command, "\n" }
   offending client.
 - `START` is sent to each player with their own colour and the opponent's
   nick; White always moves first.
-- Each `START`, relayed move and `OVER` must be answered with `ACK` within 10
-  seconds. A client that misses the deadline is marked AFK until it sends an
-  `ACK`.
-- `OVER` carries the winning colour and the end reason.
+- The server sends `PING` after 10 seconds without receiving a message from a
+  client.
+- `START`, `RESUME`, relayed moves, `OVER`, and `PING` must be answered with
+  `ACK` within 5 seconds. When the deadline is missed, the server marks the
+  client AFK and closes the connection. The session stays available for
+  `RECONNECT` during the 30-second grace period; if it expires, the player
+  leaves or forfeits as usual.
+- `OVER` carries the winning colour and the end reason. `SURROUND` is a queen
+  surround. `FORFEIT` is a voluntary forfeit with both players present.
+  `DISCONNECT` means the opponent left or their reconnect grace expired.
+- A voluntary `FORFEIT` is valid only in an active game. Both players stay in
+  the lobby and receive `OVER FORFEIT`; both may vote `REMATCH`.
+- When an opponent disconnects for good or leaves an active game, the survivor
+  receives `OVER DISCONNECT` and stays on the end-game screen. A survivor's
+  `REMATCH` moves them to the waiting state (`LOBBY WAITING`, or `QUEUED` once
+  the queue system lands) and reopens the lobby for a new opponent.
 - A session is identified by its nick, not by the TCP connection. When the
   connection closes, the server keeps the session for 30 seconds. Sending
   `RECONNECT` with the same nick and lobby within that window resumes the
   session and replies with `LOBBY` (still waiting) or `RESUME` (game started).
   After the grace period the player leaves or forfeits as usual.
 - A reconnecting client must answer `RESUME` with `ACK`, like `START`.
+- `LIST` may be sent before or after `LOGIN`, while waiting, queued, in game,
+  and after a game ends. The reply is always `LOBBIES`.
 
 ## Session state machine
 
@@ -179,52 +206,39 @@ message ::= SEQUENCE { magic, command, "\n" }
 stateDiagram-v2
     CONNECTED: Connected
     IN_LOBBY: In lobby
-    LOBBY_WAITING: Waiting in lobby
+    LOBBY_WAITING: Waiting for opponent
     LOBBY_QUEUED: Lobby queued
     IN_GAME: In game
-    IN_GAME_PLAYER: Player 1's turn
-    IN_GAME_OPPONENT: PLayer 2's turn
     GAME_OVER: Game over
 
     [*] --> CONNECTED : TCP connect
-
-    CONNECTED --> CONNECTED : LOBBIES
-
+    CONNECTED --> CONNECTED : LIST / LOBBIES
     CONNECTED --> IN_LOBBY : LOGIN
     IN_LOBBY --> CONNECTED : LEAVE
+    IN_LOBBY --> LOBBY_WAITING : creates lobby
+    IN_LOBBY --> IN_GAME : joins open lobby
+    IN_LOBBY --> LOBBY_QUEUED : joins full lobby
 
-    state JOIN_LOBBY <<fork>>
-    state START_GAME <<join>>
+    LOBBY_WAITING --> IN_GAME : opponent joins
+    LOBBY_QUEUED --> IN_GAME : seat opens
+    LOBBY_WAITING --> CONNECTED : LEAVE
+    LOBBY_QUEUED --> CONNECTED : LEAVE
 
-    state IN_LOBBY {
-        [*] --> JOIN_LOBBY
-
-        JOIN_LOBBY --> LOBBY_WAITING : creates lobby
-        JOIN_LOBBY --> START_GAME : joins open lobby
-        JOIN_LOBBY --> LOBBY_QUEUED : joins full lobby
-
-        LOBBY_WAITING --> START_GAME : opponent LOGIN
-        LOBBY_QUEUED --> START_GAME : seat opens
-
-        START_GAME --> [*]
-    }
-
-    IN_LOBBY --> IN_GAME : START
-
-    state IN_GAME {
-        [*] --> IN_GAME_PLAYER
-        IN_GAME_OPPONENT --> IN_GAME_PLAYER : play turn
-        IN_GAME_PLAYER --> IN_GAME_OPPONENT : play turn
-    }
-
-    IN_GAME --> GAME_OVER : game ended
+    IN_GAME --> GAME_OVER : SURROUND
+    IN_GAME --> GAME_OVER : FORFEIT
+    IN_GAME --> GAME_OVER : DISCONNECT
     IN_GAME --> CONNECTED : LEAVE
 
-    GAME_OVER --> CONNECTED : LEAVE
-    GAME_OVER --> IN_GAME : rematch
+    GAME_OVER --> IN_GAME : both REMATCH
+    GAME_OVER --> LOBBY_WAITING : leave / forced rematch
+    GAME_OVER --> CONNECTED : LEAVE as last player
 
-    note right of CONNECTED
-      TCP disconnect keeps the session alive for 30 seconds. RECONNECT from
-      any state reattaches the new connection; expiry behaves like LEAVE.
+    note right of GAME_OVER
+      Manual FORFEIT keeps both players so both can rematch in this lobby.
+      DISCONNECT leaves only the survivor; REMATCH moves the survivor to
+      LOBBY_WAITING or the future queue.
     end note
 ```
+
+TCP disconnect keeps the session alive for 30 seconds. `RECONNECT` from any
+state reattaches the new connection; expiry behaves like `LEAVE`.

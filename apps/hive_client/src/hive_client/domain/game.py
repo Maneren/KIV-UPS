@@ -18,4 +18,3 @@ class GameResult(IntEnum):
     ONGOING = 0
     WHITE_WINS = 1
     BLACK_WINS = 2
-    DRAW = 3

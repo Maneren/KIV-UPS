@@ -22,16 +22,15 @@ namespace proto {
 
 constexpr std::string_view MAGIC = "HIVE";
 constexpr char SEPARATOR = ' ';
-constexpr std::size_t MIN_NICK_LEN = 3;
+constexpr std::size_t MIN_NAME_LEN = 3;
 constexpr std::size_t MAX_NICK_LEN = 16;
 constexpr std::size_t MAX_LOBBY_LEN = 32;
-constexpr std::size_t MAX_BODY_LEN = 9999;
-constexpr std::size_t MAX_LINE = 16UZ * 1024UZ;
+// Largest complete message frame, excluding the trailing newline.
+constexpr std::size_t MAX_MESSAGE_SIZE = 16UZ * 1024UZ;
 constexpr unsigned MAX_LOBBY_COUNT = 99;
 
 enum class RejectCode : std::uint8_t {
   BadSyntax,
-  BadNick,
   NotYourTurn,
   IllegalMove,
   BadState,
@@ -40,6 +39,7 @@ enum class RejectCode : std::uint8_t {
 enum class EndReason : std::uint8_t {
   Surround,
   Forfeit,
+  Disconnect,
 };
 
 enum class LobbyState : std::uint8_t {
@@ -111,6 +111,14 @@ struct ListLobbies {
   bool operator==(const ListLobbies &) const = default;
 };
 
+struct Forfeit {
+  static constexpr std::string_view KEYWORD = "FORFEIT";
+  // The reply is OVER, so no separate ACK is required.
+  static constexpr bool ACK_REQUIRED = false;
+
+  bool operator==(const Forfeit &) const = default;
+};
+
 struct Ack {
   static constexpr std::string_view KEYWORD = "ACK";
   static constexpr bool ACK_REQUIRED = false;
@@ -120,6 +128,8 @@ struct Ack {
 
 struct Ping {
   static constexpr std::string_view KEYWORD = "PING";
+  // Server heartbeat; the client must answer with ACK within 5 seconds or it is
+  // marked AFK and disconnected.
   static constexpr bool ACK_REQUIRED = true;
 
   bool operator==(const Ping &) const = default;
@@ -211,6 +221,7 @@ using Message = std::variant<
   RematchVote,
   Leave,
   ListLobbies,
+  Forfeit,
   Ack,
   Ping,
   Reject,
@@ -232,12 +243,11 @@ inline bool requires_ack(const Message &message) {
 
 namespace wire {
 
-constexpr bool is_name_edge_char(char c) {
-  return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-         (c >= '0' && c <= '9') || c == '_' || c == '-';
-}
+// Printable ASCII excluding space, usable as the first and last name character.
+constexpr bool is_name_edge_char(char c) { return c >= '!' && c <= '~'; }
 
-constexpr bool is_name_char(char c) { return is_name_edge_char(c) || c == ' '; }
+// Printable ASCII including space, for interior name characters.
+constexpr bool is_name_char(char c) { return c >= ' ' && c <= '~'; }
 
 inline auto write_sep(auto it) { return std::format_to(it, "{}", SEPARATOR); }
 inline bool read_sep(auto &ctx) { return ctx.assert_prefix(SEPARATOR); }
@@ -281,12 +291,11 @@ inline auto write_name(std::string_view name, auto it) {
   return std::format_to(it, "{:02}{}", name.size(), name);
 }
 
-inline std::optional<std::string> read_name(auto &ctx) {
+inline std::optional<std::string>
+read_name(auto &ctx, std::size_t max_len = proto::MAX_NICK_LEN) {
   serde::DeserializationTransaction tx(ctx);
   const auto len = read_fixed2(ctx);
-  if (
-    !len.has_value() || *len < proto::MIN_NICK_LEN || *len > proto::MAX_NICK_LEN
-  ) {
+  if (!len.has_value() || *len < proto::MIN_NAME_LEN || *len > max_len) {
     return std::nullopt;
   }
   if (ctx.size() < *len) {
@@ -345,7 +354,6 @@ inline constexpr std::pair<std::string_view, hive::PieceKind> PIECE[] = {
 
 inline constexpr std::pair<std::string_view, RejectCode> REJECT_CODE[] = {
   {"BAD_SYNTAX", RejectCode::BadSyntax},
-  {"BAD_NAME", RejectCode::BadNick},
   {"NOT_YOUR_TURN", RejectCode::NotYourTurn},
   {"ILLEGAL_MOVE", RejectCode::IllegalMove},
   {"BAD_STATE", RejectCode::BadState},
@@ -354,13 +362,13 @@ inline constexpr std::pair<std::string_view, RejectCode> REJECT_CODE[] = {
 inline constexpr std::pair<std::string_view, EndReason> END_REASON[] = {
   {"SURROUND", EndReason::Surround},
   {"FORFEIT", EndReason::Forfeit},
+  {"DISCONNECT", EndReason::Disconnect},
 };
 
 inline constexpr std::pair<std::string_view, hive::GameResult> RESULT[] = {
   {"ONGOING", hive::GameResult::Ongoing},
   {"WHITE", hive::GameResult::WhiteWins},
   {"BLACK", hive::GameResult::BlackWins},
-  {"DRAW", hive::GameResult::Draw},
 };
 
 inline constexpr std::pair<std::string_view, LobbyState> LOBBY_STATE[] = {
@@ -511,7 +519,7 @@ template <> struct serde::deserializer<proto::Login> {
     if (!nick.has_value() || !proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
-    auto lobby = proto::wire::read_name(ctx);
+    auto lobby = proto::wire::read_name(ctx, proto::MAX_LOBBY_LEN);
     if (!lobby.has_value()) {
       return std::nullopt;
     }
@@ -543,7 +551,7 @@ template <> struct serde::deserializer<proto::Reconnect> {
     if (!nick.has_value() || !proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
-    auto lobby = proto::wire::read_name(ctx);
+    auto lobby = proto::wire::read_name(ctx, proto::MAX_LOBBY_LEN);
     if (!lobby.has_value()) {
       return std::nullopt;
     }
@@ -662,6 +670,21 @@ template <> struct serde::deserializer<proto::ListLobbies> {
       return std::nullopt;
     }
     return proto::ListLobbies{};
+  }
+};
+
+template <typename O> struct serde::serializer<proto::Forfeit, O> {
+  static auto serialize_to(auto /*unused*/, auto &ctx) {
+    return std::format_to(ctx.out(), "{}", proto::Forfeit::KEYWORD);
+  }
+};
+
+template <> struct serde::deserializer<proto::Forfeit> {
+  static std::optional<proto::Forfeit> deserialize(auto &ctx) {
+    if (!ctx.assert_prefix(proto::Forfeit::KEYWORD)) {
+      return std::nullopt;
+    }
+    return proto::Forfeit{};
   }
 };
 
@@ -934,8 +957,9 @@ template <typename O> struct serde::serializer<proto::LobbyStatus, O> {
     it = std::format_to(it, "{} ", proto::LobbyStatus::KEYWORD);
     it = serde::write_keyword(msg.state, it, proto::keywords::LOBBY_STATE);
     if (msg.state == proto::LobbyState::Queued) {
+      // QUEUED must always carry a position; value() enforces the precondition.
       it = proto::wire::write_sep(it);
-      it = proto::wire::write_fixed2(msg.position.value_or(0), it);
+      it = proto::wire::write_fixed2(msg.position.value(), it);
     }
     return it;
   }
@@ -982,7 +1006,7 @@ template <typename O> struct serde::serializer<proto::LobbyEntry, O> {
 template <> struct serde::deserializer<proto::LobbyEntry> {
   static std::optional<proto::LobbyEntry> deserialize(auto &ctx) {
     serde::DeserializationTransaction tx(ctx);
-    auto name = proto::wire::read_name(ctx);
+    auto name = proto::wire::read_name(ctx, proto::MAX_LOBBY_LEN);
     if (!name.has_value() || !proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
@@ -1076,6 +1100,11 @@ template <> struct serde::deserializer<proto::Message> {
 
   static std::optional<proto::Message> deserialize(auto &ctx) {
     const serde::DeserializationTransaction tx(ctx);
+    // The size limit covers the whole frame, excluding the trailing newline.
+    const auto frame_size = ctx.ends_with('\n') ? ctx.size() - 1 : ctx.size();
+    if (frame_size > proto::MAX_MESSAGE_SIZE) {
+      return std::nullopt;
+    }
     if (!ctx.assert_prefix(proto::MAGIC)) {
       return std::nullopt;
     }
@@ -1088,9 +1117,6 @@ template <> struct serde::deserializer<proto::Message> {
     }
     if (raw.back() == '\n') {
       raw.remove_suffix(1);
-    }
-    if (raw.size() > proto::MAX_LINE || raw.size() - 1 > proto::MAX_BODY_LEN) {
-      return std::nullopt;
     }
     const auto word = raw.substr(0, raw.find(' '));
     return try_parse(word, raw);

@@ -29,9 +29,11 @@ std::generator<IncomingFrame> SocketConnection::frames(std::size_t max_size) {
     // assign_range would work too, but it doesn't reuse the allocation of
     // `line` due to exception safety guarantees
     line.clear();
-    line.append_range(line_rng | std::views::take(max_size));
+    // Take one extra byte so a frame exactly `max_size` long is accepted while
+    // anything longer is detected and rejected.
+    line.append_range(line_rng | std::views::take(max_size + 1));
 
-    if (line.empty() || line.size() == max_size) {
+    if (line.empty() || line.size() > max_size) {
       co_yield std::nullopt;
     } else {
       co_yield line;

@@ -28,7 +28,7 @@ constexpr int PLACE = 0;
 constexpr int MOVE = 1;
 constexpr int MAX_PLAYER = 1;
 constexpr int MAX_PIECE_KIND = static_cast<int>(hive::NUMBER_OF_PIECES) - 1;
-constexpr int MAX_RESULT = static_cast<int>(GameResult::Draw);
+constexpr int MAX_RESULT = static_cast<int>(GameResult::BlackWins);
 
 template <typename T> T read_int(const nb::object &value, const char *what) {
   try {

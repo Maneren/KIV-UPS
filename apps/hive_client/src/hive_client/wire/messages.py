@@ -18,6 +18,7 @@ __all__ = [
     "MAGIC",
     "Ack",
     "Command",
+    "Forfeit",
     "IncomingMessage",
     "Leave",
     "ListRequest",
@@ -92,6 +93,11 @@ class ListRequest:
 
 
 @dataclass(frozen=True)
+class Forfeit:
+    """Client -> server: forfeit an active game."""
+
+
+@dataclass(frozen=True)
 class Ack:
     """Either direction: generic accept, answering a message that needs no reply."""
 
@@ -105,7 +111,7 @@ class Ping:
 class Reject:
     """Server -> client: command was rejected, with a reason code."""
 
-    code: str  # BAD_SYNTAX / BAD_NAME / NOT_YOUR_TURN / ILLEGAL_MOVE / BAD_STATE
+    code: str  # BAD_SYNTAX / NOT_YOUR_TURN / ILLEGAL_MOVE / BAD_STATE
 
 
 @dataclass(frozen=True)
@@ -121,7 +127,7 @@ class Over:
     """Server -> client: game end with colour and reason."""
 
     color: str  # "W" / "B"
-    reason: str  # SURROUND / FORFEIT
+    reason: str  # SURROUND / FORFEIT / DISCONNECT
 
 
 @dataclass(frozen=True)
@@ -161,7 +167,15 @@ class Resume:
 
 
 Command = (
-    Login | Reconnect | PlaceCommand | MoveCommand | Rematch | Leave | ListRequest | Ack
+    Login
+    | Reconnect
+    | PlaceCommand
+    | MoveCommand
+    | Rematch
+    | Leave
+    | Forfeit
+    | ListRequest
+    | Ack
 )
 
 # Server -> client messages (not sent by the client).

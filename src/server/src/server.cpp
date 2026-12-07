@@ -60,6 +60,9 @@ Deliveries dispatch(
     [&](const proto::RematchVote & /*rematch*/) {
       return lobbies.handle_rematch(client);
     },
+    [&](const proto::Forfeit & /*forfeit*/) {
+      return lobbies.handle_forfeit(client);
+    },
     [&](const proto::Leave & /*leave*/) {
       return lobbies.handle_leave(client);
     },
@@ -238,7 +241,7 @@ void Server::serve(const std::shared_ptr<Connection> &connection) {
     return false;
   };
 
-  for (const auto frame : connection->frames(proto::MAX_LINE)) {
+  for (const auto frame : connection->frames(proto::MAX_MESSAGE_SIZE)) {
     if (!frame) {
       log::warn("{}: too long input, rejecting", connection->name());
       if (on_error()) {

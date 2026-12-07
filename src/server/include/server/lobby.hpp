@@ -50,6 +50,8 @@ public:
   [[nodiscard]] bool all_voted_rematch() const noexcept;
 
   void start(hive::Game game);
+  // Return the lobby to a joinable waiting state, keeping its members.
+  void reopen_for_waiting();
   [[nodiscard]] hive::Game &game() noexcept { return game_; }
   [[nodiscard]] const hive::Game &game() const noexcept { return game_; }
 
@@ -97,6 +99,7 @@ public:
     const std::shared_ptr<Connection> &client, const proto::Move &move
   );
   Deliveries handle_rematch(const std::shared_ptr<Connection> &client);
+  Deliveries handle_forfeit(const std::shared_ptr<Connection> &client);
   Deliveries handle_leave(const std::shared_ptr<Connection> &client);
   void handle_disconnect(
     const std::shared_ptr<Connection> &client, TimePoint now = Clock::now()
@@ -119,7 +122,11 @@ private:
     const proto::Message &echo
   );
   Deliveries leave(const Connection &client);
-  Deliveries forfeit(const Session &session, LobbyMap::iterator lobby_it);
+  // Remove a departing player from an active game; the survivor wins by
+  // disconnect and stays in the lobby's game-over state.
+  Deliveries abandon(const Session &session, LobbyMap::iterator lobby_it);
+  // Reopen the lobby and report the waiting status, ready for the future queue.
+  Deliveries enter_waiting_or_queue(const Session &session);
   void remove_waiting(const Session &session, LobbyMap::iterator lobby_it);
   void close_lobby(LobbyMap::iterator lobby_it);
   [[nodiscard]] Session *find_session(std::string_view nick);

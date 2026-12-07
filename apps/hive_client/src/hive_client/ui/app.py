@@ -24,6 +24,7 @@ from pyray import (
 from hive_client.app.network import NetworkGame
 from hive_client.app.session import ConnectionState, SessionStatus
 from hive_client.ui.end_prompt import EndAction, draw_end_prompt
+from hive_client.ui.forfeit_prompt import ForfeitAction, draw_forfeit_control
 from hive_client.ui.geometry import PIXEL_ORIGIN, Rect, Vec2
 from hive_client.ui.input import MouseEvent, handle_mouse
 from hive_client.ui.layout import WINDOW_SIZE
@@ -48,14 +49,21 @@ class _Overlay:
     status: SessionStatus
     choosing: bool
     ended: bool
+    playing: bool
+    forfeit_confirming: bool
     chosen: str | None = field(default=None)
     end_action: EndAction | None = field(default=None)
+    forfeit_action: ForfeitAction | None = field(default=None)
 
     def draw(self, screen: Vec2) -> None:
         if self.choosing:
             self.chosen = draw_lobby_picker(self.picker, screen)
         elif self.ended:
             self.end_action = draw_end_prompt(self.status, screen)
+        elif self.playing:
+            self.forfeit_action = draw_forfeit_control(
+                confirming=self.forfeit_confirming, screen=screen
+            )
 
 
 def run(network: NetworkGame, size: Vec2 = WINDOW_SIZE) -> None:
@@ -63,6 +71,7 @@ def run(network: NetworkGame, size: Vec2 = WINDOW_SIZE) -> None:
     _open_window(size)
     picker = LobbyPicker(network.nick)
     tutorial_visible = True
+    forfeit_confirming = False
 
     while not window_should_close():
         network.poll()
@@ -72,6 +81,7 @@ def run(network: NetworkGame, size: Vec2 = WINDOW_SIZE) -> None:
         mouse = _mouse_position()
         choosing = _choosing(network)
         ended = _ended(network)
+        playing = _playing(network)
         tutorial_visible = _handle_input(
             network,
             picker,
@@ -88,6 +98,8 @@ def run(network: NetworkGame, size: Vec2 = WINDOW_SIZE) -> None:
             status=session_status,
             choosing=choosing,
             ended=ended,
+            playing=playing,
+            forfeit_confirming=forfeit_confirming,
         )
 
         draw_frame(
@@ -98,11 +110,13 @@ def run(network: NetworkGame, size: Vec2 = WINDOW_SIZE) -> None:
                 mouse=mouse,
                 tutorial_visible=tutorial_visible,
                 status=status_line(session_status),
-                overlay=overlay.draw if choosing or ended else None,
+                overlay=overlay.draw if choosing or ended or playing else None,
             ),
         )
 
-        _apply_overlay(network, picker, overlay)
+        forfeit_confirming = _apply_overlay(
+            network, picker, overlay, forfeit_confirming=forfeit_confirming
+        )
 
     close_window()
 
@@ -135,16 +149,52 @@ def _apply_overlay(
     network: NetworkGame,
     picker: LobbyPicker,
     overlay: _Overlay,
-) -> None:
+    *,
+    forfeit_confirming: bool,
+) -> bool:
     if overlay.choosing:
-        if picker.consume_refresh():
-            network.refresh_lobbies()
-        if overlay.chosen is not None:
-            network.select_lobby(overlay.chosen, nick=picker.nick)
-    elif overlay.end_action is EndAction.REMATCH:
+        return _apply_choosing(network, picker, overlay)
+    if overlay.ended:
+        _apply_end(network, overlay)
+        return False
+    if overlay.playing:
+        return _apply_forfeit(network, overlay, confirming=forfeit_confirming)
+    return forfeit_confirming
+
+
+def _apply_choosing(
+    network: NetworkGame,
+    picker: LobbyPicker,
+    overlay: _Overlay,
+) -> bool:
+    if picker.consume_refresh():
+        network.refresh_lobbies()
+    if overlay.chosen is not None:
+        network.select_lobby(overlay.chosen, nick=picker.nick)
+    return False
+
+
+def _apply_end(network: NetworkGame, overlay: _Overlay) -> None:
+    if overlay.end_action is EndAction.REMATCH:
         network.vote_rematch()
     elif overlay.end_action is EndAction.LOBBY:
         network.return_to_lobby_selector()
+
+
+def _apply_forfeit(
+    network: NetworkGame,
+    overlay: _Overlay,
+    *,
+    confirming: bool,
+) -> bool:
+    if overlay.forfeit_action is ForfeitAction.OPEN:
+        return True
+    if overlay.forfeit_action is ForfeitAction.CANCEL:
+        return False
+    if overlay.forfeit_action is ForfeitAction.CONFIRM:
+        network.forfeit()
+        return False
+    return confirming
 
 
 def _open_window(size: Vec2) -> None:
@@ -163,6 +213,10 @@ def _ended(network: NetworkGame) -> bool:
         ConnectionState.FINISHED,
         ConnectionState.ERROR,
     )
+
+
+def _playing(network: NetworkGame) -> bool:
+    return network.session.state is ConnectionState.PLAYING
 
 
 def _mouse_position() -> Vec2:

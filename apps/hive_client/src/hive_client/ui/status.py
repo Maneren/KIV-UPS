@@ -14,7 +14,8 @@ _WINNER_TEXT: dict[GameResult, str] = {
 
 _END_REASON_TEXT: dict[str, str] = {
     "SURROUND": "queen surrounded",
-    "FORFEIT": "opponent left",
+    "FORFEIT": "forfeit",
+    "DISCONNECT": "opponent left",
 }
 
 

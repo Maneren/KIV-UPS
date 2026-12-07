@@ -17,6 +17,7 @@ from hive_client.wire.messages import (
     MAGIC,
     Ack,
     Command,
+    Forfeit,
     IncomingMessage,
     Leave,
     ListRequest,
@@ -56,7 +57,6 @@ _KEYWORD_TO_RESULT: dict[str, GameResult] = {
     "ONGOING": GameResult.ONGOING,
     "WHITE": GameResult.WHITE_WINS,
     "BLACK": GameResult.BLACK_WINS,
-    "DRAW": GameResult.DRAW,
 }
 
 #: Width of the decimal length prefix on LOGIN nick and lobby fields.
@@ -230,6 +230,7 @@ def _parse_resume(rest: list[str]) -> Resume:
 _NO_ARGUMENT_COMMANDS: dict[str, Callable[[], IncomingMessage]] = {
     "REMATCH": Rematch,
     "LEAVE": Leave,
+    "FORFEIT": Forfeit,
     "LIST": ListRequest,
     "ACK": Ack,
     "PING": Ping,
@@ -283,6 +284,7 @@ def _parse_frame(line: str) -> IncomingMessage:
 _BARE_KEYWORDS: dict[type, str] = {
     Rematch: "REMATCH",
     Leave: "LEAVE",
+    Forfeit: "FORFEIT",
     ListRequest: "LIST",
     Ack: "ACK",
 }

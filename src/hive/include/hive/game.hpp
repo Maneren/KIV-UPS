@@ -14,7 +14,6 @@ enum class GameResult : std::uint8_t {
   Ongoing = 0,
   WhiteWins = 1,
   BlackWins = 2,
-  Draw = 3,
 };
 
 struct GameSnapshot {
