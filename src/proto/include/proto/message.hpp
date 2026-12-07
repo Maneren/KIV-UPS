@@ -27,7 +27,13 @@ constexpr std::size_t MAX_NICK_LEN = 16;
 constexpr std::size_t MAX_LOBBY_LEN = 32;
 // Largest complete message frame, excluding the trailing newline.
 constexpr std::size_t MAX_MESSAGE_SIZE = 16UZ * 1024UZ;
-constexpr unsigned MAX_LOBBY_COUNT = 99;
+// Largest value representable by the protocol's two-digit count fields.
+constexpr unsigned MAX_TWO_DIGIT_VALUE = 99;
+constexpr unsigned MAX_LOBBY_COUNT = MAX_TWO_DIGIT_VALUE;
+constexpr unsigned MAX_LOBBY_OCCUPANTS = MAX_TWO_DIGIT_VALUE;
+constexpr unsigned MAX_RESUME_STACKS = MAX_TWO_DIGIT_VALUE;
+constexpr unsigned MAX_STACK_PIECES = MAX_TWO_DIGIT_VALUE;
+constexpr unsigned MAX_QUEUE_POSITION = MAX_TWO_DIGIT_VALUE;
 
 enum class RejectCode : std::uint8_t {
   BadSyntax,
@@ -833,7 +839,7 @@ template <> struct serde::deserializer<proto::Stack> {
       return std::nullopt;
     }
     auto count = proto::wire::read_fixed2(ctx);
-    if (!count.has_value() || *count > proto::MAX_LOBBY_COUNT) {
+    if (!count.has_value() || *count > proto::MAX_STACK_PIECES) {
       return std::nullopt;
     }
     proto::Stack out{.pos = *pos, .pieces = {}};
@@ -923,7 +929,7 @@ template <> struct serde::deserializer<proto::Resume> {
       return std::nullopt;
     }
     auto count = proto::wire::read_fixed2(ctx);
-    if (!count.has_value() || *count > proto::MAX_LOBBY_COUNT) {
+    if (!count.has_value() || *count > proto::MAX_RESUME_STACKS) {
       return std::nullopt;
     }
     proto::Resume out{
@@ -983,7 +989,7 @@ template <> struct serde::deserializer<proto::LobbyStatus> {
         return std::nullopt;
       }
       auto pos = proto::wire::read_fixed2(ctx);
-      if (!pos.has_value() || *pos < 1 || *pos > proto::MAX_LOBBY_COUNT) {
+      if (!pos.has_value() || *pos < 1 || *pos > proto::MAX_QUEUE_POSITION) {
         return std::nullopt;
       }
       tx.commit();
@@ -1011,7 +1017,7 @@ template <> struct serde::deserializer<proto::LobbyEntry> {
       return std::nullopt;
     }
     auto occupants = proto::wire::read_fixed2(ctx);
-    if (!occupants.has_value() || *occupants > proto::MAX_LOBBY_COUNT) {
+    if (!occupants.has_value() || *occupants > proto::MAX_LOBBY_OCCUPANTS) {
       return std::nullopt;
     }
     tx.commit();

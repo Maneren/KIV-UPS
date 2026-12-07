@@ -199,7 +199,10 @@ TEST(ProtoTest, AllLobbyStatesRoundTrip) {
     }
   );
   expect_round_trip(
-    proto::LobbyStatus{.state = proto::LobbyState::Queued, .position = 99}
+    proto::LobbyStatus{
+      .state = proto::LobbyState::Queued,
+      .position = proto::MAX_QUEUE_POSITION,
+    }
   );
   expect_round_trip(
     proto::LobbyStatus{
@@ -345,7 +348,7 @@ std::size_t frame_size(const proto::Message &msg) {
 
 // Build a valid Resume whose frame is exactly MAX_MESSAGE_SIZE bytes.
 std::optional<proto::Resume> resume_at_limit() {
-  for (std::size_t count = 1; count <= proto::MAX_LOBBY_COUNT; ++count) {
+  for (std::size_t count = 1; count <= proto::MAX_RESUME_STACKS; ++count) {
     auto msg = resume_with_stacks(count);
     const auto size = frame_size(proto::Message{msg});
     if (size > proto::MAX_MESSAGE_SIZE) {
@@ -356,7 +359,7 @@ std::optional<proto::Resume> resume_at_limit() {
       continue;
     }
     const auto pieces = diff / 4;
-    if (pieces > count * proto::MAX_LOBBY_COUNT) {
+    if (pieces > count * proto::MAX_STACK_PIECES) {
       continue;
     }
     for (std::size_t i = 0; i < pieces; ++i) {

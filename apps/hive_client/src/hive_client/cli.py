@@ -7,7 +7,12 @@ import contextlib
 import os
 from collections.abc import Sequence
 
-from hive_client.domain.names import LOBBY_MAX_LENGTH, NICK_MAX_LENGTH, is_valid_name
+from hive_client.domain.names import (
+    LOBBY_MAX_LENGTH,
+    NAME_MIN_LENGTH,
+    NICK_MAX_LENGTH,
+    is_valid_name,
+)
 
 __all__ = ["DEFAULT_HOST", "DEFAULT_PORT", "main"]
 
@@ -17,7 +22,10 @@ DEFAULT_PORT = 8080
 
 def _name(value: str, label: str, max_length: int) -> str:
     if not is_valid_name(value, max_length):
-        msg = f"{label} must be 1-{max_length} characters from [A-Za-z0-9_-]"
+        msg = (
+            f"{label} must be {NAME_MIN_LENGTH}-{max_length} printable ASCII "
+            "characters with no leading or trailing space"
+        )
         raise argparse.ArgumentTypeError(msg)
     return value
 
