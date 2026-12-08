@@ -1,3 +1,4 @@
+#include <csignal>
 #include <cstdlib>
 #include <exception>
 #include <net/listener.hpp>
@@ -46,6 +47,13 @@ int run(const int argc, const char *const *argv) {
 
 int main(const int argc, const char *const *argv) {
   spdlog::set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] %v");
+  spdlog::set_level(spdlog::level::debug);
+
+  // Source - https://stackoverflow.com/a/108192
+  // Posted by dvorak, modified by community. See post 'Timeline' for change
+  // history Retrieved 2026-12-08, License - CC BY-SA 4.0
+  std::signal(SIGPIPE, SIG_IGN);
+
   try {
     return run(argc, argv);
   } catch (const std::exception &e) {
