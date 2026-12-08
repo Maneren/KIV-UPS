@@ -629,10 +629,6 @@ proto::Message game_over(hive::Player winner, proto::EndReason reason) {
   return proto::GameOver{.winner = winner, .reason = reason};
 }
 
-proto::Message disconnect_over(hive::Player winner) {
-  return game_over(winner, proto::EndReason::Disconnect);
-}
-
 proto::Message rematch_wait() {
   return proto::LobbyStatus{
     .state = proto::LobbyState::RematchWait,
