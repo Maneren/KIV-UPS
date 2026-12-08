@@ -10,8 +10,13 @@
 
 namespace server {
 
+enum class InvalidFrame : std::uint8_t {
+  TooLong,
+  Empty,
+};
+
 // One complete frame without its newline, or an error (e.g. too long line).
-using IncomingFrame = std::optional<std::string_view>;
+using IncomingFrame = std::expected<std::string_view, InvalidFrame>;
 
 // A duplex transport. Serialization stays outside this interface; a connection
 // only moves complete wire frames.

@@ -33,8 +33,10 @@ std::generator<IncomingFrame> SocketConnection::frames(std::size_t max_size) {
     // anything longer is detected and rejected.
     line.append_range(line_rng | std::views::take(max_size + 1));
 
-    if (line.empty() || line.size() > max_size) {
-      co_yield std::nullopt;
+    if (line.empty()) {
+      co_yield std::unexpected(InvalidFrame::Empty);
+    } else if (line.size() > max_size) {
+      co_yield std::unexpected(InvalidFrame::TooLong);
     } else {
       co_yield line;
     }

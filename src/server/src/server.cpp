@@ -243,11 +243,17 @@ void Server::serve(const std::shared_ptr<Connection> &connection) {
 
   for (const auto frame : connection->frames(proto::MAX_MESSAGE_SIZE)) {
     if (!frame) {
-      log::warn("{}: too long input, rejecting", connection->name());
-      if (on_error()) {
-        break;
+      if (frame.error() == InvalidFrame::TooLong) {
+        log::warn("{}: too long line, rejecting", connection->name());
+        if (on_error()) {
+          break;
+        }
+        continue;
       }
-      continue;
+
+      if (frame.error() == InvalidFrame::Empty) {
+        continue;
+      }
     }
 
     if (auto message = serde::deserialize<proto::Message>(*frame)) {
