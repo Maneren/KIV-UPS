@@ -10,6 +10,8 @@ link_sanitizer_runtime(hive_native)
 target_compile_features(hive_native PRIVATE cxx_std_23)
 target_compile_options(hive_native PRIVATE ${CXX_WARNING_FLAGS})
 
+target_link_options(hive_native PRIVATE -static-libstdc++ -static-libgcc)
+
 # nanobind's headers expand casts and Python macros in this translation unit.
 if(NOT MSVC)
     target_compile_options(
