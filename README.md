@@ -1,4 +1,4 @@
-# kiv-ups
+# KIV/UPS
 
 Implementation of the board game **Hive**: a C++ game engine and networked
 server (`src/`) with a Python/raylib client (`apps/hive_client`).
@@ -43,33 +43,48 @@ full rules.
 
 - A C++23 compiler (GCC or Clang)
 - CMake 3.31+
-- Ninja
-- [just](https://github.com/casey/just)
+- Make/Ninja or other CMake generator
+- [just](https://github.com/casey/just) (optional)
 - [uv](https://docs.astral.sh/uv/) (for the Python client)
 
 ### Build
 
 ```bash
-just configure   # configure the build in ./build
-just build       # compile everything (Debug)
+just configure  # configure the build in ./build
+just build [Debug|Release] [target] # compile target or all when omitted
 ```
 
 Without `just`:
 
 ```bash
-cmake -B build -G "Ninja Multi-Config"
-cmake --build build --config Debug
+# other generators also work but need different flags
+cmake -B build [-G "Ninja Multi-Config"]
+cmake --build build --config [Debug|Release] [--target target]
 ```
 
 ### Run
 
 ```bash
-just run Debug hive_server   # C++ server
-just run Debug hive_client --nick alice --lobby demo   # networked client
+just run Debug hive_server  # C++ server
+just run Debug hive_client  # Python client (WIP)
+```
+
+Without `just`:
+
+```bash
+./build/bin/Debug/hive_server  # C++ server
+./build/bin/Debug/hive_client  # Python client (WIP)
 ```
 
 ### Test
 
 ```bash
 just test
+```
+
+Without `just`:
+
+```bash
+cmake --build build --config [Debug|Release] --target all_tests # build tests
+ctest --test-dir build -C [Debug|Release]                       # run tests
 ```
