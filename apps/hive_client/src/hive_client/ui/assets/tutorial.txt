@@ -8,9 +8,11 @@ Hive - how to play
 
 * Hover a piece to preview its legal moves. Drag it to move it.
 
+* Hive has to always be connected.
+
 * Queen moves 1 step.
 * Spider moves exactly 3 steps around the hive.
-* Beetle moves onto any neighbouring occupied cell.
+* Beetle moves onto any neighbouring cell (even occupied).
 * Grasshopper jumps over a line of pieces.
 * Ant moves any number of steps around the hive.
 
