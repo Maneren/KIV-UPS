@@ -134,10 +134,12 @@ bool ConnectionRegistry::is_afk(const Connection &client) const {
   return connection != connections_.end() && connection->second.afk;
 }
 
-bool ConnectionRegistry::record_error(const Connection &client, TimePoint now) {
+bool ConnectionRegistry::record_error(
+  const std::shared_ptr<Connection> &client, TimePoint now
+) {
   const std::scoped_lock lock(mutex_);
 
-  auto &errors = connections_[&client].errors;
+  auto &errors = entry(client).errors;
   errors.push_back(now);
 
   while (!errors.empty() && now - errors.front() >= ERROR_WINDOW) {

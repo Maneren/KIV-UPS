@@ -196,7 +196,7 @@ TEST(ConnectionRegistryTest, RemovedClientIsNotPingedOrTracked) {
 
 TEST(ConnectionRegistryTest, BelowLimitDoesNotDisconnect) {
   ConnectionRegistry connections;
-  const Seat alice{};
+  const auto alice = make_seat();
 
   for (std::size_t i = 0; i < ConnectionRegistry::MAX_ERRORS; ++i) {
     EXPECT_FALSE(connections.record_error(alice, T0));
@@ -205,7 +205,7 @@ TEST(ConnectionRegistryTest, BelowLimitDoesNotDisconnect) {
 
 TEST(ConnectionRegistryTest, GoingOverLimitDisconnects) {
   ConnectionRegistry connections;
-  const Seat alice{};
+  const auto alice = make_seat();
 
   for (std::size_t i = 0; i < ConnectionRegistry::MAX_ERRORS; ++i) {
     (void)connections.record_error(alice, T0);
@@ -216,7 +216,7 @@ TEST(ConnectionRegistryTest, GoingOverLimitDisconnects) {
 
 TEST(ConnectionRegistryTest, ErrorsOutsideWindowAreForgotten) {
   ConnectionRegistry connections;
-  const Seat alice{};
+  const auto alice = make_seat();
 
   for (std::size_t i = 0; i < ConnectionRegistry::MAX_ERRORS; ++i) {
     (void)connections.record_error(alice, T0);
@@ -229,7 +229,7 @@ TEST(ConnectionRegistryTest, ErrorsOutsideWindowAreForgotten) {
 
 TEST(ConnectionRegistryTest, WindowRollsPerError) {
   ConnectionRegistry connections;
-  const Seat alice{};
+  const auto alice = make_seat();
 
   for (std::size_t i = 0; i < ConnectionRegistry::MAX_ERRORS; ++i) {
     (void)connections.record_error(alice, T0 + i * std::chrono::seconds(1));
@@ -245,8 +245,8 @@ TEST(ConnectionRegistryTest, WindowRollsPerError) {
 
 TEST(ConnectionRegistryTest, ClientsAreTrackedIndependently) {
   ConnectionRegistry connections;
-  const Seat alice{};
-  const Seat bob{};
+  const auto alice = make_seat();
+  const auto bob = make_seat();
 
   for (std::size_t i = 0; i < ConnectionRegistry::MAX_ERRORS; ++i) {
     (void)connections.record_error(alice, T0);
@@ -258,13 +258,13 @@ TEST(ConnectionRegistryTest, ClientsAreTrackedIndependently) {
 
 TEST(ConnectionRegistryTest, RemovedClientStartsFresh) {
   ConnectionRegistry connections;
-  const Seat alice{};
+  const auto alice = make_seat();
 
   for (std::size_t i = 0; i < ConnectionRegistry::MAX_ERRORS; ++i) {
     (void)connections.record_error(alice, T0);
   }
 
-  connections.remove(alice);
+  connections.remove(*alice);
 
   EXPECT_FALSE(connections.record_error(alice, T0));
 }

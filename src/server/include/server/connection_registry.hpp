@@ -20,7 +20,7 @@ namespace server::watchdog {
 // the malformed-message window, and the bound session.
 class ConnectionRegistry {
 public:
-  static constexpr auto IDLE_LIMIT = std::chrono::seconds(10);
+  static constexpr auto IDLE_LIMIT = std::chrono::seconds(30);
   static constexpr auto ACK_TIMEOUT = std::chrono::seconds(5);
   static constexpr auto ERROR_WINDOW = std::chrono::seconds(10);
   static constexpr std::size_t MAX_ERRORS = 5;
@@ -48,8 +48,9 @@ public:
 
   // Records an erroneous message and reports whether the client is now over
   // the limit.
-  [[nodiscard]] bool
-  record_error(const Connection &client, TimePoint now = Clock::now());
+  [[nodiscard]] bool record_error(
+    const std::shared_ptr<Connection> &client, TimePoint now = Clock::now()
+  );
 
   void attach_session(
     const std::shared_ptr<Connection> &client, std::shared_ptr<Session> session

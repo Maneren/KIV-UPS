@@ -231,7 +231,7 @@ void Server::serve(const std::shared_ptr<Connection> &connection) {
         },
       }
     );
-    if (lobbies_.registry().record_error(*connection)) {
+    if (lobbies_.registry().record_error(connection)) {
       log::warn(
         "{}: too many erroneous messages, disconnecting", connection->name()
       );
