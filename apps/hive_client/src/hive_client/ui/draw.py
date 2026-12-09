@@ -1,6 +1,7 @@
 """Shape and piece drawing primitives for the raylib UI."""
 
 from __future__ import annotations
+from hive_client.domain import Player
 
 from pyray import (
     Color,
@@ -97,7 +98,7 @@ def draw_piece_tile(center: Vec2, piece: Piece, size: float, font_size: int) -> 
     Shared by the board stacks, the palette, and the drag preview so all three
     render pieces identically.
     """
-    fill_hex(center, size, kind_color(piece.kind))
+    fill_hex(center, size, kind_color(piece))
     draw_text_at(
         piece_letter(piece),
         center,

@@ -18,6 +18,8 @@ from pyray import (
     WHITE,
     Color,
     KeyboardKey,
+    color_brightness,
+    color_lerp,
 )
 
 from hive_client.domain.pieces import PIECE_LETTERS, Piece, PieceKind, Player
@@ -35,13 +37,20 @@ PALETTE_DRAG_COLOR = GREEN
 MOVABLE_HIGHLIGHT_COLOR = SKYBLUE
 TILE_OUTLINE_COLOR = DARKGRAY
 
-# Piece fill colours depend only on kind; owner is shown by the letter.
-PIECE_COLORS: dict[PieceKind, Color] = {
-    PieceKind.Queen: GOLD,
-    PieceKind.Spider: RED,
-    PieceKind.Ant: BLUE,
-    PieceKind.Beetle: PURPLE,
-    PieceKind.Grasshopper: DARKGREEN,
+WHITE_PIECES: dict[PieceKind, Color] = {
+    PieceKind.Queen: color_brightness(GOLD, 0.1),
+    PieceKind.Spider: color_brightness(RED, 0.1),
+    PieceKind.Ant: color_brightness(BLUE, 0.1),
+    PieceKind.Beetle: color_brightness(PURPLE, 0.1),
+    PieceKind.Grasshopper: color_brightness(DARKGREEN, 0.1),
+}
+
+BLACK_PIECES: dict[PieceKind, Color] = {
+    PieceKind.Queen: color_lerp(color_brightness(GOLD, -0.1), BLUE, 0.1),
+    PieceKind.Spider: color_lerp(color_brightness(RED, -0.1), BLUE, 0.1),
+    PieceKind.Ant: color_lerp(color_brightness(BLUE, -0.1), RED, 0.1),
+    PieceKind.Beetle: color_lerp(color_brightness(PURPLE, -0.1), BLUE, 0.1),
+    PieceKind.Grasshopper: color_lerp(color_brightness(DARKGREEN, -0.1), BLUE, 0.1),
 }
 
 
@@ -94,9 +103,13 @@ with _TUTORIAL_TEXT_PATH.open() as f:
     TUTORIAL_LINES: list[str] = f.readlines()
 
 
-def kind_color(kind: PieceKind) -> Color:
-    """Return the fill colour shared by both players' pieces of this kind."""
-    return PIECE_COLORS[kind]
+def kind_color(piece: Piece) -> Color:
+    """Return the fill colour of this piece."""
+    match piece.owner:
+        case Player.White:
+            return WHITE_PIECES[piece.kind]
+        case Player.Black:
+            return BLACK_PIECES[piece.kind]
 
 
 def piece_letter(piece: Piece) -> str:
