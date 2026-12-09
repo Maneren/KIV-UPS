@@ -19,9 +19,4 @@ struct Session {
   bool rematch_vote = false;
 };
 
-// The client currently attached to the session, or null while disconnected.
-inline std::shared_ptr<Connection> connection_of(const Session &session) {
-  return session.client;
-}
-
 } // namespace server

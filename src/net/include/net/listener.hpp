@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstdint>
 #include <net/error.hpp>
 #include <net/socket.hpp>
 #include <net/socket_addr.hpp>

@@ -13,6 +13,6 @@ template <typename T> struct Constructor {
   }
 };
 
-inline void drop(...) {}
+constexpr void drop(...) {}
 
 } // namespace functional

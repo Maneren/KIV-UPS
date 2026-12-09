@@ -27,10 +27,8 @@ reject(const std::shared_ptr<Connection> &client, proto::RejectCode code) {
 void deliver_to(
   Deliveries &out, const Session &session, proto::Message message
 ) {
-  if (auto client = connection_of(session)) {
-    out.push_back(
-      {.recipient = std::move(client), .message = std::move(message)}
-    );
+  if (const std::shared_ptr<Connection> &client = session.client) {
+    out.push_back({.recipient = client, .message = std::move(message)});
   }
 }
 

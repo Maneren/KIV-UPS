@@ -10,19 +10,10 @@
 namespace server::log {
 
 // A serialized frame without its trailing newline, for logging.
-inline std::string_view wire_line(std::string_view frame) {
-  return frame.empty() ? frame : frame.substr(0, frame.size() - 1);
-}
+std::string_view wire_line(std::string_view frame);
 
 // Replaces control characters so client-supplied text cannot forge log lines.
-inline std::string printable(std::string_view text) {
-  std::string out;
-  out.reserve(text.size());
-  for (const char c : text) {
-    out.push_back(std::iscntrl(static_cast<unsigned char>(c)) != 0 ? '?' : c);
-  }
-  return out;
-}
+std::string printable(std::string_view text);
 
 // spdlog is built against fmt, so messages are formatted with std::format
 // first. This keeps the project's std::formatter specializations in use.

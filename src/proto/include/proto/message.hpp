@@ -238,14 +238,7 @@ using Message = std::variant<
   LobbyList>;
 
 // Whether the client must answer this message with an ACK.
-inline bool requires_ack(const Message &message) {
-  return std::visit(
-    [](const auto &msg) {
-      return std::remove_cvref_t<decltype(msg)>::ACK_REQUIRED;
-    },
-    message
-  );
-}
+bool requires_ack(const Message &message);
 
 namespace wire {
 

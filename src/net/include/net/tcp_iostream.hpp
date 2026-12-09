@@ -61,7 +61,9 @@ public:
 };
 
 // Found via ADL by std::ranges::begin / std::ranges::end
-inline std::istreambuf_iterator<char> begin(TcpIostream &is) { return {is}; }
-inline std::istreambuf_iterator<char> end(TcpIostream & /*is*/) { return {}; }
+constexpr std::istreambuf_iterator<char> begin(TcpIostream &is) { return {is}; }
+constexpr std::istreambuf_iterator<char> end(TcpIostream & /*is*/) {
+  return {};
+}
 
 } // namespace net

@@ -102,8 +102,8 @@ Deliveries Lobby::broadcast(const proto::Message &message) const {
   Deliveries out;
   out.reserve(members_.size());
   for (const auto &member : members_) {
-    if (auto client = connection_of(*member)) {
-      out.push_back({.recipient = std::move(client), .message = message});
+    if (const auto &client = member->client) {
+      out.push_back({.recipient = client, .message = message});
     }
   }
   return out;
