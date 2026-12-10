@@ -39,9 +39,9 @@ from hive_client.wire.messages import (
 )
 
 
-def shared_wire_frames() -> list[str]:
-    """Load the protocol corpus shared with the C++ codec tests."""
-    corpus = Path(__file__).parents[2] / "fixtures" / "wire_frames.txt"
+def shared_frames(name: str) -> list[str]:
+    """Load a protocol corpus shared with the C++ codec tests."""
+    corpus = Path(__file__).parents[2] / "fixtures" / name
     return [
         line
         for line in corpus.read_text().splitlines()
@@ -49,13 +49,28 @@ def shared_wire_frames() -> list[str]:
     ]
 
 
-@pytest.mark.parametrize("frame", shared_wire_frames())
+@pytest.mark.parametrize("frame", shared_frames("wire_frames.txt"))
 def test_shared_wire_corpus_roundtrip(frame: str) -> None:
     """The Python codec agrees with the shared wire-format corpus."""
     messages, tail = decode_frames(f"{frame}\n")
     assert tail == ""
     assert len(messages) == 1
     assert serialize(cast(Command, messages[0])) == frame
+
+
+@pytest.mark.parametrize("frame", shared_frames("server_frames.txt"))
+def test_shared_server_corpus_decodes(frame: str) -> None:
+    """The Python codec accepts every shared server-to-client frame."""
+    messages, tail = decode_frames(f"{frame}\n")
+    assert tail == ""
+    assert len(messages) == 1
+
+
+@pytest.mark.parametrize("frame", shared_frames("malformed_frames.txt"))
+def test_shared_malformed_corpus_is_rejected(frame: str) -> None:
+    """The Python codec rejects every shared malformed frame."""
+    with pytest.raises(ValueError):
+        decode_frames(f"{frame}\n")
 
 
 def test_parse_login() -> None:

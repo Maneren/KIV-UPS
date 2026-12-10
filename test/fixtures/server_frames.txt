@@ -1,0 +1,14 @@
+# Valid server-to-client wire frames, shared by the C++ and Python codec tests.
+# Lines starting with '#' and blank lines are ignored.
+HIVE ACK
+HIVE PING
+HIVE START W 03bob
+HIVE OVER W SURROUND
+HIVE OVER B FORFEIT
+HIVE REJECT NOT_YOUR_TURN
+HIVE RESUME W 03bob B ONGOING 1 0 01 0 0 01 Q W
+HIVE RESUME B 05alice W WHITE 12 11 00
+HIVE LOBBY QUEUED 01
+HIVE LOBBY WAITING
+HIVE LOBBIES 01 08my-lobby 03
+HIVE LOBBIES 00

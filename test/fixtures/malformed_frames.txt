@@ -1,0 +1,11 @@
+# Invalid wire frames, shared by the C++ and Python codec tests. Both codecs
+# must reject every line. Lines starting with '#' and blank lines are ignored.
+BOGUS ACK
+HIVE
+HIVE NOPE
+HIVE PLACE 0 0 Z
+HIVE PLACE x 0 Q
+HIVE MOVE 0 0 0 0 Z
+HIVE LOGIN 05abc XXxyz
+HIVE START W 0Xbob
+HIVE RESUME W 03bob B TIED 0 0 00

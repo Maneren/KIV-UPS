@@ -1,40 +1,22 @@
+#include "fake_connection.hpp"
 #include <chrono>
 #include <cstddef>
-#include <generator>
 #include <gtest/gtest.h>
 #include <memory>
-#include <net/error.hpp>
 #include <proto/message.hpp>
 #include <server/clock.hpp>
-#include <server/connection.hpp>
 #include <server/connection_registry.hpp>
 #include <server/session.hpp>
-#include <string>
-#include <string_view>
 
 namespace {
-
-// Identity only: the registry never sends to clients.
-class Seat : public server::Connection {
-public:
-  [[nodiscard]] std::string_view name() const override { return "seat"; }
-
-  net::error::result<void> send(std::string_view /*frame*/) override {
-    return {};
-  }
-  void close() override {}
-
-  std::generator<server::IncomingFrame>
-  frames(std::size_t /*max_size*/) override {
-    co_return;
-  }
-};
 
 using server::watchdog::ConnectionRegistry;
 
 constexpr server::TimePoint T0{};
 
-std::shared_ptr<Seat> make_seat() { return std::make_shared<Seat>(); }
+std::shared_ptr<test_support::FakeConnection> make_seat() {
+  return test_support::make_connection();
+}
 
 } // namespace
 

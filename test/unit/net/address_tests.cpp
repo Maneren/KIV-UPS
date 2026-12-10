@@ -22,7 +22,7 @@ TEST(AddressTest, IPv4Str) {
 }
 
 TEST(AddressTest, IPv4Equals) {
-  EXPECT_EQ(ip4, ip4);
+  EXPECT_EQ(ip4, Ipv4Addr(127, 0, 0, 1));
   EXPECT_NE(ip4, Ipv4Addr(127, 0, 0, 2));
   // Ports live on the socket address, not on the IP.
   EXPECT_EQ(SocketAddrV4(ip4, 80).ip(), SocketAddrV4(ip4, 81).ip());
@@ -171,8 +171,9 @@ TEST(AddressTest, AddressHelpers) {
   EXPECT_FALSE(any.is_ipv6());
 
   const auto resolved = SocketAddr::resolve("127.0.0.1", 80);
-  EXPECT_TRUE(resolved.has_value());
-  EXPECT_FALSE(resolved->empty());
+  ASSERT_TRUE(resolved.has_value());
+  ASSERT_FALSE(resolved->empty());
+  EXPECT_EQ(resolved->front(), SocketAddr::from_string("127.0.0.1:80").value());
 }
 
 TEST(AddressTest, ErrorKindFromErrno) {
