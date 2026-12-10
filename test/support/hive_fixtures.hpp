@@ -94,7 +94,9 @@ inline hive::Game surround_ready_game() {
   return hive::Game(board, Player::White);
 }
 
-inline std::array<PieceKind, 11> all_piece_kinds() {
+constexpr std::size_t TOTAL_PIECES = 11;
+
+inline std::array<PieceKind, TOTAL_PIECES> all_piece_kinds() {
   return {
     PieceKind::Queen,
     PieceKind::Grasshopper,

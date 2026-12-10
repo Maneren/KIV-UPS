@@ -2,7 +2,6 @@
 #include <chrono>
 #include <gtest/gtest.h>
 #include <hive/types.hpp>
-#include <memory>
 #include <proto/message.hpp>
 #include <server/clock.hpp>
 #include <server/connection_registry.hpp>
@@ -45,7 +44,7 @@ TEST(DeliveryTest, FailingRecipientDoesNotAbortTheBatch) {
     }
   );
 
-  EXPECT_TRUE(failing->closed);
+  EXPECT_TRUE(failing->is_closed());
   const auto received = healthy->sent_messages();
   ASSERT_EQ(received.size(), 1);
   EXPECT_TRUE(std::holds_alternative<proto::Place>(received.front()));

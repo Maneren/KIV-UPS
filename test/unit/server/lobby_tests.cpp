@@ -417,7 +417,7 @@ TEST(LobbyManagerTest, ReconnectTakesOverLiveConnection) {
   const auto bob_again = make_seat();
   lobbies.handle_reconnect(bob_again, reconnect("bob"));
 
-  EXPECT_TRUE(bob->closed);
+  EXPECT_TRUE(bob->is_closed());
   EXPECT_EQ(
     lobbies.messages_for(bob).size(),
     1 // only the initial START

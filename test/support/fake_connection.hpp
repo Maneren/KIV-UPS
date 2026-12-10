@@ -5,7 +5,6 @@
 #include <generator>
 #include <memory>
 #include <net/error.hpp>
-#include <optional>
 #include <proto/message.hpp>
 #include <server/connection.hpp>
 #include <string>
@@ -28,7 +27,7 @@ public:
     if (fails_) {
       return std::unexpected(net::error::Os{});
     }
-    sent_frames.emplace_back(frame);
+    sent_frames_.emplace_back(frame);
     return {};
   }
 
@@ -37,12 +36,18 @@ public:
     co_return;
   }
 
-  void close() override { closed = true; }
+  void close() override { closed_ = true; }
+
+  [[nodiscard]] const std::vector<std::string> &sent_frames() const {
+    return sent_frames_;
+  }
+
+  [[nodiscard]] bool is_closed() const { return closed_; }
 
   [[nodiscard]] std::vector<proto::Message> sent_messages() const {
     std::vector<proto::Message> out;
-    out.reserve(sent_frames.size());
-    for (const auto &frame : sent_frames) {
+    out.reserve(sent_frames_.size());
+    for (const auto &frame : sent_frames_) {
       if (auto message = serde::deserialize<proto::Message>(frame)) {
         out.push_back(std::move(*message));
       }
@@ -50,12 +55,11 @@ public:
     return out;
   }
 
-  std::vector<std::string> sent_frames;
-  bool closed = false;
-
 private:
   std::string name_;
   bool fails_;
+  std::vector<std::string> sent_frames_;
+  bool closed_ = false;
 };
 
 using FakeConnectionPtr = std::shared_ptr<FakeConnection>;
