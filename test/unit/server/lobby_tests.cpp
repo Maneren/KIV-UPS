@@ -11,6 +11,7 @@
 #include <proto/message.hpp>
 #include <server/lobby.hpp>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -89,6 +90,19 @@ public:
     return out;
   }
 
+  // Messages delivered to `seat` since the previous call, independent of
+  // messages sent to other seats.
+  [[nodiscard]] std::vector<proto::Message> take_new(const SeatPtr &seat) {
+    std::vector<proto::Message> out;
+    auto &cursor = cursors_[seat.get()];
+    for (; cursor < log_.size(); ++cursor) {
+      if (log_.at(cursor).recipient == seat) {
+        out.push_back(log_.at(cursor).message);
+      }
+    }
+    return out;
+  }
+
 private:
   void record(server::Deliveries deliveries) {
     for (auto &delivery : deliveries) {
@@ -99,6 +113,7 @@ private:
 
   server::LobbyManager manager_;
   server::Deliveries log_;
+  std::unordered_map<const server::Connection *, std::size_t> cursors_;
 };
 
 proto::Login login(const std::string &nick, const std::string &lobby = "demo") {
@@ -258,9 +273,9 @@ TEST(LobbyManagerTest, DisconnectKeepsGameUntilGraceExpires) {
   EXPECT_EQ(
     lobbies.messages_for(bob), std::vector{start(hive::Player::Black, "alice")}
   );
-  EXPECT_EQ(lobbies.messages_for(alice).size(), 2);
+  EXPECT_EQ(lobbies.take_new(alice).size(), 2);
   lobbies.expire_disconnected(T0 + GRACE - std::chrono::milliseconds(1));
-  EXPECT_EQ(lobbies.messages_for(alice).size(), 2);
+  EXPECT_TRUE(lobbies.take_new(alice).empty());
 }
 
 // handle_disconnect keeps a reference into connections_ and then erases that
@@ -301,9 +316,9 @@ TEST(LobbyManagerTest, ExpiredDisconnectForfeitsWithoutReplyingToLeaver) {
     .winner = hive::Player::White,
     .reason = proto::EndReason::Disconnect,
   }};
-  EXPECT_EQ(lobbies.messages_for(alice).back(), forfeit);
+  EXPECT_EQ(lobbies.take_new(alice).back(), forfeit);
   EXPECT_EQ(
-    lobbies.messages_for(bob).size(),
+    lobbies.take_new(bob).size(),
     1 // only the initial START; the leaver is not notified again
   );
 }
@@ -360,9 +375,9 @@ TEST(LobbyManagerTest, ReconnectedPlayerCanKeepPlaying) {
     bob_again, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
   );
 
-  EXPECT_EQ(lobbies.messages_for(bob_again).back(), ack());
+  EXPECT_EQ(lobbies.take_new(bob_again).back(), ack());
   EXPECT_EQ(
-    lobbies.messages_for(alice).back(),
+    lobbies.take_new(alice).back(),
     (proto::Message{
       proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
     })
@@ -419,10 +434,10 @@ TEST(LobbyManagerTest, ReconnectTakesOverLiveConnection) {
 
   EXPECT_TRUE(bob->is_closed());
   EXPECT_EQ(
-    lobbies.messages_for(bob).size(),
+    lobbies.take_new(bob).size(),
     1 // only the initial START
   );
-  ASSERT_EQ(lobbies.messages_for(bob_again).size(), 1);
+  ASSERT_EQ(lobbies.take_new(bob_again).size(), 1);
   EXPECT_TRUE(
     std::holds_alternative<proto::Resume>(
       lobbies.messages_for(bob_again).front()
@@ -437,7 +452,7 @@ TEST(LobbyManagerTest, ReconnectTakesOverLiveConnection) {
   lobbies.handle_place(
     bob_again, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
   );
-  EXPECT_EQ(lobbies.messages_for(bob_again).back(), ack());
+  EXPECT_EQ(lobbies.take_new(bob_again).back(), ack());
 }
 
 TEST(LobbyManagerTest, JoiningDetachedHostStartsGameForGuest) {
@@ -655,8 +670,8 @@ TEST(LobbyPlayTest, AcceptedPlacementIsAckedToSenderAndEchoedToOpponent) {
 
   table.lobbies.handle_place(table.white, std::get<proto::Place>(queen));
 
-  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), ack());
-  EXPECT_EQ(table.lobbies.messages_for(table.black).back(), queen);
+  EXPECT_EQ(table.lobbies.take_new(table.white).back(), ack());
+  EXPECT_EQ(table.lobbies.take_new(table.black).back(), queen);
 }
 
 TEST(LobbyPlayTest, PlayingOutOfTurnIsRejected) {
@@ -667,7 +682,7 @@ TEST(LobbyPlayTest, PlayingOutOfTurnIsRejected) {
   );
 
   EXPECT_EQ(
-    table.lobbies.messages_for(table.black).back(),
+    table.lobbies.take_new(table.black).back(),
     rejection(proto::RejectCode::NotYourTurn)
   );
 }
@@ -680,10 +695,10 @@ TEST(LobbyPlayTest, IllegalPlacementIsRejectedWithoutRelay) {
   );
 
   EXPECT_EQ(
-    table.lobbies.messages_for(table.white).back(),
+    table.lobbies.take_new(table.white).back(),
     rejection(proto::RejectCode::IllegalMove)
   );
-  EXPECT_EQ(table.lobbies.messages_for(table.black).size(), 1);
+  EXPECT_EQ(table.lobbies.take_new(table.black).size(), 1);
 }
 
 TEST(LobbyPlayTest, MovingFromEmptyTileIsIllegal) {
@@ -695,7 +710,7 @@ TEST(LobbyPlayTest, MovingFromEmptyTileIsIllegal) {
   );
 
   EXPECT_EQ(
-    table.lobbies.messages_for(table.white).back(),
+    table.lobbies.take_new(table.white).back(),
     rejection(proto::RejectCode::IllegalMove)
   );
 }
@@ -710,7 +725,7 @@ TEST(LobbyPlayTest, PlayingBeforeGameStartsIsRejected) {
   );
 
   EXPECT_EQ(
-    lobbies.messages_for(alice).back(), rejection(proto::RejectCode::BadState)
+    lobbies.take_new(alice).back(), rejection(proto::RejectCode::BadState)
   );
 }
 
@@ -720,8 +735,8 @@ TEST(LobbyPlayTest, SurroundingQueenSendsGameOverAfterAckAndEcho) {
   surround_black_queen(table);
 
   const auto over = game_over(hive::Player::White, proto::EndReason::Surround);
-  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), over);
-  EXPECT_EQ(table.lobbies.messages_for(table.black).back(), over);
+  EXPECT_EQ(table.lobbies.take_new(table.white).back(), over);
+  EXPECT_EQ(table.lobbies.take_new(table.black).back(), over);
 }
 
 TEST(LobbyPlayTest, LeavingFinishedGameMovesSurvivorToWaiting) {
@@ -730,19 +745,19 @@ TEST(LobbyPlayTest, LeavingFinishedGameMovesSurvivorToWaiting) {
 
   table.lobbies.handle_leave(table.white);
 
-  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), ack());
-  EXPECT_EQ(table.lobbies.messages_for(table.black).back(), waiting());
+  EXPECT_EQ(table.lobbies.take_new(table.white).back(), ack());
+  EXPECT_EQ(table.lobbies.take_new(table.black).back(), waiting());
 }
 
 TEST(LobbyPlayTest, FirstRematchVoteWaitsForOpponent) {
   Table table{surround_ready_game};
   surround_black_queen(table);
-  const auto black_messages = table.lobbies.messages_for(table.black).size();
+  (void)table.lobbies.take_new(table.black);
 
   table.lobbies.handle_rematch(table.white);
 
-  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), rematch_wait());
-  EXPECT_EQ(table.lobbies.messages_for(table.black).size(), black_messages);
+  EXPECT_EQ(table.lobbies.take_new(table.white).back(), rematch_wait());
+  EXPECT_TRUE(table.lobbies.take_new(table.black).empty());
 }
 
 TEST(LobbyPlayTest, BothRematchVotesRestartTheGame) {
@@ -760,11 +775,11 @@ TEST(LobbyPlayTest, BothRematchVotesRestartTheGame) {
   table.lobbies.handle_rematch(table.black);
 
   EXPECT_EQ(
-    table.lobbies.messages_for(table.white).back(),
+    table.lobbies.take_new(table.white).back(),
     start(hive::Player::White, "bob")
   );
   EXPECT_EQ(
-    table.lobbies.messages_for(table.black).back(),
+    table.lobbies.take_new(table.black).back(),
     start(hive::Player::Black, "alice")
   );
 
@@ -772,7 +787,7 @@ TEST(LobbyPlayTest, BothRematchVotesRestartTheGame) {
     table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
   );
 
-  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), ack());
+  EXPECT_EQ(table.lobbies.take_new(table.white).back(), ack());
 }
 
 TEST(LobbyPlayTest, RematchBeforeGameOverIsRejected) {
@@ -781,7 +796,7 @@ TEST(LobbyPlayTest, RematchBeforeGameOverIsRejected) {
   table.lobbies.handle_rematch(table.white);
 
   EXPECT_EQ(
-    table.lobbies.messages_for(table.white).back(),
+    table.lobbies.take_new(table.white).back(),
     rejection(proto::RejectCode::BadState)
   );
 }
@@ -794,7 +809,7 @@ TEST(LobbyPlayTest, RematchAfterLeavingIsRejected) {
   table.lobbies.handle_rematch(table.white);
 
   EXPECT_EQ(
-    table.lobbies.messages_for(table.white).back(),
+    table.lobbies.take_new(table.white).back(),
     rejection(proto::RejectCode::BadState)
   );
 }
@@ -815,8 +830,7 @@ TEST(LobbyPlayTest, StuckPlayerPassesAfterOpponentMove) {
     white, proto::Place{.pos = {-2, 0}, .piece = hive::PieceKind::Ant}
   );
   EXPECT_EQ(
-    lobbies.messages_for(white).back(),
-    rejection(proto::RejectCode::NotYourTurn)
+    lobbies.take_new(white).back(), rejection(proto::RejectCode::NotYourTurn)
   );
 
   // Black's turn continued; the rejection is about the move, not the turn.
@@ -824,8 +838,7 @@ TEST(LobbyPlayTest, StuckPlayerPassesAfterOpponentMove) {
     black, proto::Place{.pos = {-2, 0}, .piece = hive::PieceKind::Ant}
   );
   EXPECT_NE(
-    lobbies.messages_for(black).back(),
-    rejection(proto::RejectCode::NotYourTurn)
+    lobbies.take_new(black).back(), rejection(proto::RejectCode::NotYourTurn)
   );
 }
 
@@ -838,7 +851,7 @@ TEST(LobbyPlayTest, PlayingAfterGameOverIsRejected) {
   );
 
   EXPECT_EQ(
-    table.lobbies.messages_for(table.white).back(),
+    table.lobbies.take_new(table.white).back(),
     rejection(proto::RejectCode::BadState)
   );
 }
@@ -852,7 +865,7 @@ TEST(LobbyPlayTest, PlayingAfterLeavingIsRejected) {
   );
 
   EXPECT_EQ(
-    table.lobbies.messages_for(table.white).back(),
+    table.lobbies.take_new(table.white).back(),
     rejection(proto::RejectCode::BadState)
   );
 }
@@ -872,7 +885,7 @@ TEST(LobbyPlayTest, MovingWithWrongPieceKindIsIllegal) {
   );
 
   EXPECT_EQ(
-    table.lobbies.messages_for(table.white).back(),
+    table.lobbies.take_new(table.white).back(),
     rejection(proto::RejectCode::IllegalMove)
   );
 }
@@ -892,7 +905,7 @@ TEST(LobbyPlayTest, MovingAnotherPlayersPieceIsIllegal) {
   );
 
   EXPECT_EQ(
-    table.lobbies.messages_for(table.white).back(),
+    table.lobbies.take_new(table.white).back(),
     rejection(proto::RejectCode::IllegalMove)
   );
 }
@@ -904,7 +917,7 @@ TEST(LobbyPlayTest, SurvivorMustLeaveBeforeJoiningAnotherLobby) {
   // The survivor stays in the finished lobby, so a fresh LOGIN is rejected.
   table.lobbies.handle_login(table.white, login("alice", "fresh"));
   EXPECT_EQ(
-    table.lobbies.messages_for(table.white).back(),
+    table.lobbies.take_new(table.white).back(),
     rejection(proto::RejectCode::BadState)
   );
 
@@ -914,7 +927,7 @@ TEST(LobbyPlayTest, SurvivorMustLeaveBeforeJoiningAnotherLobby) {
   table.lobbies.handle_login(carol, login("carol", "fresh"));
 
   EXPECT_EQ(
-    table.lobbies.messages_for(table.white).back(),
+    table.lobbies.take_new(table.white).back(),
     start(hive::Player::White, "carol")
   );
 }
@@ -925,14 +938,14 @@ TEST(LobbyPlayTest, ManualForfeitEndsGameForBothAndKeepsLobby) {
   table.lobbies.handle_forfeit(table.white);
 
   const auto over = game_over(hive::Player::Black, proto::EndReason::Forfeit);
-  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), over);
-  EXPECT_EQ(table.lobbies.messages_for(table.black).back(), over);
+  EXPECT_EQ(table.lobbies.take_new(table.white).back(), over);
+  EXPECT_EQ(table.lobbies.take_new(table.black).back(), over);
 
   table.lobbies.handle_rematch(table.white);
-  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), rematch_wait());
+  EXPECT_EQ(table.lobbies.take_new(table.white).back(), rematch_wait());
   table.lobbies.handle_rematch(table.black);
   EXPECT_EQ(
-    table.lobbies.messages_for(table.white).back(),
+    table.lobbies.take_new(table.white).back(),
     start(hive::Player::White, "bob")
   );
 }
@@ -945,7 +958,7 @@ TEST(LobbyPlayTest, ForfeitOutsideActiveGameIsRejected) {
   lobbies.handle_forfeit(alice);
 
   EXPECT_EQ(
-    lobbies.messages_for(alice).back(), rejection(proto::RejectCode::BadState)
+    lobbies.take_new(alice).back(), rejection(proto::RejectCode::BadState)
   );
 }
 
@@ -955,7 +968,7 @@ TEST(LobbyPlayTest, SurvivorRematchAfterDisconnectMovesToWaiting) {
 
   table.lobbies.handle_rematch(table.white);
 
-  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), waiting());
+  EXPECT_EQ(table.lobbies.take_new(table.white).back(), waiting());
 }
 
 TEST(LobbyPlayTest, ReopenedLobbyAcceptsNewOpponent) {
@@ -967,12 +980,11 @@ TEST(LobbyPlayTest, ReopenedLobbyAcceptsNewOpponent) {
   table.lobbies.handle_login(carol, login("carol"));
 
   EXPECT_EQ(
-    table.lobbies.messages_for(table.white).back(),
+    table.lobbies.take_new(table.white).back(),
     start(hive::Player::White, "carol")
   );
   EXPECT_EQ(
-    table.lobbies.messages_for(carol).back(),
-    start(hive::Player::Black, "alice")
+    table.lobbies.take_new(carol).back(), start(hive::Player::Black, "alice")
   );
 }
 
@@ -983,8 +995,8 @@ TEST(LobbyPlayTest, BothPlayersCanLeaveFinishedGame) {
   table.lobbies.handle_leave(table.white);
   table.lobbies.handle_leave(table.black);
 
-  EXPECT_EQ(table.lobbies.messages_for(table.white).back(), ack());
-  EXPECT_EQ(table.lobbies.messages_for(table.black).back(), ack());
+  EXPECT_EQ(table.lobbies.take_new(table.white).back(), ack());
+  EXPECT_EQ(table.lobbies.take_new(table.black).back(), ack());
 }
 
 TEST(LobbyPlayTest, FinishedLobbyNameCanBeReusedAfterBothLeave) {
