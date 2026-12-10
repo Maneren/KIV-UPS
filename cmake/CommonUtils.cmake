@@ -57,8 +57,6 @@ function(set_compiler_and_linker_flags TARGET)
                 <span>
                 <string>
                 <string_view>
-                <unordered_map>
-                <unordered_set>
                 <utility>
                 <variant>
                 <vector>

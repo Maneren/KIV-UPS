@@ -12,10 +12,10 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_OPTIMIZE_DEPENDENCIES ON)
 
 # Feature toggles
-option(SANITIZERS "Enable Address/UB/Leak sanitizers" OFF)
+option(SANITIZERS "Enable Address/UB/Leak sanitizers" ON)
 option(WERROR "Treat compiler warnings as errors" OFF)
 option(THIN_ARCHIVE "Create thin static archives" ON)
-option(USE_IPO "Enable interprocedural optimisation for optimised configs" ON)
+option(USE_IPO "Enable interprocedural optimisation for optimised configs" OFF)
 option(USE_CCACHE "Use ccache/sccache as a compiler launcher" ON)
 option(USE_PCH "Use precompiled headers to speed up compilation" ON)
 option(BUILD_TESTS "Build test executables" ON)
