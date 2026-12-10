@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 
 import hive_native
 import pytest
@@ -33,21 +33,6 @@ SCRIPTED_GAME: tuple[Move, ...] = (
     Move.place(TilePointer(3, 0), PieceKind.Ant),
     Move.place(TilePointer(-2, 0), PieceKind.Ant),
 )
-
-
-@pytest.fixture
-def server() -> Iterator[MockHiveServer]:
-    with MockHiveServer() as server:
-        yield server
-
-
-@pytest.fixture
-def network(server: MockHiveServer) -> Iterator[NetworkGame]:
-    game = NetworkGame(server.host, server.port, "alice", "demo")
-    game.connect()
-    server.wait_for_command(server.login_frame("alice", "demo"))
-    yield game
-    game.close()
 
 
 def poll_until(
@@ -186,18 +171,28 @@ def test_start_is_acked(server: MockHiveServer, network: NetworkGame) -> None:
     server.wait_for_command("HIVE ACK")
 
 
+def acks(server: MockHiveServer) -> int:
+    return server.frames.count("HIVE ACK")
+
+
 def test_remote_move_is_acked(server: MockHiveServer, network: NetworkGame) -> None:
     start_game(server, network, "B")
+    server.wait_for_command("HIVE ACK")  # the START acknowledgement
+    before = acks(server)
+
     server.send_message("HIVE PLACE 0 0 Q")
 
-    poll_until(network, lambda: "HIVE ACK" in server.frames)
+    poll_until(network, lambda: acks(server) > before)
 
 
 def test_over_is_acked(server: MockHiveServer, network: NetworkGame) -> None:
     start_game(server, network, "W")
+    server.wait_for_command("HIVE ACK")  # the START acknowledgement
+    before = acks(server)
+
     server.send_message("HIVE OVER B FORFEIT")
 
-    poll_until(network, lambda: "HIVE ACK" in server.frames)
+    poll_until(network, lambda: acks(server) > before)
 
 
 def test_reject_restores_snapshot(
