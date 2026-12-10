@@ -1,5 +1,8 @@
 """Tests for the wire protocol codec."""
 
+from pathlib import Path
+from typing import cast
+
 import pytest
 from hive_client.domain import (
     GameResult,
@@ -12,6 +15,7 @@ from hive_client.domain import (
     Move as DomainMove,
 )
 from hive_client.wire.codec import (
+    decode_frames,
     parse_command,
     serialize,
     to_domain_move,
@@ -33,6 +37,25 @@ from hive_client.wire.messages import (
     Stack,
     Start,
 )
+
+
+def shared_wire_frames() -> list[str]:
+    """Load the protocol corpus shared with the C++ codec tests."""
+    corpus = Path(__file__).parents[2] / "fixtures" / "wire_frames.txt"
+    return [
+        line
+        for line in corpus.read_text().splitlines()
+        if line and not line.startswith("#")
+    ]
+
+
+@pytest.mark.parametrize("frame", shared_wire_frames())
+def test_shared_wire_corpus_roundtrip(frame: str) -> None:
+    """The Python codec agrees with the shared wire-format corpus."""
+    messages, tail = decode_frames(f"{frame}\n")
+    assert tail == ""
+    assert len(messages) == 1
+    assert serialize(cast(Command, messages[0])) == frame
 
 
 def test_parse_login() -> None:

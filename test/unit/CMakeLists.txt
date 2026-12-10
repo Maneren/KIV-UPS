@@ -10,6 +10,7 @@ foreach(DIR ${TEST_DIRS})
             ${DIR_NAME}_tests
             SOURCES ${TEST_SOURCES}
             DEPENDS ${DIR_NAME}
+            COMPILE_DEFS TEST_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/test/fixtures"
             INCLUDE_DIRS ${CMAKE_SOURCE_DIR}/test/support
             CXX_STD 23
         )
