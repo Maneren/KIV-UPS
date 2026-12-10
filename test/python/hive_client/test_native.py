@@ -154,20 +154,25 @@ def test_clone_is_independent() -> None:
     assert copy.top(TilePointer(1, 0)) is not None
 
 
-def test_reset_restores_opening_state() -> None:
+def test_lifecycle_bindings() -> None:
+    """``reset`` returns to the opening state and ``set_result`` overrides it."""
     game = hive_native.Game()
     game.apply(Move.place(ORIGIN, PieceKind.Queen))
     game.set_result(GameResult.BLACK_WINS)
 
     game.reset()
-
     assert game.result is GameResult.ONGOING
     assert game.current_player is Player.White
     assert game.stacks() == []
     assert game.placement_targets() == [ORIGIN]
 
+    game.set_result(GameResult.WHITE_WINS)
+    assert game.result is GameResult.WHITE_WINS
+    with pytest.raises(ValueError):
+        game.set_result(cast(GameResult, 7))
 
-def test_from_snapshot_restores_stacks_and_turns() -> None:
+
+def test_from_snapshot_restores_board_and_supply() -> None:
     stacks = [
         (
             ORIGIN,
@@ -194,24 +199,8 @@ def test_from_snapshot_restores_stacks_and_turns() -> None:
     assert not game.can_place(PieceKind.Queen)
 
 
-def test_from_snapshot_restores_supply_for_placement_legality() -> None:
-    game = hive_native.Game.from_snapshot(
-        [
-            (ORIGIN, [Piece(PieceKind.Queen, Player.White)]),
-            (TilePointer(1, 0), [Piece(PieceKind.Queen, Player.Black)]),
-        ],
-        Player.White,
-        GameResult.ONGOING,
-        1,
-        1,
-    )
-
-    assert game.remaining(Player.White)[PieceKind.Queen] == 0
-    assert TilePointer(2, 0) not in game.placement_targets()
-
-
-def test_from_snapshot_restores_turn_counters() -> None:
-    game = hive_native.Game.from_snapshot(
+def test_from_snapshot_restores_turn_limit_and_result() -> None:
+    turn_limited = hive_native.Game.from_snapshot(
         [],
         Player.White,
         GameResult.ONGOING,
@@ -219,12 +208,10 @@ def test_from_snapshot_restores_turn_counters() -> None:
         2,
     )
 
-    assert game.can_place(PieceKind.Queen)
-    assert not game.can_place(PieceKind.Ant)
+    assert turn_limited.can_place(PieceKind.Queen)
+    assert not turn_limited.can_place(PieceKind.Ant)
 
-
-def test_from_snapshot_restores_result() -> None:
-    game = hive_native.Game.from_snapshot(
+    finished = hive_native.Game.from_snapshot(
         [],
         Player.Black,
         GameResult.WHITE_WINS,
@@ -232,18 +219,5 @@ def test_from_snapshot_restores_result() -> None:
         0,
     )
 
-    assert game.result is GameResult.WHITE_WINS
-    assert game.current_player is Player.Black
-
-
-def test_set_result_overrides_outcome() -> None:
-    game = hive_native.Game()
-
-    game.set_result(GameResult.WHITE_WINS)
-    assert game.result is GameResult.WHITE_WINS
-
-    game.set_result(GameResult.BLACK_WINS)
-    assert game.result is GameResult.BLACK_WINS
-
-    with pytest.raises(ValueError):
-        game.set_result(cast(GameResult, 7))
+    assert finished.result is GameResult.WHITE_WINS
+    assert finished.current_player is Player.Black
