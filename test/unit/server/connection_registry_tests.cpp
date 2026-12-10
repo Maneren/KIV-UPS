@@ -1,13 +1,16 @@
 #include <chrono>
 #include <cstddef>
+#include <generator>
 #include <gtest/gtest.h>
 #include <memory>
+#include <net/error.hpp>
 #include <proto/message.hpp>
 #include <server/clock.hpp>
 #include <server/connection.hpp>
 #include <server/connection_registry.hpp>
 #include <server/session.hpp>
 #include <string>
+#include <string_view>
 
 namespace {
 

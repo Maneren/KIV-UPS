@@ -1,4 +1,5 @@
 #include <atomic>
+#include <bits/chrono.h>
 #include <chrono>
 #include <gtest/gtest.h>
 #include <net/ip_addr.hpp>
@@ -7,7 +8,6 @@
 #include <net/stream.hpp>
 #include <server/socket_connection.hpp>
 #include <string>
-#include <sys/socket.h>
 #include <thread>
 #include <utility>
 

@@ -1,14 +1,15 @@
 #include "fake_connection.hpp"
 #include "hive_fixtures.hpp"
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <gtest/gtest.h>
-#include <hive/board.hpp>
+#include <hive/game.hpp>
 #include <hive/types.hpp>
 #include <memory>
 #include <optional>
 #include <proto/message.hpp>
+#include <server/clock.hpp>
+#include <server/connection.hpp>
 #include <server/lobby.hpp>
 #include <string>
 #include <unordered_map>
@@ -20,7 +21,7 @@ namespace {
 
 using Seat = test_support::FakeConnection;
 using SeatPtr = test_support::FakeConnectionPtr;
-using TimePoint = server::TimePoint;
+using server::TimePoint;
 
 const TimePoint T0{};
 constexpr auto GRACE = server::LobbyManager::RECONNECT_GRACE;
@@ -331,7 +332,8 @@ TEST(LobbyManagerTest, ReconnectWithinGraceResumesColourAndBoard) {
   lobbies.handle_login(alice, login("alice"));
   lobbies.handle_login(bob, login("bob"));
   lobbies.handle_place(
-    alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    alice,
+    proto::Place{.pos = {.p = 0, .q = 0}, .piece = hive::PieceKind::Queen}
   );
   lobbies.handle_disconnect(bob, T0);
 
@@ -365,14 +367,16 @@ TEST(LobbyManagerTest, ReconnectedPlayerCanKeepPlaying) {
   lobbies.handle_login(alice, login("alice"));
   lobbies.handle_login(bob, login("bob"));
   lobbies.handle_place(
-    alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    alice,
+    proto::Place{.pos = {.p = 0, .q = 0}, .piece = hive::PieceKind::Queen}
   );
   lobbies.handle_disconnect(bob, T0);
 
   const auto bob_again = make_seat();
   lobbies.handle_reconnect(bob_again, reconnect("bob"));
   lobbies.handle_place(
-    bob_again, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+    bob_again,
+    proto::Place{.pos = {.p = 1, .q = 0}, .piece = hive::PieceKind::Queen}
   );
 
   EXPECT_EQ(lobbies.take_new(bob_again).back(), ack());
@@ -447,10 +451,12 @@ TEST(LobbyManagerTest, ReconnectTakesOverLiveConnection) {
   // The stale connection's cleanup must not detach the new connection.
   lobbies.handle_disconnect(bob, T0);
   lobbies.handle_place(
-    alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    alice,
+    proto::Place{.pos = {.p = 0, .q = 0}, .piece = hive::PieceKind::Queen}
   );
   lobbies.handle_place(
-    bob_again, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+    bob_again,
+    proto::Place{.pos = {.p = 1, .q = 0}, .piece = hive::PieceKind::Queen}
   );
   EXPECT_EQ(lobbies.take_new(bob_again).back(), ack());
 }
@@ -657,7 +663,9 @@ void surround_black_queen(Table &table) {
   table.lobbies.handle_move(
     table.white,
     proto::Move{
-      .from = {2, -1}, .to = {1, -1}, .piece = hive::PieceKind::Beetle
+      .from = {.p = 2, .q = -1},
+      .to = {.p = 1, .q = -1},
+      .piece = hive::PieceKind::Beetle,
     }
   );
 }
@@ -666,7 +674,7 @@ void surround_black_queen(Table &table) {
 
 TEST(LobbyPlayTest, AcceptedPlacementIsAckedToSenderAndEchoedToOpponent) {
   Table table;
-  const auto queen = place_message({0, 0}, hive::PieceKind::Queen);
+  const auto queen = place_message({.p = 0, .q = 0}, hive::PieceKind::Queen);
 
   table.lobbies.handle_place(table.white, std::get<proto::Place>(queen));
 
@@ -678,7 +686,8 @@ TEST(LobbyPlayTest, PlayingOutOfTurnIsRejected) {
   Table table;
 
   table.lobbies.handle_place(
-    table.black, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    table.black,
+    proto::Place{.pos = {.p = 0, .q = 0}, .piece = hive::PieceKind::Queen}
   );
 
   EXPECT_EQ(
@@ -691,7 +700,8 @@ TEST(LobbyPlayTest, IllegalPlacementIsRejectedWithoutRelay) {
   Table table;
 
   table.lobbies.handle_place(
-    table.white, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+    table.white,
+    proto::Place{.pos = {.p = 1, .q = 0}, .piece = hive::PieceKind::Queen}
   );
 
   EXPECT_EQ(
@@ -706,7 +716,11 @@ TEST(LobbyPlayTest, MovingFromEmptyTileIsIllegal) {
 
   table.lobbies.handle_move(
     table.white,
-    proto::Move{.from = {0, 0}, .to = {1, 0}, .piece = hive::PieceKind::Ant}
+    proto::Move{
+      .from = {.p = 0, .q = 0},
+      .to = {.p = 1, .q = 0},
+      .piece = hive::PieceKind::Ant
+    }
   );
 
   EXPECT_EQ(
@@ -721,7 +735,8 @@ TEST(LobbyPlayTest, PlayingBeforeGameStartsIsRejected) {
   lobbies.handle_login(alice, login("alice"));
 
   lobbies.handle_place(
-    alice, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    alice,
+    proto::Place{.pos = {.p = 0, .q = 0}, .piece = hive::PieceKind::Queen}
   );
 
   EXPECT_EQ(
@@ -784,7 +799,8 @@ TEST(LobbyPlayTest, BothRematchVotesRestartTheGame) {
   );
 
   table.lobbies.handle_place(
-    table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    table.white,
+    proto::Place{.pos = {.p = 0, .q = 0}, .piece = hive::PieceKind::Queen}
   );
 
   EXPECT_EQ(table.lobbies.take_new(table.white).back(), ack());
@@ -822,12 +838,12 @@ TEST(LobbyPlayTest, StuckPlayerPassesAfterOpponentMove) {
   lobbies.handle_login(black, login("bob"));
 
   lobbies.handle_place(
-    black, proto::Place{.pos = {-1, 0}, .piece = hive::PieceKind::Ant}
+    black, proto::Place{.pos = {.p = -1, .q = 0}, .piece = hive::PieceKind::Ant}
   );
 
   // White is stuck, so the server automatically passes back to Black.
   lobbies.handle_place(
-    white, proto::Place{.pos = {-2, 0}, .piece = hive::PieceKind::Ant}
+    white, proto::Place{.pos = {.p = -2, .q = 0}, .piece = hive::PieceKind::Ant}
   );
   EXPECT_EQ(
     lobbies.take_new(white).back(), rejection(proto::RejectCode::NotYourTurn)
@@ -835,7 +851,7 @@ TEST(LobbyPlayTest, StuckPlayerPassesAfterOpponentMove) {
 
   // Black's turn continued; the rejection is about the move, not the turn.
   lobbies.handle_place(
-    black, proto::Place{.pos = {-2, 0}, .piece = hive::PieceKind::Ant}
+    black, proto::Place{.pos = {.p = -2, .q = 0}, .piece = hive::PieceKind::Ant}
   );
   EXPECT_NE(
     lobbies.take_new(black).back(), rejection(proto::RejectCode::NotYourTurn)
@@ -847,7 +863,8 @@ TEST(LobbyPlayTest, PlayingAfterGameOverIsRejected) {
   surround_black_queen(table);
 
   table.lobbies.handle_place(
-    table.white, proto::Place{.pos = {-1, 0}, .piece = hive::PieceKind::Ant}
+    table.white,
+    proto::Place{.pos = {.p = -1, .q = 0}, .piece = hive::PieceKind::Ant}
   );
 
   EXPECT_EQ(
@@ -861,7 +878,8 @@ TEST(LobbyPlayTest, PlayingAfterLeavingIsRejected) {
   table.lobbies.handle_leave(table.black);
 
   table.lobbies.handle_place(
-    table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    table.white,
+    proto::Place{.pos = {.p = 0, .q = 0}, .piece = hive::PieceKind::Queen}
   );
 
   EXPECT_EQ(
@@ -873,15 +891,21 @@ TEST(LobbyPlayTest, PlayingAfterLeavingIsRejected) {
 TEST(LobbyPlayTest, MovingWithWrongPieceKindIsIllegal) {
   Table table;
   table.lobbies.handle_place(
-    table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    table.white,
+    proto::Place{.pos = {.p = 0, .q = 0}, .piece = hive::PieceKind::Queen}
   );
   table.lobbies.handle_place(
-    table.black, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+    table.black,
+    proto::Place{.pos = {.p = 1, .q = 0}, .piece = hive::PieceKind::Queen}
   );
 
   table.lobbies.handle_move(
     table.white,
-    proto::Move{.from = {0, 0}, .to = {-1, 0}, .piece = hive::PieceKind::Ant}
+    proto::Move{
+      .from = {.p = 0, .q = 0},
+      .to = {.p = -1, .q = 0},
+      .piece = hive::PieceKind::Ant
+    }
   );
 
   EXPECT_EQ(
@@ -893,15 +917,21 @@ TEST(LobbyPlayTest, MovingWithWrongPieceKindIsIllegal) {
 TEST(LobbyPlayTest, MovingAnotherPlayersPieceIsIllegal) {
   Table table;
   table.lobbies.handle_place(
-    table.white, proto::Place{.pos = {0, 0}, .piece = hive::PieceKind::Queen}
+    table.white,
+    proto::Place{.pos = {.p = 0, .q = 0}, .piece = hive::PieceKind::Queen}
   );
   table.lobbies.handle_place(
-    table.black, proto::Place{.pos = {1, 0}, .piece = hive::PieceKind::Queen}
+    table.black,
+    proto::Place{.pos = {.p = 1, .q = 0}, .piece = hive::PieceKind::Queen}
   );
 
   table.lobbies.handle_move(
     table.white,
-    proto::Move{.from = {1, 0}, .to = {2, 0}, .piece = hive::PieceKind::Queen}
+    proto::Move{
+      .from = {.p = 1, .q = 0},
+      .to = {.p = 2, .q = 0},
+      .piece = hive::PieceKind::Queen
+    }
   );
 
   EXPECT_EQ(

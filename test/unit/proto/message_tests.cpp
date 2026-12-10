@@ -1,11 +1,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <hive/game.hpp>
 #include <hive/types.hpp>
 #include <optional>
 #include <proto/message.hpp>
 #include <string>
-#include <utility>
 #include <utils/serde.hpp>
 
 namespace {
