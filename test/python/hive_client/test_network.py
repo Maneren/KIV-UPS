@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 
 import hive_native
 import pytest
+from fakes import FakeServer
 from hive_client.app.network import RECONNECT_WINDOW, NetworkGame
 from hive_client.app.session import ConnectionState
 from hive_client.domain import (
@@ -20,7 +20,6 @@ from hive_client.domain import (
 from hive_client.ui.status import status_line
 from hive_client.wire.codec import serialize, to_wire_command
 from hive_client.wire.messages import Leave, ListRequest, Reconnect, Rematch
-from mock_server import MockHiveServer
 
 ORIGIN = TilePointer(0, 0)
 
@@ -38,22 +37,18 @@ SCRIPTED_GAME: tuple[Move, ...] = (
 def poll_until(
     network: NetworkGame,
     predicate: Callable[[], bool],
-    timeout: float = 2.0,
 ) -> None:
-    """Poll ``network`` until ``predicate`` holds or the timeout expires."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        network.poll(timeout=0.05)
-        if predicate():
-            return
-
-    raise AssertionError(
-        f"condition not met; state={network.session.state!r}, error={network.session.error!r}"
-    )
+    """Process all queued messages and require ``predicate`` to hold."""
+    network.poll()
+    if not predicate():
+        raise AssertionError(
+            f"condition not met; state={network.session.state!r}, "
+            f"error={network.session.error!r}"
+        )
 
 
 def start_game(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
     colour: str = "W",
     nick: str = "bob",
@@ -63,7 +58,7 @@ def start_game(
     poll_until(network, lambda: network.session.state is ConnectionState.PLAYING)
 
 
-def test_connect_sends_login(server: MockHiveServer, network: NetworkGame) -> None:
+def test_connect_sends_login(server: FakeServer, network: NetworkGame) -> None:
     assert network.session.state is ConnectionState.LOBBY
     assert server.frames == [server.login_frame("alice", "demo")]
     assert status_line(network.session_status()) == "Lobby demo: waiting for opponent"
@@ -74,7 +69,7 @@ def test_connect_sends_login(server: MockHiveServer, network: NetworkGame) -> No
     [("W", Player.White), ("B", Player.Black)],
 )
 def test_start_maps_colour_and_gates_input(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
     colour: str,
     expected: Player,
@@ -88,7 +83,7 @@ def test_start_maps_colour_and_gates_input(
 
 
 def test_remote_place_is_applied_to_native_game(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "B")
@@ -101,7 +96,7 @@ def test_remote_place_is_applied_to_native_game(
 
 
 def test_remote_move_is_applied_to_native_game(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "B")
@@ -115,7 +110,7 @@ def test_remote_move_is_applied_to_native_game(
 
 
 def test_local_move_is_applied_optimistically(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -131,7 +126,7 @@ def test_local_move_is_applied_optimistically(
 
 
 def test_echo_clears_pending_without_applying_twice(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -148,7 +143,7 @@ def test_echo_clears_pending_without_applying_twice(
     assert network.game.current_player is Player.Black
 
 
-def test_ack_clears_pending(server: MockHiveServer, network: NetworkGame) -> None:
+def test_ack_clears_pending(server: FakeServer, network: NetworkGame) -> None:
     start_game(server, network, "W")
     assert network.submit_move(Move.place(ORIGIN, PieceKind.Queen))
 
@@ -159,23 +154,23 @@ def test_ack_clears_pending(server: MockHiveServer, network: NetworkGame) -> Non
     assert network.moves.pending is None
 
 
-def test_ping_is_acked(server: MockHiveServer, network: NetworkGame) -> None:
+def test_ping_is_acked(server: FakeServer, network: NetworkGame) -> None:
     server.send_message("HIVE PING")
 
     poll_until(network, lambda: "HIVE ACK" in server.frames)
 
 
-def test_start_is_acked(server: MockHiveServer, network: NetworkGame) -> None:
+def test_start_is_acked(server: FakeServer, network: NetworkGame) -> None:
     start_game(server, network, "B")
 
     server.wait_for_command("HIVE ACK")
 
 
-def acks(server: MockHiveServer) -> int:
+def acks(server: FakeServer) -> int:
     return server.frames.count("HIVE ACK")
 
 
-def test_remote_move_is_acked(server: MockHiveServer, network: NetworkGame) -> None:
+def test_remote_move_is_acked(server: FakeServer, network: NetworkGame) -> None:
     start_game(server, network, "B")
     server.wait_for_command("HIVE ACK")  # the START acknowledgement
     before = acks(server)
@@ -185,7 +180,7 @@ def test_remote_move_is_acked(server: MockHiveServer, network: NetworkGame) -> N
     poll_until(network, lambda: acks(server) > before)
 
 
-def test_over_is_acked(server: MockHiveServer, network: NetworkGame) -> None:
+def test_over_is_acked(server: FakeServer, network: NetworkGame) -> None:
     start_game(server, network, "W")
     server.wait_for_command("HIVE ACK")  # the START acknowledgement
     before = acks(server)
@@ -196,7 +191,7 @@ def test_over_is_acked(server: MockHiveServer, network: NetworkGame) -> None:
 
 
 def test_reject_restores_snapshot(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -213,7 +208,7 @@ def test_reject_restores_snapshot(
 
 
 def test_remote_move_while_pending_is_deferred(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -232,7 +227,7 @@ def test_remote_move_while_pending_is_deferred(
 
 
 def test_over_sets_result_and_finishes(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -246,7 +241,7 @@ def test_over_sets_result_and_finishes(
 
 
 def test_forfeit_names_winner_and_reason(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -258,7 +253,7 @@ def test_forfeit_names_winner_and_reason(
 
 
 def test_disconnect_names_winner_and_reason(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -270,7 +265,7 @@ def test_disconnect_names_winner_and_reason(
 
 
 def test_forfeit_sends_command(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -280,14 +275,14 @@ def test_forfeit_sends_command(
 
 
 def test_forfeit_is_rejected_outside_a_game(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     assert not network.forfeit()
 
 
 def test_waiting_status_after_finish_returns_to_lobby(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -303,7 +298,7 @@ def test_waiting_status_after_finish_returns_to_lobby(
 
 
 def test_rematch_vote_waits_for_opponent(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -325,7 +320,7 @@ def test_rematch_vote_waits_for_opponent(
 
 
 def test_rematch_rejection_clears_vote(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -341,7 +336,7 @@ def test_rematch_rejection_clears_vote(
 
 
 def test_rematch_start_resets_the_game(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -358,7 +353,7 @@ def test_rematch_start_resets_the_game(
 
 
 def test_return_to_lobby_selector_after_finished_game(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -375,7 +370,7 @@ def test_return_to_lobby_selector_after_finished_game(
 
 
 def test_return_to_lobby_selector_after_error_reconnects(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -390,7 +385,7 @@ def test_return_to_lobby_selector_after_error_reconnects(
 
 
 def test_close_during_game_sends_leave(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -401,7 +396,7 @@ def test_close_during_game_sends_leave(
 
 
 def test_disconnect_reconnects_and_resumes_game(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -426,7 +421,7 @@ def test_disconnect_reconnects_and_resumes_game(
 
 
 def test_disconnect_in_lobby_reconnects_to_lobby(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     server.drop_connection()
@@ -440,7 +435,7 @@ def test_disconnect_in_lobby_reconnects_to_lobby(
 
 
 def test_reconnect_rejection_shows_error_until_returning_to_picker(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     server.drop_connection()
@@ -460,7 +455,7 @@ def test_reconnect_rejection_shows_error_until_returning_to_picker(
 
 
 def test_reconnect_discards_pending_move(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
@@ -480,21 +475,22 @@ def test_reconnect_discards_pending_move(
 
 def test_reconnect_times_out_without_server() -> None:
     now = [0.0]
-    with MockHiveServer() as server:
+    with FakeServer() as server:
         network = NetworkGame(
             server.host,
             server.port,
             "alice",
             "demo",
+            client=server.client,
             clock=lambda: now[0],
         )
         network.connect()
-        server.close()
+        server.client.fail_connect = True
+        server.drop_connection()
 
-        poll_until(
-            network,
-            lambda: network.session.state is ConnectionState.RECONNECTING,
-        )
+        network.poll()
+        assert network.session.state is ConnectionState.RECONNECTING
+
         now[0] = RECONNECT_WINDOW + 1
         network.poll()
 
@@ -503,7 +499,7 @@ def test_reconnect_times_out_without_server() -> None:
 
 
 def test_malformed_frame_sets_error(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     server.send_message("BOGUS ACK")
@@ -515,7 +511,7 @@ def test_malformed_frame_sets_error(
 
 @pytest.mark.parametrize("colour", ["W", "B"])
 def test_scripted_game_reaches_white_win(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
     colour: str,
 ) -> None:
@@ -571,7 +567,7 @@ def _exhausted_white_game() -> hive_native.Game:
 
 
 def test_local_move_passes_a_stuck_opponent(
-    server: MockHiveServer,
+    server: FakeServer,
     network: NetworkGame,
 ) -> None:
     """After Black's move, White has no legal action and the turn returns to Black."""
@@ -589,8 +585,8 @@ def test_local_move_passes_a_stuck_opponent(
     assert network.controller.accepts_input()
 
 
-def test_connect_without_lobby_requests_listing(server: MockHiveServer) -> None:
-    network = NetworkGame(server.host, server.port, "alice", None)
+def test_connect_without_lobby_requests_listing(server: FakeServer) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None, client=server.client)
     network.connect()
     try:
         server.wait_for_command(serialize(ListRequest()))
@@ -605,8 +601,8 @@ def test_connect_without_lobby_requests_listing(server: MockHiveServer) -> None:
         network.close()
 
 
-def test_select_lobby_joins_and_enters_lobby(server: MockHiveServer) -> None:
-    network = NetworkGame(server.host, server.port, "alice", None)
+def test_select_lobby_joins_and_enters_lobby(server: FakeServer) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None, client=server.client)
     network.connect()
     try:
         server.wait_for_command(serialize(ListRequest()))
@@ -626,9 +622,9 @@ def test_select_lobby_joins_and_enters_lobby(server: MockHiveServer) -> None:
 
 
 def test_rejected_join_returns_to_picker_and_refreshes(
-    server: MockHiveServer,
+    server: FakeServer,
 ) -> None:
-    network = NetworkGame(server.host, server.port, "alice", None)
+    network = NetworkGame(server.host, server.port, "alice", None, client=server.client)
     network.connect()
     try:
         server.wait_for_command(serialize(ListRequest()))
@@ -646,8 +642,8 @@ def test_rejected_join_returns_to_picker_and_refreshes(
         network.close()
 
 
-def test_select_lobby_rejects_invalid_name(server: MockHiveServer) -> None:
-    network = NetworkGame(server.host, server.port, "alice", None)
+def test_select_lobby_rejects_invalid_name(server: FakeServer) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None, client=server.client)
     network.connect()
     try:
         server.wait_for_command(serialize(ListRequest()))
@@ -659,8 +655,8 @@ def test_select_lobby_rejects_invalid_name(server: MockHiveServer) -> None:
         network.close()
 
 
-def test_select_lobby_can_change_nick(server: MockHiveServer) -> None:
-    network = NetworkGame(server.host, server.port, "alice", None)
+def test_select_lobby_can_change_nick(server: FakeServer) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None, client=server.client)
     network.connect()
     try:
         server.wait_for_command(serialize(ListRequest()))
@@ -672,8 +668,8 @@ def test_select_lobby_can_change_nick(server: MockHiveServer) -> None:
         network.close()
 
 
-def test_select_lobby_rejects_invalid_nick(server: MockHiveServer) -> None:
-    network = NetworkGame(server.host, server.port, "alice", None)
+def test_select_lobby_rejects_invalid_nick(server: FakeServer) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None, client=server.client)
     network.connect()
     try:
         server.wait_for_command(serialize(ListRequest()))

@@ -6,13 +6,13 @@ from collections.abc import Callable, Iterator
 
 import hive_native
 import pytest
+from fakes import FakeServer
 from hive_client.app.controller import GameController
 from hive_client.app.network import NetworkGame
 from hive_client.domain.game import ORIGIN
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.moves import Move
 from hive_client.domain.pieces import Piece, PieceKind, Player
-from mock_server import MockHiveServer
 
 
 def seated(
@@ -49,14 +49,20 @@ def white_queen_and_black_ant() -> hive_native.Game:
 
 
 @pytest.fixture
-def server() -> Iterator[MockHiveServer]:
-    with MockHiveServer() as server:
+def server() -> Iterator[FakeServer]:
+    with FakeServer() as server:
         yield server
 
 
 @pytest.fixture
-def network(server: MockHiveServer) -> Iterator[NetworkGame]:
-    game = NetworkGame(server.host, server.port, "alice", "demo")
+def network(server: FakeServer) -> Iterator[NetworkGame]:
+    game = NetworkGame(
+        server.host,
+        server.port,
+        "alice",
+        "demo",
+        client=server.client,
+    )
     game.connect()
     server.wait_for_command(server.login_frame("alice", "demo"))
     yield game
