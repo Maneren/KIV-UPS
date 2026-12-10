@@ -154,10 +154,9 @@ TEST(BoardTest, SpiderMovesExactlyThreeSteps) {
   const auto moves = destinations(
     board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
   );
-  ASSERT_FALSE(moves.empty());
+  EXPECT_EQ(moves, (std::set<Coordinates>{{2, 1}, {3, -1}}));
   for (const auto &[p, q] : moves) {
-    const auto distance = hex_distance(tile(0, 0), tile(p, q));
-    EXPECT_LE(distance, 3);
+    EXPECT_EQ(hex_distance(tile(0, 0), tile(p, q)), 3);
     EXPECT_TRUE(board.is_empty(tile(p, q)));
   }
 }
