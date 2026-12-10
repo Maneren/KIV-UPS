@@ -1,7 +1,7 @@
 """Headless tests for mouse-to-intent routing (raylib is not imported)."""
 
 import hive_native
-from conftest import seated, top, white_queen_and_black_ant
+from helpers import seated, top, white_queen_and_black_ant
 from hive_client.app.controller import GameController
 from hive_client.domain.game import ORIGIN
 from hive_client.domain.geometry import TilePointer

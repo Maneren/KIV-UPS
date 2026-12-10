@@ -6,7 +6,7 @@ model are the UI-independent seam between game rules and rendering.
 """
 
 import hive_native
-from conftest import seated, top, white_queen_and_black_ant
+from helpers import seated, top, white_queen_and_black_ant
 from hive_client.app.view import Hint
 from hive_client.domain.game import ORIGIN
 from hive_client.domain.geometry import TilePointer

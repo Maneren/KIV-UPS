@@ -41,6 +41,7 @@ def test_real_socket_game_flow() -> None:
             server.wait_for_command(server.login_frame("alice", "demo"))
             server.send_message("HIVE START W 03bob")
             wait_for(network, lambda: network.session.state is ConnectionState.PLAYING)
+            server.wait_for_command("HIVE ACK")
 
             move = Move.place(ORIGIN, PieceKind.Queen)
             assert network.submit_move(move)
@@ -64,6 +65,7 @@ def test_real_socket_reconnect_resumes_game() -> None:
             server.wait_for_command(server.login_frame("alice", "demo"))
             server.send_message("HIVE START W 03bob")
             wait_for(network, lambda: network.session.state is ConnectionState.PLAYING)
+            server.wait_for_command("HIVE ACK")
 
             server.drop_connection()
             wait_for(

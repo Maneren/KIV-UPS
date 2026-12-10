@@ -67,21 +67,23 @@ class MockHiveServer:
             connection.close()
 
     def wait_for_command(self, expected: str, timeout: float = 2.0) -> None:
-        """Block until ``expected`` arrives, consuming frames in order."""
+        """Block until the next frame arrives and require it to be ``expected``."""
         deadline = time.monotonic() + timeout
         with self._condition:
-            while True:
-                for index in range(self._wait_cursor, len(self._frames)):
-                    if self._frames[index] == expected:
-                        self._wait_cursor = index + 1
-                        return
-
+            while self._wait_cursor >= len(self._frames):
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise AssertionError(
                         f"timed out waiting for {expected!r}; got {self._frames!r}"
                     )
                 self._condition.wait(remaining)
+
+            actual = self._frames[self._wait_cursor]
+            if actual != expected:
+                raise AssertionError(
+                    f"expected {expected!r}, got {actual!r}; frames={self._frames!r}"
+                )
+            self._wait_cursor += 1
 
     def send_message(self, line: str) -> None:
         """Send one frame, appending a newline when missing."""

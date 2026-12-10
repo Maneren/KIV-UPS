@@ -85,14 +85,18 @@ class FakeServer:
         return serialize(Login(nick=nick, lobby=lobby))
 
     def wait_for_command(self, expected: str) -> None:
-        """Assert that ``expected`` appears in the remaining command stream."""
-        for index in range(self._cursor, len(self.client.commands)):
-            if self.client.commands[index] == expected:
-                self._cursor = index + 1
-                return
-        raise AssertionError(
-            f"timed out waiting for {expected!r}; got {self.client.commands!r}"
-        )
+        """Assert the next recorded command is exactly ``expected``."""
+        if self._cursor >= len(self.client.commands):
+            raise AssertionError(
+                f"no command left; expected {expected!r}; got {self.client.commands!r}"
+            )
+        actual = self.client.commands[self._cursor]
+        if actual != expected:
+            raise AssertionError(
+                f"expected {expected!r}, got {actual!r}; "
+                f"frames={self.client.commands!r}"
+            )
+        self._cursor += 1
 
     def send_message(self, line: str) -> None:
         """Queue one frame for the client to read on its next poll."""

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-import hive_native
 import pytest
 from fakes import FakeServer
+from helpers import exhausted_white_game, scripted_moves
 from hive_client.app.network import RECONNECT_WINDOW, NetworkGame
 from hive_client.app.session import ConnectionState
 from hive_client.domain import (
@@ -23,15 +23,7 @@ from hive_client.wire.messages import Leave, ListRequest, Reconnect, Rematch
 
 ORIGIN = TilePointer(0, 0)
 
-SCRIPTED_GAME: tuple[Move, ...] = (
-    Move.place(ORIGIN, PieceKind.Queen),
-    Move.place(TilePointer(1, 0), PieceKind.Queen),
-    Move.place(TilePointer(-1, 0), PieceKind.Spider),
-    Move.place(TilePointer(2, 0), PieceKind.Ant),
-    Move.place(TilePointer(-1, 1), PieceKind.Spider),
-    Move.place(TilePointer(3, 0), PieceKind.Ant),
-    Move.place(TilePointer(-2, 0), PieceKind.Ant),
-)
+SCRIPTED_GAME = scripted_moves()
 
 
 def poll_until(
@@ -53,9 +45,10 @@ def start_game(
     colour: str = "W",
     nick: str = "bob",
 ) -> None:
-    """Send START and wait for the session to enter the playing state."""
+    """Send START, wait for the session to play, and consume the START ACK."""
     server.send_message(f"HIVE START {colour} {len(nick):02d}{nick}")
     poll_until(network, lambda: network.session.state is ConnectionState.PLAYING)
+    server.wait_for_command("HIVE ACK")
 
 
 def test_connect_sends_login(server: FakeServer, network: NetworkGame) -> None:
@@ -161,7 +154,8 @@ def test_ping_is_acked(server: FakeServer, network: NetworkGame) -> None:
 
 
 def test_start_is_acked(server: FakeServer, network: NetworkGame) -> None:
-    start_game(server, network, "B")
+    server.send_message("HIVE START B 03bob")
+    poll_until(network, lambda: network.session.state is ConnectionState.PLAYING)
 
     server.wait_for_command("HIVE ACK")
 
@@ -172,7 +166,6 @@ def acks(server: FakeServer) -> int:
 
 def test_remote_move_is_acked(server: FakeServer, network: NetworkGame) -> None:
     start_game(server, network, "B")
-    server.wait_for_command("HIVE ACK")  # the START acknowledgement
     before = acks(server)
 
     server.send_message("HIVE PLACE 0 0 Q")
@@ -182,7 +175,6 @@ def test_remote_move_is_acked(server: FakeServer, network: NetworkGame) -> None:
 
 def test_over_is_acked(server: FakeServer, network: NetworkGame) -> None:
     start_game(server, network, "W")
-    server.wait_for_command("HIVE ACK")  # the START acknowledgement
     before = acks(server)
 
     server.send_message("HIVE OVER B FORFEIT")
@@ -304,6 +296,7 @@ def test_rematch_vote_waits_for_opponent(
     start_game(server, network, "W")
     server.send_message("HIVE OVER W SURROUND")
     poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
+    server.wait_for_command("HIVE ACK")
 
     assert network.vote_rematch()
     server.wait_for_command(serialize(Rematch()))
@@ -359,6 +352,7 @@ def test_return_to_lobby_selector_after_finished_game(
     start_game(server, network, "W")
     server.send_message("HIVE OVER W SURROUND")
     poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
+    server.wait_for_command("HIVE ACK")
 
     assert network.return_to_lobby_selector()
     server.wait_for_command(serialize(Leave()))
@@ -378,6 +372,7 @@ def test_return_to_lobby_selector_after_error_reconnects(
     poll_until(network, lambda: network.session.state is ConnectionState.ERROR)
 
     assert network.return_to_lobby_selector()
+    server.wait_for_command(serialize(Leave()))
     server.wait_for_command(serialize(ListRequest()))
 
     assert network.session.state is ConnectionState.CHOOSING
@@ -400,7 +395,6 @@ def test_disconnect_reconnects_and_resumes_game(
     network: NetworkGame,
 ) -> None:
     start_game(server, network, "W")
-    server.wait_for_command("HIVE ACK")
 
     server.drop_connection()
     poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
@@ -510,7 +504,7 @@ def test_malformed_frame_sets_error(
 
 
 @pytest.mark.parametrize("colour", ["W", "B"])
-def test_scripted_game_reaches_white_win(
+def test_game_over_message_finishes_session(
     server: FakeServer,
     network: NetworkGame,
     colour: str,
@@ -531,6 +525,7 @@ def test_scripted_game_reaches_white_win(
                 network,
                 lambda: network.game.current_player is network.controller.local_player,
             )
+        server.wait_for_command("HIVE ACK")
 
     assert network.game.result is GameResult.ONGOING
     assert len(network.game.stacks()) == len(SCRIPTED_GAME)
@@ -540,39 +535,13 @@ def test_scripted_game_reaches_white_win(
     assert network.game.result is GameResult.WHITE_WINS
 
 
-_PIECE_ORDER = (
-    PieceKind.Queen,
-    PieceKind.Spider,
-    PieceKind.Spider,
-    PieceKind.Beetle,
-    PieceKind.Beetle,
-    PieceKind.Grasshopper,
-    PieceKind.Grasshopper,
-    PieceKind.Grasshopper,
-    PieceKind.Ant,
-    PieceKind.Ant,
-    PieceKind.Ant,
-)
-
-
-def _exhausted_white_game() -> hive_native.Game:
-    """Place every White piece, cover each with a Black one; White is stuck."""
-    game = hive_native.Game()
-    for index, kind in enumerate(_PIECE_ORDER):
-        tile = TilePointer(index * 2, 0)
-        game.apply(Move.place(tile, kind))
-        if index + 1 < len(_PIECE_ORDER):
-            game.apply(Move.place(tile, kind))
-    return game
-
-
 def test_local_move_passes_a_stuck_opponent(
     server: FakeServer,
     network: NetworkGame,
 ) -> None:
     """After Black's move, White has no legal action and the turn returns to Black."""
     start_game(server, network, "B")
-    network.controller.game = _exhausted_white_game()
+    network.controller.game = exhausted_white_game()
     move = Move.place(TilePointer(-1, 0), PieceKind.Ant)
 
     assert network.submit_move(move)

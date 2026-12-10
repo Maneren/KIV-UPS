@@ -10,10 +10,6 @@ def test_tile_pointer_str() -> None:
     assert str(ptr) == "(3, -1)"
 
 
-def test_tile_pointer_hash() -> None:
-    assert hash(TilePointer(1, 2)) == hash(TilePointer(1, 2))
-
-
 @st.composite
 def tile_pointer(draw: st.DrawFn) -> TilePointer:
     return TilePointer(draw(st.integers(-5, 5)), draw(st.integers(-5, 5)))

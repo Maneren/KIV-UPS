@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import cast
 
 import hive_native
 import pytest
+from helpers import scripted_moves
 from hive_client.domain import (
     GameResult,
     Move,
@@ -16,7 +16,6 @@ from hive_client.domain import (
     TilePointer,
 )
 from hive_client.domain.moves import MOVE, PLACE
-from hive_client.wire.codec import piece_kind_from_letter
 
 QUEEN = 0
 WHITE = 1
@@ -47,16 +46,7 @@ def test_opening_placement() -> None:
 
 def test_scripted_opening_matches_cpp_suite() -> None:
     """The shared placement corpus is accepted by the Python engine."""
-    corpus = Path(__file__).parents[2] / "fixtures" / "scripted_moves.txt"
-    lines = [
-        line
-        for line in corpus.read_text().splitlines()
-        if line and not line.startswith("#")
-    ]
-    moves = [
-        Move.place(TilePointer(int(p), int(q)), piece_kind_from_letter(kind))
-        for _, p, q, kind in (line.split() for line in lines)
-    ]
+    moves = scripted_moves()
 
     game = hive_native.Game()
     for move in moves:
