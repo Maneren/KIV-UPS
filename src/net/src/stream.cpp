@@ -135,6 +135,16 @@ error::result<void> TcpStream::write_all(std::span<const std::byte> buf) const {
   );
 }
 
+error::result<void>
+TcpStream::send_all(std::span<const std::byte> buf, int flags) const {
+  return pump_all(
+    buf,
+    [this, flags](auto chunk) { return send(chunk, flags); },
+    error::ErrorKind::WriteZero,
+    "failed to send all bytes"
+  );
+}
+
 error::result<TcpStream> TcpStream::try_clone() const {
   return sock.duplicate().transform([](Socket s) {
     return TcpStream(std::move(s));

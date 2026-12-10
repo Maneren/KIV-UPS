@@ -79,6 +79,8 @@ public:
   [[nodiscard]] error::result<void> read_exact(std::span<std::byte> buf) const;
   [[nodiscard]] error::result<void>
   write_all(std::span<const std::byte> buf) const;
+  [[nodiscard]] error::result<void>
+  send_all(std::span<const std::byte> buf, int flags = 0) const;
 
   [[nodiscard]] error::result<TcpStream> try_clone() const;
 
