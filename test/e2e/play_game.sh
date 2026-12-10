@@ -35,7 +35,7 @@ BINARY=$1
 (($# > 1)) && WHITE_FILE=$2
 (($# > 2)) && BLACK_FILE=$3
 
-command -v nc >/dev/null || die "netcat (nc) is required"
+command -v nc >/dev/null || exit 77
 
 cleanup() {
     if [[ "$CONNECTED" == 1 ]]; then
