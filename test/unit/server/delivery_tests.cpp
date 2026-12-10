@@ -1,65 +1,28 @@
+#include "fake_connection.hpp"
 #include <chrono>
-#include <expected>
 #include <gtest/gtest.h>
 #include <hive/types.hpp>
 #include <memory>
-#include <net/error.hpp>
 #include <proto/message.hpp>
 #include <server/clock.hpp>
-#include <server/connection.hpp>
 #include <server/connection_registry.hpp>
 #include <server/delivery.hpp>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <utils/serde.hpp>
 #include <variant>
 #include <vector>
 
 namespace {
 
-class Seat : public server::Connection {
-public:
-  explicit Seat(std::string name, bool fails = false)
-      : name_(std::move(name)), fails_(fails) {}
-
-  [[nodiscard]] std::string_view name() const override { return name_; }
-
-  net::error::result<void> send(std::string_view frame) override {
-    if (fails_) {
-      return std::unexpected(net::error::Os{});
-    }
-    auto message = serde::deserialize<proto::Message>(frame);
-    if (!message) {
-      return std::unexpected(net::error::Os{});
-    }
-    messages.push_back(std::move(*message));
-    return {};
-  }
-
-  std::generator<server::IncomingFrame>
-  frames(std::size_t /*max_size*/) override {
-    co_return;
-  }
-
-  void close() override { closed = true; }
-
-  std::vector<proto::Message> messages;
-  bool closed = false;
-
-  std::string name_;
-  bool fails_;
-};
-
 using server::deliver;
 using server::watchdog::ConnectionRegistry;
+using test_support::FakeConnectionPtr;
+using test_support::make_connection;
 
 } // namespace
 
 TEST(DeliveryTest, FailingRecipientDoesNotAbortTheBatch) {
   ConnectionRegistry acks;
-  const auto failing = std::make_shared<Seat>("failing", true);
-  const auto healthy = std::make_shared<Seat>("healthy");
+  const auto failing = make_connection("failing", true);
+  const auto healthy = make_connection("healthy");
 
   deliver(
     acks,
@@ -83,13 +46,14 @@ TEST(DeliveryTest, FailingRecipientDoesNotAbortTheBatch) {
   );
 
   EXPECT_TRUE(failing->closed);
-  ASSERT_EQ(healthy->messages.size(), 1);
-  EXPECT_TRUE(std::holds_alternative<proto::Place>(healthy->messages.front()));
+  const auto received = healthy->sent_messages();
+  ASSERT_EQ(received.size(), 1);
+  EXPECT_TRUE(std::holds_alternative<proto::Place>(received.front()));
 }
 
 TEST(DeliveryTest, FailedRecipientIsDroppedFromAckTracking) {
   ConnectionRegistry acks;
-  const auto failing = std::make_shared<Seat>("failing", true);
+  const auto failing = make_connection("failing", true);
 
   deliver(acks, {{.recipient = failing, .message = proto::Ping{}}});
   (void)acks.check_and_mark_afk(
@@ -100,9 +64,39 @@ TEST(DeliveryTest, FailedRecipientIsDroppedFromAckTracking) {
   EXPECT_FALSE(acks.is_afk(*failing));
 }
 
+TEST(DeliveryTest, AckRequiredMessagesAreTracked) {
+  ConnectionRegistry acks;
+  const auto healthy = make_connection();
+
+  deliver(acks, {{.recipient = healthy, .message = proto::Ping{}}});
+
+  EXPECT_FALSE(acks.is_afk(*healthy));
+  const auto overdue = acks.check_and_mark_afk(
+    server::Clock::now() + ConnectionRegistry::ACK_TIMEOUT +
+    std::chrono::seconds(1)
+  );
+  ASSERT_EQ(overdue.size(), 1);
+  EXPECT_EQ(overdue.front(), healthy);
+  EXPECT_TRUE(acks.is_afk(*healthy));
+}
+
+TEST(DeliveryTest, AckClearsTracking) {
+  ConnectionRegistry acks;
+  const auto healthy = make_connection();
+
+  deliver(acks, {{.recipient = healthy, .message = proto::Ping{}}});
+  acks.acknowledge(*healthy);
+  (void)acks.check_and_mark_afk(
+    server::Clock::now() + ConnectionRegistry::ACK_TIMEOUT +
+    std::chrono::seconds(1)
+  );
+
+  EXPECT_FALSE(acks.is_afk(*healthy));
+}
+
 TEST(DeliveryTest, MessagesWithoutAckRequirementAreNotTracked) {
   ConnectionRegistry acks;
-  const auto healthy = std::make_shared<Seat>("healthy");
+  const auto healthy = make_connection();
 
   deliver(
     acks,

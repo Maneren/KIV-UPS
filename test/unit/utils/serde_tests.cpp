@@ -77,19 +77,19 @@ TEST_F(SerdeTest, SerializationContextConstruction) {
 
 TEST_F(SerdeTest, SerializationContextMoveSemantics) {
   std::string output;
-  const auto inserter = std::back_inserter(output);
-  SerializationContext ctx1(inserter);
-
-  // Test move constructor
+  SerializationContext ctx1(std::back_inserter(output));
   SerializationContext ctx2 = std::move(ctx1);
-  EXPECT_NO_THROW((void)ctx2.out());
 
-  // Test move assignment
-  std::string output2;
-  const auto inserter2 = std::back_inserter(output2);
-  SerializationContext ctx3(inserter2);
+  *ctx2.out() = 'a';
+  EXPECT_EQ(output, "a");
+
+  std::string later;
+  SerializationContext ctx3(std::back_inserter(later));
   ctx3 = std::move(ctx2);
-  EXPECT_NO_THROW((void)ctx3.out());
+
+  *ctx3.out() = 'b';
+  EXPECT_EQ(output, "ab");
+  EXPECT_TRUE(later.empty());
 }
 
 // ===== AssertPrefix Edge Cases =====
