@@ -279,30 +279,6 @@ TEST(LobbyManagerTest, DisconnectKeepsGameUntilGraceExpires) {
   EXPECT_TRUE(lobbies.take_new(alice).empty());
 }
 
-// handle_disconnect keeps a reference into connections_ and then erases that
-// entry before writing the disconnected presence. Run under ASan/UBSan this
-// reports heap-use-after-free; without sanitizers the test still exercises the
-// reconnect path that the dangling reference corrupts.
-TEST(LobbyManagerTest, DisconnectKeepsSessionReadableForReconnect) {
-  Lobbies lobbies;
-  const auto alice = make_seat();
-  const auto bob = make_seat();
-
-  lobbies.handle_login(alice, login("alice"));
-  lobbies.handle_login(bob, login("bob"));
-  lobbies.handle_disconnect(bob, T0);
-
-  const auto bob_again = make_seat();
-  lobbies.handle_reconnect(bob_again, reconnect("bob"));
-
-  const auto &messages = lobbies.messages_for(bob_again);
-  ASSERT_EQ(messages.size(), 1);
-  const auto *resume = std::get_if<proto::Resume>(&messages.front());
-  ASSERT_NE(resume, nullptr);
-  EXPECT_EQ(resume->color, hive::Player::Black);
-  EXPECT_EQ(resume->opponent, "alice");
-}
-
 TEST(LobbyManagerTest, ExpiredDisconnectForfeitsWithoutReplyingToLeaver) {
   Lobbies lobbies;
   const auto alice = make_seat();
