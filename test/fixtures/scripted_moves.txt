@@ -1,0 +1,10 @@
+# Scripted placement opening shared by the C++ and Python game tests.
+# Format: P <p> <q> <piece>, one placement per line.
+# Lines starting with '#' and blank lines are ignored.
+P 0 0 Q
+P 1 0 Q
+P -1 0 S
+P 2 0 A
+P -1 1 S
+P 3 0 A
+P -2 0 A

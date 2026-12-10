@@ -2,10 +2,16 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <hive/board.hpp>
 #include <hive/game.hpp>
 #include <hive/types.hpp>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -18,6 +24,52 @@ using test_support::place;
 using test_support::surrounded_queen_board;
 using test_support::tile;
 using test_support::turn_counts;
+
+PieceKind piece_kind(std::string_view letter) {
+  constexpr std::pair<std::string_view, PieceKind> TABLE[] = {
+    {"Q", PieceKind::Queen},
+    {"S", PieceKind::Spider},
+    {"B", PieceKind::Beetle},
+    {"G", PieceKind::Grasshopper},
+    {"A", PieceKind::Ant},
+  };
+  for (const auto &[name, kind] : TABLE) {
+    if (name == letter) {
+      return kind;
+    }
+  }
+  throw std::invalid_argument{"unknown piece letter in scripted moves"};
+}
+
+// Shared with the Python suite via test/fixtures/scripted_moves.txt.
+std::vector<Move> load_scripted_moves() {
+  const auto path = std::filesystem::path{TEST_FIXTURES_DIR} /
+                    "scripted_moves.txt";
+  std::ifstream file{path};
+  if (!file.is_open()) {
+    throw std::runtime_error{"cannot open scripted move corpus"};
+  }
+
+  std::vector<Move> moves;
+  std::string line;
+  while (std::getline(file, line)) {
+    if (line.empty() || line.starts_with('#')) {
+      continue;
+    }
+
+    std::istringstream fields{line};
+    char op{};
+    Coordinate p{};
+    Coordinate q{};
+    std::string piece;
+    fields >> op >> p >> q >> piece;
+    if (op != 'P') {
+      throw std::runtime_error{"unsupported scripted move kind"};
+    }
+    moves.push_back(place(p, q, piece_kind(piece)));
+  }
+  return moves;
+}
 
 } // namespace
 
@@ -108,23 +160,16 @@ TEST(GameTest, QueenMustBePlacedByFourthTurn) {
 
 TEST(GameTest, ScriptedPlacementSequenceFollowsRules) {
   Game game;
-  const std::array<std::pair<TilePointer, PieceKind>, 7> moves{
-    {
-      {tile(0, 0), PieceKind::Queen},
-      {tile(1, 0), PieceKind::Queen},
-      {tile(-1, 0), PieceKind::Spider},
-      {tile(2, 0), PieceKind::Ant},
-      {tile(-1, 1), PieceKind::Spider},
-      {tile(3, 0), PieceKind::Ant},
-      {tile(-2, 0), PieceKind::Ant},
-    },
-  };
+  const auto moves = load_scripted_moves();
+  ASSERT_FALSE(moves.empty());
 
-  for (const auto &[ptr, kind] : moves) {
-    EXPECT_TRUE(game.submit(place(ptr.p, ptr.q, kind)));
+  for (const auto &move : moves) {
+    EXPECT_TRUE(game.submit(move));
   }
 
   EXPECT_FALSE(game.is_over());
+  EXPECT_EQ(game.current_player(), Player::Black);
+  EXPECT_EQ(game.board().stacks().size(), moves.size());
 }
 
 TEST(GameTest, MovingLastPieceSurroundsEnemyQueen) {
