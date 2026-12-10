@@ -25,6 +25,13 @@ class HiveClient:
         self._sock: socket.socket | None = None
         self._buffer = ""
 
+    @classmethod
+    def from_socket(cls, sock: socket.socket) -> HiveClient:
+        """Build a client around an already established socket."""
+        client = cls("", 0)
+        client._sock = sock
+        return client
+
     def connect(self, timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
         """Open a TCP connection to the server, replacing any stale socket."""
         self.close()

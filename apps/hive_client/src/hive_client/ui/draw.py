@@ -1,7 +1,6 @@
 """Shape and piece drawing primitives for the raylib UI."""
 
 from __future__ import annotations
-from hive_client.domain import Player
 
 from pyray import (
     Color,
