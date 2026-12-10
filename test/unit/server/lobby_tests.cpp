@@ -1,3 +1,5 @@
+#include "fake_connection.hpp"
+#include "hive_fixtures.hpp"
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -15,31 +17,14 @@
 
 namespace {
 
-// Identity only: the lobby reports deliveries instead of sending them.
-class Seat : public server::Connection {
-public:
-  [[nodiscard]] std::string_view name() const override { return "seat"; }
-
-  net::error::result<void> send(std::string_view /*frame*/) override {
-    return {};
-  }
-  void close() override { closed = true; }
-
-  std::generator<server::IncomingFrame>
-  frames(std::size_t /*max_size*/) override {
-    co_return;
-  }
-
-  bool closed = false;
-};
-
-using SeatPtr = std::shared_ptr<Seat>;
+using Seat = test_support::FakeConnection;
+using SeatPtr = test_support::FakeConnectionPtr;
 using TimePoint = server::TimePoint;
 
 const TimePoint T0{};
 constexpr auto GRACE = server::LobbyManager::RECONNECT_GRACE;
 
-SeatPtr make_seat() { return std::make_shared<Seat>(); }
+SeatPtr make_seat() { return test_support::make_connection(); }
 
 // Records every delivery the lobby requests, so tests can inspect what each
 // seat would receive.
@@ -650,33 +635,8 @@ struct Table {
   }
 };
 
-// Black's queen is ringed by five white pieces; the white Beetle on (2, -1)
-// steps onto the last free neighbour and surrounds it.
-hive::Game surround_ready_game() {
-  hive::Board board;
-  board.apply_move(
-    hive::make_placement({0, 0}, hive::PieceKind::Queen), hive::Player::Black
-  );
-  board.apply_move(
-    hive::make_placement({1, 0}, hive::PieceKind::Queen), hive::Player::White
-  );
-  board.apply_move(
-    hive::make_placement({0, 1}, hive::PieceKind::Ant), hive::Player::White
-  );
-  board.apply_move(
-    hive::make_placement({-1, 1}, hive::PieceKind::Ant), hive::Player::White
-  );
-  board.apply_move(
-    hive::make_placement({-1, 0}, hive::PieceKind::Spider), hive::Player::White
-  );
-  board.apply_move(
-    hive::make_placement({0, -1}, hive::PieceKind::Beetle), hive::Player::White
-  );
-  board.apply_move(
-    hive::make_placement({2, -1}, hive::PieceKind::Beetle), hive::Player::White
-  );
-  return hive::Game(board, hive::Player::White);
-}
+using test_support::surround_ready_game;
+using test_support::white_stuck_game;
 
 void surround_black_queen(Table &table) {
   table.lobbies.handle_move(
@@ -839,44 +799,6 @@ TEST(LobbyPlayTest, RematchAfterLeavingIsRejected) {
   );
 }
 
-namespace {
-
-// White has placed its whole supply and every white piece is covered by a
-// black one, so after Black's next move White has no legal action and must
-// pass.
-hive::Game white_stuck_game() {
-  constexpr std::array<hive::PieceKind, 11> kinds{
-    hive::PieceKind::Queen,
-    hive::PieceKind::Grasshopper,
-    hive::PieceKind::Grasshopper,
-    hive::PieceKind::Grasshopper,
-    hive::PieceKind::Beetle,
-    hive::PieceKind::Beetle,
-    hive::PieceKind::Spider,
-    hive::PieceKind::Spider,
-    hive::PieceKind::Ant,
-    hive::PieceKind::Ant,
-    hive::PieceKind::Ant,
-  };
-  hive::Board board;
-  for (std::size_t i = 0; i < kinds.size(); ++i) {
-    const hive::TilePointer tile{
-      .p = static_cast<hive::Coordinate>(i * 2), .q = 0
-    };
-    board.apply_move(
-      hive::make_placement(tile, kinds.at(i)), hive::Player::White
-    );
-    if (i + 1 < kinds.size()) {
-      board.apply_move(
-        hive::make_placement(tile, kinds.at(i)), hive::Player::Black
-      );
-    }
-  }
-  return hive::Game(board, hive::Player::Black);
-}
-
-} // namespace
-
 TEST(LobbyPlayTest, StuckPlayerPassesAfterOpponentMove) {
   Lobbies lobbies{[] { return white_stuck_game(); }};
   const auto white = make_seat();
@@ -887,12 +809,22 @@ TEST(LobbyPlayTest, StuckPlayerPassesAfterOpponentMove) {
   lobbies.handle_place(
     black, proto::Place{.pos = {-1, 0}, .piece = hive::PieceKind::Ant}
   );
+
+  // White is stuck, so the server automatically passes back to Black.
   lobbies.handle_place(
     white, proto::Place{.pos = {-2, 0}, .piece = hive::PieceKind::Ant}
   );
-
   EXPECT_EQ(
     lobbies.messages_for(white).back(),
+    rejection(proto::RejectCode::NotYourTurn)
+  );
+
+  // Black's turn continued; the rejection is about the move, not the turn.
+  lobbies.handle_place(
+    black, proto::Place{.pos = {-2, 0}, .piece = hive::PieceKind::Ant}
+  );
+  EXPECT_NE(
+    lobbies.messages_for(black).back(),
     rejection(proto::RejectCode::NotYourTurn)
   );
 }

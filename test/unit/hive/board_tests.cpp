@@ -1,3 +1,5 @@
+#include "hive_fixtures.hpp"
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <hive/board.hpp>
 #include <hive/errors.hpp>
@@ -10,24 +12,10 @@
 namespace {
 
 using namespace hive;
-
-constexpr TilePointer tile(Coordinate p, Coordinate q) {
-  return {.p = p, .q = q};
-}
-
-Move place(Coordinate p, Coordinate q, PieceKind kind) {
-  return make_placement(tile(p, q), kind);
-}
-
-Move move(
-  Coordinate from_p,
-  Coordinate from_q,
-  Coordinate to_p,
-  Coordinate to_q,
-  PieceKind kind
-) {
-  return make_move(tile(from_p, from_q), tile(to_p, to_q), kind);
-}
+using test_support::hex_distance;
+using test_support::move;
+using test_support::place;
+using test_support::tile;
 
 using Coordinates = std::pair<Coordinate, Coordinate>;
 
@@ -130,7 +118,11 @@ TEST(BoardTest, QueenCanMoveOneStep) {
   const auto moves = destinations(
     board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
   );
-  EXPECT_FALSE(moves.empty());
+  ASSERT_FALSE(moves.empty());
+  for (const auto &[p, q] : moves) {
+    EXPECT_EQ(hex_distance(tile(0, 0), tile(p, q)), 1);
+    EXPECT_TRUE(board.is_empty(tile(p, q)));
+  }
 }
 
 TEST(BoardTest, AntCanMoveManySteps) {
@@ -142,7 +134,15 @@ TEST(BoardTest, AntCanMoveManySteps) {
   const auto moves = destinations(
     board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
   );
-  EXPECT_FALSE(moves.empty());
+  ASSERT_FALSE(moves.empty());
+  EXPECT_TRUE(std::ranges::any_of(moves, [&](const auto &destination) {
+    return hex_distance(
+             tile(0, 0), tile(destination.first, destination.second)
+           ) > 1;
+  }));
+  for (const auto &[p, q] : moves) {
+    EXPECT_TRUE(board.is_empty(tile(p, q)));
+  }
 }
 
 TEST(BoardTest, SpiderMovesExactlyThreeSteps) {
@@ -154,7 +154,12 @@ TEST(BoardTest, SpiderMovesExactlyThreeSteps) {
   const auto moves = destinations(
     board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
   );
-  EXPECT_FALSE(moves.empty());
+  ASSERT_FALSE(moves.empty());
+  for (const auto &[p, q] : moves) {
+    const auto distance = hex_distance(tile(0, 0), tile(p, q));
+    EXPECT_LE(distance, 3);
+    EXPECT_TRUE(board.is_empty(tile(p, q)));
+  }
 }
 
 TEST(BoardTest, GrasshopperJumpsOverPieces) {
@@ -167,7 +172,7 @@ TEST(BoardTest, GrasshopperJumpsOverPieces) {
   const auto moves = destinations(
     board.moves_for_piece(tile(0, 0), board.get_top(tile(0, 0)))
   );
-  EXPECT_TRUE(moves.contains(Coordinates{4, 0}));
+  EXPECT_EQ(moves, (std::set<Coordinates>{{4, 0}}));
 }
 
 TEST(BoardTest, BeetleMovesOntoNeighbor) {

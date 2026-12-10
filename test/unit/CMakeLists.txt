@@ -10,6 +10,7 @@ foreach(DIR ${TEST_DIRS})
             ${DIR_NAME}_tests
             SOURCES ${TEST_SOURCES}
             DEPENDS ${DIR_NAME}
+            INCLUDE_DIRS ${CMAKE_SOURCE_DIR}/test/support
             CXX_STD 23
         )
         list(APPEND TEST_TARGETS ${DIR_NAME}_tests)

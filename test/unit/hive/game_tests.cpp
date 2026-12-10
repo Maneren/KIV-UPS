@@ -1,3 +1,4 @@
+#include "hive_fixtures.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -12,45 +13,11 @@
 namespace {
 
 using namespace hive;
-
-constexpr TilePointer tile(Coordinate p, Coordinate q) {
-  return {.p = p, .q = q};
-}
-
-Move place(Coordinate p, Coordinate q, PieceKind kind) {
-  return make_placement(tile(p, q), kind);
-}
-
-constexpr std::array<TilePointer, 6> NEIGHBORS{
-  tile(1, 0),
-  tile(0, 1),
-  tile(-1, 1),
-  tile(-1, 0),
-  tile(0, -1),
-  tile(1, -1),
-};
-
-Board surrounded_queen_board(Player queen_owner) {
-  Board board;
-  board.apply_move(place(0, 0, PieceKind::Queen), queen_owner);
-
-  const std::array<PieceKind, 6> kinds{
-    PieceKind::Ant,
-    PieceKind::Ant,
-    PieceKind::Spider,
-    PieceKind::Spider,
-    PieceKind::Beetle,
-    PieceKind::Beetle,
-  };
-  const auto other = queen_owner == Player::White ? Player::Black
-                                                  : Player::White;
-
-  for (std::size_t i = 0; i < NEIGHBORS.size(); ++i) {
-    board.apply_move(make_placement(NEIGHBORS.at(i), kinds.at(i)), other);
-  }
-
-  return board;
-}
+using test_support::NEIGHBORS;
+using test_support::place;
+using test_support::surrounded_queen_board;
+using test_support::tile;
+using test_support::turn_counts;
 
 } // namespace
 
@@ -229,7 +196,7 @@ TEST(GameTest, FromSnapshotRestoresBoardAndMetadata) {
       .board = std::move(board),
       .current = Player::White,
       .result = GameResult::BlackWins,
-      .turns = {2, 3},
+      .turns = turn_counts(3, 2),
     }
   );
 
@@ -247,7 +214,7 @@ TEST(GameTest, FromSnapshotRestoresTurnLimit) {
       .board = Board{},
       .current = Player::White,
       .result = GameResult::Ongoing,
-      .turns = {2, 3},
+      .turns = turn_counts(3, 2),
     }
   );
 
@@ -280,9 +247,14 @@ TEST(GameTest, LegalMovesAreSortedAndStable) {
 
   const auto first = game.legal_moves();
   const auto second = game.legal_moves();
+  const auto supply = game.board().remaining(Player::Black);
+  const auto available_kinds = static_cast<std::size_t>(std::ranges::count_if(
+    supply, [](const auto &entry) { return entry.second > 0; }
+  ));
 
   EXPECT_EQ(first, second);
-  EXPECT_EQ(first.size(), NEIGHBORS.size() * 5);
+  EXPECT_TRUE(std::ranges::is_sorted(first));
+  EXPECT_EQ(first.size(), NEIGHBORS.size() * available_kinds);
   EXPECT_TRUE(std::ranges::all_of(first, [](const Move &move) {
     return std::holds_alternative<PlacePiece>(move);
   }));
@@ -340,30 +312,7 @@ TEST(GameTest, PassIfStuckWhenLegalMovesExist) {
 }
 
 TEST(GameTest, PassIfStuckSwitchesPlayer) {
-  Board board;
-  constexpr std::array<PieceKind, 11> KINDS{
-    PieceKind::Queen,
-    PieceKind::Grasshopper,
-    PieceKind::Grasshopper,
-    PieceKind::Grasshopper,
-    PieceKind::Beetle,
-    PieceKind::Beetle,
-    PieceKind::Spider,
-    PieceKind::Spider,
-    PieceKind::Ant,
-    PieceKind::Ant,
-    PieceKind::Ant,
-  };
-
-  // Exhaust White's supply and cover every white piece with a black one, so
-  // White has neither placements nor movable tiles left.
-  for (std::size_t i = 0; i < KINDS.size(); ++i) {
-    const auto ptr = tile(static_cast<Coordinate>(i * 2), 0);
-    board.apply_move(place(ptr.p, ptr.q, KINDS.at(i)), Player::White);
-    board.apply_move(place(ptr.p, ptr.q, KINDS.at(i)), Player::Black);
-  }
-
-  Game game(board, Player::White);
+  Game game{test_support::covered_white_board(true), Player::White};
   ASSERT_FALSE(game.is_over());
   ASSERT_FALSE(game.has_legal_move());
 
