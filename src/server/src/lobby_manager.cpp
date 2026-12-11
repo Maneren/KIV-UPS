@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstddef>
 #include <hive/game.hpp>
 #include <hive/types.hpp>
 #include <iterator>
@@ -75,7 +76,10 @@ Deliveries LobbyManager::handle_login(
     return reject(client, proto::RejectCode::BadState);
   }
 
-  if (existing == lobbies_.end() && lobbies_.size() >= proto::MAX_LOBBY_COUNT) {
+  if (
+    session_count() >= player_count_limit_ ||
+    (existing == lobbies_.end() && lobbies_.size() >= lobby_count_limit_)
+  ) {
     return reject(client, proto::RejectCode::BadState);
   }
 
@@ -620,6 +624,14 @@ Session *LobbyManager::find_session(std::string_view nick) {
     }
   }
   return nullptr;
+}
+
+std::size_t LobbyManager::session_count() const {
+  return std::ranges::fold_left(
+    lobbies_, std::size_t{0}, [](std::size_t count, const auto &entry) {
+      return count + entry.second.size();
+    }
+  );
 }
 
 } // namespace server

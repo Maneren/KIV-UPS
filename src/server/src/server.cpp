@@ -18,12 +18,10 @@
 #include <server/server.hpp>
 #include <server/socket_connection.hpp>
 #include <stop_token>
-#include <string>
 #include <thread>
 #include <utility>
 #include <utils/match.hpp>
 #include <utils/serde.hpp>
-#include <variant>
 #include <vector>
 
 namespace server {

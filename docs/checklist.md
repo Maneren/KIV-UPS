@@ -37,8 +37,8 @@ Status: `[x]` done, `[/]` partial, `[ ]` missing.
 ## Server
 
 - [x] **RED — serves several rooms in parallel without interference** — per-client worker threads and per-lobby game state.
-- [ ] **BLUE — room limit configurable at startup/config** — hardcoded to `proto::MAX_LOBBY_COUNT` (99).
-- [ ] **BLUE — total player limit configurable** — no total-player limit.
+- [x] **BLUE — room limit configurable at startup/config** — `--max-lobbies N`, defaults to `proto::MAX_LOBBY_COUNT` (99).
+- [x] **BLUE — total player limit configurable** — `--max-players N`, unlimited by default.
 - [x] **ORANGE — IP and port configurable, not hardcoded** — single `[address]` argument, e.g. `127.0.0.1:10000`.
 
 ## Client

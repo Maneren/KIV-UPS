@@ -26,6 +26,9 @@ public:
 
   void run();
 
+  LobbyManager &lobbies() { return lobbies_; }
+  const LobbyManager &lobbies() const { return lobbies_; }
+
 private:
   struct Worker {
     std::jthread thread;

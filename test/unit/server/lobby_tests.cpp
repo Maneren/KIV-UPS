@@ -85,6 +85,14 @@ public:
 
   void handle_list(const SeatPtr &seat) { record(manager_.handle_list(seat)); }
 
+  void set_player_count_limit(std::size_t limit) {
+    manager_.set_player_count_limit(limit);
+  }
+
+  void set_lobby_count_limit(std::size_t limit) {
+    manager_.set_lobby_count_limit(limit);
+  }
+
   [[nodiscard]] std::vector<proto::Message>
   messages_for(const SeatPtr &seat) const {
     std::vector<proto::Message> out;
@@ -602,6 +610,66 @@ TEST(LobbyManagerTest, RejectedLoginDoesNotReserveNickOrConnection) {
   lobbies.handle_login(retry, login("overflow", "overflow"));
 
   EXPECT_EQ(lobbies.messages_for(retry), std::vector{waiting()});
+}
+
+TEST(LobbyManagerTest, PlayerLimitRejectsLoginBeyondConfiguredTotal) {
+  Lobbies lobbies;
+  lobbies.set_player_count_limit(2);
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+  const auto carol = make_seat();
+
+  lobbies.handle_login(alice, login("alice", "alpha"));
+  lobbies.handle_login(bob, login("bob", "beta"));
+  lobbies.handle_login(carol, login("carol", "gamma"));
+
+  EXPECT_EQ(
+    lobbies.messages_for(carol),
+    std::vector{rejection(proto::RejectCode::BadState)}
+  );
+}
+
+TEST(LobbyManagerTest, PlayerLimitAppliesToJoiningExistingLobby) {
+  Lobbies lobbies;
+  lobbies.set_player_count_limit(1);
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+
+  EXPECT_EQ(
+    lobbies.messages_for(bob),
+    std::vector{rejection(proto::RejectCode::BadState)}
+  );
+}
+
+TEST(LobbyManagerTest, LeavingFreesPlayerSlotUnderLimit) {
+  Lobbies lobbies;
+  lobbies.set_player_count_limit(1);
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_leave(alice);
+  lobbies.handle_login(bob, login("bob"));
+
+  EXPECT_EQ(lobbies.messages_for(bob), std::vector{waiting()});
+}
+
+TEST(LobbyManagerTest, LobbyLimitRejectsNewLobby) {
+  Lobbies lobbies;
+  lobbies.set_lobby_count_limit(1);
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice", "alpha"));
+  lobbies.handle_login(bob, login("bob", "beta"));
+
+  EXPECT_EQ(
+    lobbies.messages_for(bob),
+    std::vector{rejection(proto::RejectCode::BadState)}
+  );
 }
 
 TEST(LobbyManagerTest, ListWithoutLobbiesReturnsEmptyListing) {

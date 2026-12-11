@@ -4,17 +4,23 @@
 #include <exception>
 #include <net/listener.hpp>
 #include <net/socket_addr.hpp>
+#include <optional>
+#include <proto/message.hpp>
 #include <server/log.hpp>
 #include <server/server.hpp>
 #include <span>
 #include <spdlog/spdlog.h>
 #include <string>
 #include <utility>
+#include <utils/parse.hpp>
 
 namespace {
 
 int run(const int argc, const char *const *argv) {
-  const auto args = cli::Parser().parse(argc, argv);
+  const auto args = cli::Parser()
+                      .long_option("max-players")
+                      .long_option("max-lobbies")
+                      .parse(argc, argv);
 
   if (!args) {
     server::log::error("Invalid arguments: {}", args.error().what());
@@ -24,8 +30,39 @@ int run(const int argc, const char *const *argv) {
   const auto positional = args->positional();
 
   if (positional.size() >= 2) {
-    server::log::error("Usage: {} [address]", args->executable_name());
+    server::log::error(
+      "Usage: {} [--max-players N] [--max-lobbies N] [address]",
+      args->executable_name()
+    );
     return EXIT_FAILURE;
+  }
+
+  const auto max_players_arg = args->get_value("max-players");
+  const auto max_lobbies_arg = args->get_value("max-lobbies");
+
+  std::optional<std::size_t> max_players;
+  std::optional<std::size_t> max_lobbies;
+
+  if (max_players_arg) {
+    max_players = utils::parse_number<std::size_t>(*max_players_arg);
+    if (!max_players) {
+      server::log::error("Invalid max players argument: {}", *max_players_arg);
+      return EXIT_FAILURE;
+    }
+  }
+
+  if (max_lobbies_arg) {
+    max_lobbies = utils::parse_number<std::size_t>(*max_lobbies_arg);
+    if (!max_lobbies) {
+      server::log::error("Invalid max lobbies argument: {}", *max_lobbies_arg);
+      return EXIT_FAILURE;
+    }
+    if (*max_lobbies > proto::MAX_LOBBY_COUNT) {
+      server::log::error(
+        "Max lobbies cannot exceed {}", proto::MAX_LOBBY_COUNT
+      );
+      return EXIT_FAILURE;
+    }
   }
 
   const std::string addr_str = positional.empty() ? "[::]:8080"
@@ -47,6 +84,19 @@ int run(const int argc, const char *const *argv) {
   server::log::info("Listening on {}", *address);
 
   server::Server server{std::move(*listener)};
+
+  auto &lobbies = server.lobbies();
+
+  if (max_players) {
+    lobbies.set_player_count_limit(*max_players);
+    server::log::info("Max players: {}", *max_players);
+  }
+
+  if (max_lobbies) {
+    lobbies.set_lobby_count_limit(*max_lobbies);
+    server::log::info("Max lobbies: {}", *max_lobbies);
+  }
+
   server.run();
   return EXIT_SUCCESS;
 }

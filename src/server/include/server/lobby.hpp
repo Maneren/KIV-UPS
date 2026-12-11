@@ -5,6 +5,7 @@
 #include <functional>
 #include <hive/game.hpp>
 #include <hive/types.hpp>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -79,6 +80,18 @@ public:
 
   explicit LobbyManager(GameFactory make_game = [] { return hive::Game{}; });
 
+  void set_player_count_limit(std::size_t limit) {
+    player_count_limit_ = limit;
+  }
+  void set_lobby_count_limit(std::size_t limit) { lobby_count_limit_ = limit; }
+
+  [[nodiscard]] std::size_t player_count_limit() const noexcept {
+    return player_count_limit_;
+  }
+  [[nodiscard]] std::size_t lobby_count_limit() const noexcept {
+    return lobby_count_limit_;
+  }
+
   [[nodiscard]] watchdog::ConnectionRegistry &registry() noexcept {
     return registry_;
   }
@@ -130,11 +143,15 @@ private:
   void remove_waiting(const Session &session, LobbyMap::iterator lobby_it);
   void close_lobby(LobbyMap::iterator lobby_it);
   [[nodiscard]] Session *find_session(std::string_view nick);
+  [[nodiscard]] std::size_t session_count() const;
 
   std::mutex mutex_;
   GameFactory make_game_;
   watchdog::ConnectionRegistry registry_;
   LobbyMap lobbies_;
+
+  std::size_t player_count_limit_ = std::numeric_limits<std::size_t>::max();
+  std::size_t lobby_count_limit_ = proto::MAX_LOBBY_COUNT;
 };
 
 } // namespace server
