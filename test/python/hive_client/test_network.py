@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 
 import pytest
@@ -501,6 +502,78 @@ def test_malformed_frame_sets_error(
     poll_until(network, lambda: network.session.state is ConnectionState.ERROR)
 
     assert network.session.error is not None
+
+
+def test_malformed_frame_disconnects(
+    server: FakeServer,
+    network: NetworkGame,
+) -> None:
+    server.send_message("BOGUS ACK")
+
+    poll_until(network, lambda: network.session.state is ConnectionState.ERROR)
+
+    assert not server.client.connected
+
+
+def test_move_outside_playing_state_is_rejected(
+    server: FakeServer,
+    network: NetworkGame,
+) -> None:
+    server.send_message("HIVE PLACE 0 0 Q")
+
+    poll_until(network, lambda: network.session.state is ConnectionState.ERROR)
+
+    assert network.game.stacks() == []
+
+
+def test_opponent_outage_is_shown_in_status(
+    server: FakeServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+
+    server.send_message("HIVE OPPONENT AWAY")
+    poll_until(
+        network,
+        lambda: "unavailable" in status_line(network.session_status()).lower(),
+    )
+    assert network.session.state is ConnectionState.PLAYING
+
+    server.send_message("HIVE OPPONENT BACK")
+    poll_until(
+        network,
+        lambda: "unavailable" not in status_line(network.session_status()).lower(),
+    )
+
+
+def test_session_events_are_logged(
+    server: FakeServer,
+    network: NetworkGame,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.INFO, logger="hive_client"):
+        start_game(server, network, "W")
+        server.send_message("HIVE OVER W SURROUND")
+        poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
+
+    records = [r for r in caplog.records if r.name.startswith("hive_client")]
+    messages = [r.getMessage().lower() for r in records]
+    assert any("bob" in message or "start" in message for message in messages)
+    assert any("surround" in message or "win" in message for message in messages)
+
+
+def test_errors_are_logged(
+    server: FakeServer,
+    network: NetworkGame,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.ERROR, logger="hive_client"):
+        server.send_message("BOGUS ACK")
+        poll_until(network, lambda: network.session.state is ConnectionState.ERROR)
+
+    records = [r for r in caplog.records if r.name.startswith("hive_client")]
+    messages = [r.getMessage().lower() for r in records]
+    assert any("bogus" in message or "magic" in message for message in messages)
 
 
 @pytest.mark.parametrize("colour", ["W", "B"])

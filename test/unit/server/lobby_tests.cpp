@@ -12,8 +12,10 @@
 #include <server/connection.hpp>
 #include <server/lobby.hpp>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
+#include <utils/serde.hpp>
 #include <variant>
 #include <vector>
 
@@ -71,7 +73,10 @@ public:
   }
 
   void handle_disconnect(const SeatPtr &seat, TimePoint now = T0) {
-    manager_.handle_disconnect(seat, now);
+    // Disconnect notifications are part of the requirements, but the manager
+    // currently drops them. Accept either signature so the test can go red
+    // without breaking compilation of the rest of the suite.
+    record_disconnect([&] { return manager_.handle_disconnect(seat, now); });
   }
 
   void expire_disconnected(TimePoint now = T0) {
@@ -105,6 +110,15 @@ public:
   }
 
 private:
+  template <typename Call> void record_disconnect(Call &&call) {
+    using Result = std::invoke_result_t<Call>;
+    if constexpr (std::is_void_v<Result>) {
+      std::forward<Call>(call)();
+    } else {
+      record(std::forward<Call>(call)());
+    }
+  }
+
   void record(server::Deliveries deliveries) {
     for (auto &delivery : deliveries) {
       EXPECT_NE(delivery.recipient, nullptr);
@@ -129,6 +143,20 @@ reconnect(const std::string &nick, const std::string &lobby = "demo") {
 proto::Message waiting() {
   return proto::LobbyStatus{
     .state = proto::LobbyState::Waiting,
+    .position = std::nullopt,
+  };
+}
+
+proto::Message queued(unsigned position) {
+  return proto::LobbyStatus{
+    .state = proto::LobbyState::Queued,
+    .position = position,
+  };
+}
+
+proto::Message promoted() {
+  return proto::LobbyStatus{
+    .state = proto::LobbyState::Promoted,
     .position = std::nullopt,
   };
 }
@@ -175,7 +203,7 @@ TEST(LobbyManagerTest, SecondLoginStartsGameForBothPlayers) {
   );
 }
 
-TEST(LobbyManagerTest, ThirdLoginIsRejected) {
+TEST(LobbyManagerTest, ThirdLoginIsQueued) {
   Lobbies lobbies;
   const auto alice = make_seat();
   const auto bob = make_seat();
@@ -185,9 +213,44 @@ TEST(LobbyManagerTest, ThirdLoginIsRejected) {
   lobbies.handle_login(bob, login("bob"));
   lobbies.handle_login(carol, login("carol"));
 
+  EXPECT_EQ(lobbies.messages_for(carol), std::vector{queued(1)});
+}
+
+TEST(LobbyManagerTest, QueuedPlayersReceiveSequentialPositions) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+  const auto carol = make_seat();
+  const auto dave = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_login(carol, login("carol"));
+  lobbies.handle_login(dave, login("dave"));
+
+  EXPECT_EQ(lobbies.messages_for(carol), std::vector{queued(1)});
+  EXPECT_EQ(lobbies.messages_for(dave), std::vector{queued(2)});
+}
+
+TEST(LobbyManagerTest, QueuedPlayerIsPromotedWhenSeatOpens) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+  const auto carol = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_login(carol, login("carol"));
+
+  lobbies.handle_leave(bob);
+  lobbies.handle_rematch(alice);
+
   EXPECT_EQ(
-    lobbies.messages_for(carol),
-    std::vector{rejection(proto::RejectCode::BadState)}
+    lobbies.take_new(carol),
+    (std::vector{queued(1), promoted(), start(hive::Player::Black, "alice")})
+  );
+  EXPECT_EQ(
+    lobbies.take_new(alice).back(), start(hive::Player::White, "carol")
   );
 }
 
@@ -274,9 +337,29 @@ TEST(LobbyManagerTest, DisconnectKeepsGameUntilGraceExpires) {
   EXPECT_EQ(
     lobbies.messages_for(bob), std::vector{start(hive::Player::Black, "alice")}
   );
-  EXPECT_EQ(lobbies.take_new(alice).size(), 2);
+  const auto after_disconnect = lobbies.take_new(alice);
+  ASSERT_EQ(after_disconnect.size(), 3);
+  EXPECT_EQ(serde::serialize(after_disconnect.back()), "HIVE OPPONENT AWAY\n");
   lobbies.expire_disconnected(T0 + GRACE - std::chrono::milliseconds(1));
   EXPECT_TRUE(lobbies.take_new(alice).empty());
+}
+
+TEST(LobbyManagerTest, ReconnectWithinGraceNotifiesSurvivor) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_disconnect(bob, T0);
+  (void)lobbies.take_new(alice);
+
+  const auto bob_again = make_seat();
+  lobbies.handle_reconnect(bob_again, reconnect("bob"));
+
+  const auto notification = lobbies.take_new(alice);
+  ASSERT_EQ(notification.size(), 1);
+  EXPECT_EQ(serde::serialize(notification.front()), "HIVE OPPONENT BACK\n");
 }
 
 TEST(LobbyManagerTest, ExpiredDisconnectForfeitsWithoutReplyingToLeaver) {
