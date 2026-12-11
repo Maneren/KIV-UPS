@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cli/cli.hpp>
 #include <exception>
 #include <iostream>
 #include <net/stream.hpp>
@@ -6,8 +7,6 @@
 #include <print>
 #include <ranges>
 #include <string>
-#include <string_view>
-#include <utils/args.hpp>
 #include <utils/parse.hpp>
 
 constexpr auto ECHO_PORT = 2001;
@@ -16,22 +15,32 @@ constexpr auto CALCULATE_PORT = 2003;
 
 namespace {
 
-int test_calculate(const std::string &address, const utils::Args &args) {
-  const auto &positional = args.arguments;
+int test_calculate(
+  const std::string &address, int argc, const char *const *argv
+) {
+  const auto args = cli::Parser().option("o", "operation").parse(argc, argv);
+  if (!args) {
+    std::println("Failed to parse arguments: {}", args.error().what());
+    return 1;
+  }
 
-  if (positional.size() != 3) {
+  const auto operation = args->get_value("operation");
+  if (!operation) {
+    std::println("Missing operation");
+    return 1;
+  }
+
+  if (args->positional().size() != 2) {
     std::println(
       std::cerr,
-      "Usage: {} a op b (expected 3 arguments, got {})",
-      args.executable_name,
-      positional.size()
+      "Expected 2 positional arguments, got {}",
+      args->positional().size()
     );
     return 1;
   }
 
-  const auto a = utils::parse_number<long>(positional[0]);
-  const auto operation = positional[1];
-  const auto b = utils::parse_number<long>(positional[2]);
+  const auto a = utils::parse_number<long>(args->positional()[0]);
+  const auto b = utils::parse_number<long>(args->positional()[1]);
 
   if (!a.has_value() || !b.has_value()) {
     std::println("Invalid number");
@@ -56,8 +65,8 @@ int test_calculate(const std::string &address, const utils::Args &args) {
     std::println("Received: {}", received);
   }
 
-  std::println("Sending: {}|{}|{}", operation, a, b);
-  iostream << operation << '|' << *a << '|' << *b << '\n' << std::flush;
+  std::println("Sending: {}|{}|{}", *operation, a, b);
+  iostream << *operation << '|' << *a << '|' << *b << '\n' << std::flush;
 
   std::getline(iostream, received);
   std::println("Received: {}", received);
@@ -121,11 +130,10 @@ void test_reverse(const std::string &address) {
 int main(const int argc, const char *const *argv) {
   try {
     constexpr auto address = "kiv-ubl.kiv.zcu.cz";
-    const auto args = utils::parse_args(argc, argv);
 
     test_echo(address);
     test_reverse(address);
-    if (const auto res = test_calculate(address, args); res != 0) {
+    if (const auto res = test_calculate(address, argc, argv); res != 0) {
       return res;
     }
   } catch (const std::exception &e) {

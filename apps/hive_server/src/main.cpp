@@ -1,3 +1,4 @@
+#include <cli/cli.hpp>
 #include <csignal>
 #include <cstdlib>
 #include <exception>
@@ -5,23 +6,30 @@
 #include <net/socket_addr.hpp>
 #include <server/log.hpp>
 #include <server/server.hpp>
+#include <span>
 #include <spdlog/spdlog.h>
 #include <string>
 #include <utility>
-#include <utils/args.hpp>
 
 namespace {
 
 int run(const int argc, const char *const *argv) {
-  const auto args = utils::parse_args(argc, argv);
+  const auto args = cli::Parser().parse(argc, argv);
 
-  if (args.arguments.size() >= 2) {
-    server::log::error("Usage: {} [address]", args.executable_name);
+  if (!args) {
+    server::log::error("Invalid arguments: {}", args.error().what());
     return EXIT_FAILURE;
   }
 
-  const auto addr_str = args.arguments.empty() ? "[::]:8080"
-                                               : args.arguments.front();
+  const auto positional = args->positional();
+
+  if (positional.size() >= 2) {
+    server::log::error("Usage: {} [address]", args->executable_name());
+    return EXIT_FAILURE;
+  }
+
+  const std::string addr_str = positional.empty() ? "[::]:8080"
+                                                  : positional.front();
   const auto address = net::SocketAddr::from_string(addr_str);
 
   if (!address) {

@@ -1,3 +1,4 @@
+#include <cstddef>
 #include <exception>
 #include <iostream>
 #include <net/listener.hpp>
@@ -6,11 +7,11 @@
 #include <net/tcp_iostream.hpp>
 #include <print>
 #include <random>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
-#include <utils/args.hpp>
 #include <utils/parse.hpp>
 
 namespace {
@@ -71,18 +72,17 @@ void handle_client(net::TcpStream stream, net::SocketAddr address) {
 } // namespace
 
 int main(const int argc, const char *const *argv) {
-  const auto args = utils::parse_args(argc, argv);
+  const std::span args{argv, static_cast<std::size_t>(argc)};
 
-  if (args.arguments.size() > 1) {
-    std::println("Usage: {} [address]", args.executable_name);
+  if (argc > 2) {
+    std::println("Usage: {} [address]", args.front());
     return 1;
   }
 
   std::vector<std::jthread> threads;
 
   try {
-    const auto addr_str = args.arguments.empty() ? "0.0.0.0:8080"
-                                                 : args.arguments.front();
+    const char *addr_str = args.size() > 1 ? args[1] : "0.0.0.0:8080";
     const auto address = net::SocketAddr::from_string(addr_str);
 
     if (!address) {
