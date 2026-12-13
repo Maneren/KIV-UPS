@@ -2,7 +2,9 @@
 #include <cassert>
 #include <hive/game.hpp>
 #include <hive/types.hpp>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <proto/message.hpp>
 #include <server/connection.hpp>
 #include <server/lobby.hpp>
@@ -55,6 +57,13 @@ const Session *Lobby::find_opponent(const Session *session) const {
   return found == members_.end() ? nullptr : found->get();
 }
 
+std::shared_ptr<Session> Lobby::find_any(std::string_view nick) {
+  if (auto member = find(nick)) {
+    return member;
+  }
+  return find_queued(nick);
+}
+
 bool Lobby::remove(const Session *session) {
   const auto found = std::ranges::find(
     members_, session, [](const auto &member) { return member.get(); }
@@ -64,6 +73,55 @@ bool Lobby::remove(const Session *session) {
   }
   members_.erase(found);
   return true;
+}
+
+Session &Lobby::enqueue(std::shared_ptr<Session> session) {
+  queue_.push_back(std::move(session));
+  return *queue_.back();
+}
+
+Session *Lobby::find_queued(const Session *session) {
+  const auto found = std::ranges::find(queue_, session, [](const auto &queued) {
+    return queued.get();
+  });
+  return found == queue_.end() ? nullptr : found->get();
+}
+
+std::shared_ptr<Session> Lobby::find_queued(std::string_view nick) {
+  const auto found = std::ranges::find(queue_, nick, [](const auto &queued) {
+    return queued->nick;
+  });
+  return found == queue_.end() ? nullptr : *found;
+}
+
+std::optional<std::size_t> Lobby::queue_position(const Session *session) const {
+  const auto found = std::ranges::find(queue_, session, [](const auto &queued) {
+    return queued.get();
+  });
+  if (found == queue_.end()) {
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(std::distance(queue_.begin(), found)) + 1;
+}
+
+bool Lobby::dequeue(const Session *session) {
+  const auto found = std::ranges::find(queue_, session, [](const auto &queued) {
+    return queued.get();
+  });
+  if (found == queue_.end()) {
+    return false;
+  }
+  queue_.erase(found);
+  return true;
+}
+
+std::shared_ptr<Session> Lobby::pop_queued() {
+  if (queue_.empty()) {
+    return nullptr;
+  }
+  auto session = std::move(queue_.front());
+  queue_.erase(queue_.begin());
+  return session;
 }
 
 bool Lobby::vote_rematch(const Session *session) {

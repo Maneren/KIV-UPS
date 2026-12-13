@@ -13,7 +13,7 @@ magic     ::= "HIVE" sep
 nick_len  ::= digit digit -- 03-16
 lobby_len ::= digit digit -- 03-32
 count     ::= digit digit -- 00-99
-queue_pos ::= digit digit -- 01-99, 1-based
+queue_pos ::= uint      -- 1-based, variable width
 uint      ::= digit+      -- variable-width unsigned, e.g. turn counts
 nick      ::= SEQUENCE { nick_len, edge_char, name_char+, edge_char }
 lobby     ::= SEQUENCE { lobby_len, edge_char, name_char+, edge_char }
@@ -51,6 +51,8 @@ lobby_state ::= "WAITING"       -- host waiting for guest
               / "QUEUED"        -- queued, must carry `queue_pos`
               / "PROMOTED"      -- promoted queue -> active seat
               / "REMATCH_WAIT"  -- REMATCH vote recorded, wait opp.
+opponent_state ::= "AWAY"       -- opponent disconnected or idle
+                 / "BACK"       -- opponent reconnected
 
 -- create/join lobby
 login ::= SEQUENCE {
@@ -145,6 +147,12 @@ lobby_status ::= SEQUENCE {
       / "REMATCH_WAIT"
     )
 }
+-- opponent availability during an active game
+opponent ::= SEQUENCE {
+    "OPPONENT",
+    sep,
+    opponent_state
+}
 -- entries: lobby-name + nplayers each;
 -- outer count = number of entries;
 list_resp ::= SEQUENCE {
@@ -156,7 +164,7 @@ list_resp ::= SEQUENCE {
 
 command ::= alternative {
   login, reconnect, place, move, rematch, leave, forfeit, list_req,
-  ack, ping, reject, start, over, resume, lobby_status, list_resp
+  ack, ping, reject, start, over, resume, lobby_status, opponent, list_resp
 }
 
 message ::= SEQUENCE { magic, command, "\n" }
@@ -187,15 +195,25 @@ bad frame. A message of exactly the limit is accepted.
   `DISCONNECT` means the opponent left or their reconnect grace expired.
 - A voluntary `FORFEIT` is valid only in an active game. Both players stay in
   the lobby and receive `OVER FORFEIT`; both may vote `REMATCH`.
+- Joining a full or in-progress lobby queues the player. Each queued player
+  receives `LOBBY QUEUED` with a 1-based position; positions are variable-width
+  and bounded only by the number of connected players. When a seat opens, the
+  first queued player receives `LOBBY PROMOTED` followed by `START`; the other
+  queued players receive updated `LOBBY QUEUED` positions. Leaving or
+  expiring out of the queue also renumbers the players behind.
 - When an opponent disconnects for good or leaves an active game, the survivor
   receives `OVER DISCONNECT` and stays on the end-game screen. A survivor's
-  `REMATCH` moves them to the waiting state (`LOBBY WAITING`, or `QUEUED` once
-  the queue system lands) and reopens the lobby for a new opponent.
+  `REMATCH` moves them to the waiting state and reopens the lobby, promoting
+  the first queued player if there is one.
 - A session is identified by its nick, not by the TCP connection. When the
   connection closes, the server keeps the session for 30 seconds. Sending
   `RECONNECT` with the same nick and lobby within that window resumes the
   session and replies with `LOBBY` (still waiting) or `RESUME` (game started).
   After the grace period the player leaves or forfeits as usual.
+- While an active game is being held for a disconnected player, the opponent
+  receives `OPPONENT AWAY`. If the player reconnects within the grace period,
+  the opponent receives `OPPONENT BACK` before the game continues. These
+  notifications require no ACK.
 - A reconnecting client must answer `RESUME` with `ACK`, like `START`.
 - `LIST` may be sent before or after `LOGIN`, while waiting, queued, in game,
   and after a game ends. The reply is always `LOBBIES`.
@@ -236,7 +254,7 @@ stateDiagram-v2
     note right of GAME_OVER
       Manual FORFEIT keeps both players so both can rematch in this lobby.
       DISCONNECT leaves only the survivor; REMATCH moves the survivor to
-      LOBBY_WAITING or the future queue.
+      LOBBY_WAITING and promotes the first queued player, if any.
     end note
 ```
 

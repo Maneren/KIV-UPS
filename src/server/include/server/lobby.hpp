@@ -21,7 +21,8 @@
 
 namespace server {
 
-// Direct-join lobby: the first player waits, the second starts the game.
+// Lobby with two seats: the first player waits, the second starts the game,
+// and further players wait in a FIFO queue.
 class Lobby {
 public:
   static constexpr std::size_t MAX_PLAYERS = 2;
@@ -39,13 +40,31 @@ public:
     return members_;
   }
 
+  [[nodiscard]] bool queue_empty() const noexcept { return queue_.empty(); }
+  [[nodiscard]] std::size_t queue_size() const noexcept {
+    return queue_.size();
+  }
+  [[nodiscard]] const std::vector<std::shared_ptr<Session>> &
+  queue() const noexcept {
+    return queue_;
+  }
+
   Session &add(std::shared_ptr<Session> session);
   Session *find(const Session *session);
   [[nodiscard]] const Session *find(const Session *session) const;
   [[nodiscard]] std::shared_ptr<Session> find(std::string_view nick);
+  [[nodiscard]] std::shared_ptr<Session> find_any(std::string_view nick);
   Session *find_opponent(const Session *session);
   [[nodiscard]] const Session *find_opponent(const Session *session) const;
   bool remove(const Session *session);
+
+  Session &enqueue(std::shared_ptr<Session> session);
+  Session *find_queued(const Session *session);
+  [[nodiscard]] std::shared_ptr<Session> find_queued(std::string_view nick);
+  [[nodiscard]] std::optional<std::size_t>
+  queue_position(const Session *session) const;
+  bool dequeue(const Session *session);
+  std::shared_ptr<Session> pop_queued();
 
   bool vote_rematch(const Session *session);
   [[nodiscard]] bool all_voted_rematch() const noexcept;
@@ -61,6 +80,7 @@ public:
 
 private:
   std::vector<std::shared_ptr<Session>> members_;
+  std::vector<std::shared_ptr<Session>> queue_;
   bool in_game_ = false;
   hive::Game game_;
 };
@@ -114,7 +134,7 @@ public:
   Deliveries handle_rematch(const std::shared_ptr<Connection> &client);
   Deliveries handle_forfeit(const std::shared_ptr<Connection> &client);
   Deliveries handle_leave(const std::shared_ptr<Connection> &client);
-  void handle_disconnect(
+  Deliveries handle_disconnect(
     const std::shared_ptr<Connection> &client, TimePoint now = Clock::now()
   );
   Deliveries expire_disconnected(TimePoint now = Clock::now());
@@ -129,6 +149,11 @@ private:
     const std::string &name
   );
   Deliveries join_lobby(Lobby &lobby, const std::shared_ptr<Session> &session);
+  static Deliveries
+  enqueue_lobby(Lobby &lobby, const std::shared_ptr<Session> &session);
+  // Promote queued players into free seats and start the game if it is full.
+  Deliveries fill_seats(Lobby &lobby, std::string_view name);
+  static Deliveries notify_queue_positions(Lobby &lobby);
   Deliveries play(
     const std::shared_ptr<Connection> &client,
     const hive::Move &move,
@@ -138,10 +163,11 @@ private:
   // Remove a departing player from an active game; the survivor wins by
   // disconnect and stays in the lobby's game-over state.
   Deliveries abandon(const Session &session, LobbyMap::iterator lobby_it);
-  // Reopen the lobby and report the waiting status, ready for the future queue.
+  // Reopen the lobby for a new opponent, promoting from the queue if needed.
   Deliveries enter_waiting_or_queue(const Session &session);
-  void remove_waiting(const Session &session, LobbyMap::iterator lobby_it);
-  void close_lobby(LobbyMap::iterator lobby_it);
+  Deliveries
+  remove_waiting(const Session &session, LobbyMap::iterator lobby_it);
+  Deliveries close_lobby(LobbyMap::iterator lobby_it);
   [[nodiscard]] Session *find_session(std::string_view nick);
   [[nodiscard]] std::size_t session_count() const;
 

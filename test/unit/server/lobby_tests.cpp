@@ -262,6 +262,107 @@ TEST(LobbyManagerTest, QueuedPlayerIsPromotedWhenSeatOpens) {
   );
 }
 
+TEST(LobbyManagerTest, QueuePositionsExceedTwoDigits) {
+  Lobbies lobbies;
+  lobbies.handle_login(make_seat(), login("alice"));
+  lobbies.handle_login(make_seat(), login("bob"));
+
+  SeatPtr last;
+  for (unsigned i = 1; i <= 100; ++i) {
+    last = make_seat();
+    lobbies.handle_login(last, login("user" + std::to_string(i)));
+  }
+
+  EXPECT_EQ(lobbies.messages_for(last), std::vector{queued(100)});
+}
+
+TEST(LobbyManagerTest, LeavingQueueRenumbersFollowingPlayers) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+  const auto carol = make_seat();
+  const auto dave = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_login(carol, login("carol"));
+  lobbies.handle_login(dave, login("dave"));
+
+  lobbies.handle_leave(carol);
+
+  EXPECT_EQ(lobbies.take_new(dave).back(), queued(1));
+  EXPECT_EQ(lobbies.messages_for(carol), (std::vector{queued(1), ack()}));
+}
+
+TEST(LobbyManagerTest, QueuedPlayerCanReconnect) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+  const auto carol = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_login(carol, login("carol"));
+  lobbies.handle_disconnect(carol, T0);
+
+  const auto carol_again = make_seat();
+  lobbies.handle_reconnect(carol_again, reconnect("carol"));
+
+  EXPECT_EQ(lobbies.messages_for(carol_again), std::vector{queued(1)});
+}
+
+TEST(LobbyManagerTest, ExpiredQueuedPlayerRenumbersFollowingPlayers) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+  const auto carol = make_seat();
+  const auto dave = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_login(carol, login("carol"));
+  lobbies.handle_login(dave, login("dave"));
+  lobbies.handle_disconnect(carol, T0);
+  lobbies.expire_disconnected(T0 + GRACE);
+
+  EXPECT_EQ(lobbies.take_new(dave).back(), queued(1));
+}
+
+TEST(LobbyManagerTest, StrandedQueueFormsNewLobbyWhenAllMembersLeave) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+  const auto carol = make_seat();
+  const auto dave = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_login(carol, login("carol"));
+  lobbies.handle_login(dave, login("dave"));
+
+  lobbies.handle_leave(bob);
+  lobbies.handle_leave(alice);
+
+  EXPECT_EQ(lobbies.take_new(carol).back(), start(hive::Player::White, "dave"));
+  EXPECT_EQ(lobbies.take_new(dave).back(), start(hive::Player::Black, "carol"));
+}
+
+TEST(LobbyManagerTest, StrandedQueuePromotesToWaitingWhenAlone) {
+  Lobbies lobbies;
+  const auto alice = make_seat();
+  const auto bob = make_seat();
+  const auto carol = make_seat();
+
+  lobbies.handle_login(alice, login("alice"));
+  lobbies.handle_login(bob, login("bob"));
+  lobbies.handle_login(carol, login("carol"));
+
+  lobbies.handle_leave(bob);
+  lobbies.handle_leave(alice);
+
+  EXPECT_EQ(lobbies.take_new(carol).back(), waiting());
+}
+
 TEST(LobbyManagerTest, LobbiesAreIndependent) {
   Lobbies lobbies;
   const auto alice = make_seat();

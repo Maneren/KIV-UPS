@@ -203,7 +203,7 @@ void Server::handle_client(
   }
 
   log::debug("EOF from {}", address);
-  lobbies_.handle_disconnect(connection);
+  deliver(lobbies_.registry(), lobbies_.handle_disconnect(connection));
   lobbies_.registry().remove(*connection);
   log::info("Connection closed from {}", address);
 }
