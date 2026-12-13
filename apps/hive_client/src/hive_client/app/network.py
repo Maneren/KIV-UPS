@@ -76,6 +76,40 @@ _RESUMABLE_STATES = frozenset(
     }
 )
 
+# Server messages that are only meaningful in particular client states. Messages
+# not listed here (ACK, PING, REJECT) are valid in every state.
+_ALLOWED_STATES: dict[type, frozenset[ConnectionState]] = {
+    Start: frozenset(
+        {ConnectionState.CONNECTING, ConnectionState.LOBBY, ConnectionState.FINISHED}
+    ),
+    Resume: frozenset({ConnectionState.RECONNECTING}),
+    Over: frozenset({ConnectionState.PLAYING}),
+    LobbyStatus: frozenset(
+        {
+            ConnectionState.CONNECTING,
+            ConnectionState.LOBBY,
+            ConnectionState.PLAYING,
+            ConnectionState.FINISHED,
+            ConnectionState.RECONNECTING,
+        }
+    ),
+    OpponentStatus: frozenset({ConnectionState.PLAYING}),
+    Lobbies: frozenset(
+        {
+            ConnectionState.CONNECTING,
+            ConnectionState.CHOOSING,
+            ConnectionState.LOBBY,
+            ConnectionState.PLAYING,
+            ConnectionState.FINISHED,
+            ConnectionState.RECONNECTING,
+        }
+    ),
+    PlaceCommand: frozenset({ConnectionState.PLAYING}),
+    MoveCommand: frozenset({ConnectionState.PLAYING}),
+}
+
+_ACK_REQUIRED = (Start, Resume, PlaceCommand, MoveCommand, Over, Ping)
+
 
 class NetworkGame:
     """
@@ -184,8 +218,7 @@ class NetworkGame:
         try:
             messages = self.client.poll(timeout)
         except ValueError as exc:
-            _log.error("protocol error: %s", exc)
-            self.session.fail(str(exc))
+            self._invalid(f"protocol error: {exc}")
             return
         except (ConnectionError, OSError) as exc:
             self._transport_failed(str(exc))
@@ -307,30 +340,55 @@ class NetworkGame:
         return True
 
     def _handle(self, message: IncomingMessage) -> None:
+        allowed = _ALLOWED_STATES.get(type(message))
+        if allowed is not None and self.session.state not in allowed:
+            self._invalid(
+                f"unexpected {type(message).__name__} in {self.session.state.name}"
+            )
+            return
+
+        try:
+            self._dispatch(message)
+        except (TypeError, ValueError, RuntimeError) as exc:
+            self._invalid(f"invalid server message: {exc}")
+            return
+
+        if (
+            isinstance(message, _ACK_REQUIRED)
+            and self.session.state is not ConnectionState.ERROR
+        ):
+            self._send(Ack())
+
+    def _dispatch(self, message: IncomingMessage) -> None:
         match message:
             case Start():
                 self._start(message)
-                self._send(Ack())
             case Resume():
                 self._resume(message)
-                self._send(Ack())
             case PlaceCommand() | MoveCommand():
                 self.moves.receive(self.game, to_domain_move(message))
-                self._send(Ack())
             case Ack():
                 self.moves.confirm(self.game)
                 self.session.reject_code = None
             case Ping():
-                self._send(Ack())
+                pass
             case Reject():
                 self._reject(message.code)
             case Over():
                 self._finish(message)
-                self._send(Ack())
             case LobbyStatus() | OpponentStatus():
                 self._server_status(message)
             case Lobbies():
                 self.session.lobbies = list(message.entries)
+
+    def _invalid(self, message: str) -> None:
+        """Abandon the connection after an invalid or out-of-state message."""
+        _log.error("%s", message)
+        if self.session.state in JOINED_STATES:
+            with contextlib.suppress(OSError, RuntimeError):
+                self.client.send(Leave())
+        self.client.close()
+        self.session.fail(message)
 
     def _server_status(self, message: LobbyStatus | OpponentStatus) -> None:
         match message:
@@ -347,8 +405,7 @@ class NetworkGame:
     def _start(self, message: Start) -> None:
         local_player = player_from_colour(message.color)
         if local_player is None:
-            _log.error("invalid start colour: %s", message.color)
-            self.session.fail(f"invalid start colour: {message.color}")
+            self._invalid(f"invalid start colour: {message.color}")
             return
 
         _log.info("game started vs %s as %s", message.nick, message.color)
@@ -418,8 +475,7 @@ class NetworkGame:
     def _finish(self, message: Over) -> None:
         winner = player_from_colour(message.color)
         if winner is None:
-            _log.error("invalid over colour: %s", message.color)
-            self.session.fail(f"invalid over colour: {message.color}")
+            self._invalid(f"invalid over colour: {message.color}")
             return
 
         _log.info(
@@ -513,8 +569,7 @@ class NetworkGame:
         try:
             messages = self.client.poll(timeout)
         except ValueError as exc:
-            _log.error("protocol error during reconnect: %s", exc)
-            self.session.fail(str(exc))
+            self._invalid(f"protocol error during reconnect: {exc}")
             return
         except (ConnectionError, OSError) as exc:
             self.client.close()
