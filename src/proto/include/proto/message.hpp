@@ -33,7 +33,6 @@ constexpr unsigned MAX_LOBBY_COUNT = MAX_TWO_DIGIT_VALUE;
 constexpr unsigned MAX_LOBBY_OCCUPANTS = MAX_TWO_DIGIT_VALUE;
 constexpr unsigned MAX_RESUME_STACKS = MAX_TWO_DIGIT_VALUE;
 constexpr unsigned MAX_STACK_PIECES = MAX_TWO_DIGIT_VALUE;
-constexpr unsigned MAX_QUEUE_POSITION = MAX_TWO_DIGIT_VALUE;
 
 enum class RejectCode : std::uint8_t {
   BadSyntax,
@@ -53,6 +52,11 @@ enum class LobbyState : std::uint8_t {
   Queued,
   Promoted,
   RematchWait,
+};
+
+enum class OpponentState : std::uint8_t {
+  Away,
+  Back,
 };
 
 struct Login {
@@ -198,9 +202,18 @@ struct LobbyStatus {
 
   LobbyState state;
   // Queue position, 1-based. Set iff state == Queued.
-  std::optional<unsigned> position;
+  std::optional<std::size_t> position;
 
   bool operator==(const LobbyStatus &) const = default;
+};
+
+struct OpponentStatus {
+  static constexpr std::string_view KEYWORD = "OPPONENT";
+  static constexpr bool ACK_REQUIRED = false;
+
+  OpponentState state;
+
+  bool operator==(const OpponentStatus &) const = default;
 };
 
 struct LobbyEntry {
@@ -235,6 +248,7 @@ using Message = std::variant<
   GameOver,
   Resume,
   LobbyStatus,
+  OpponentStatus,
   LobbyList>;
 
 // Whether the client must answer this message with an ACK.
@@ -377,6 +391,11 @@ inline constexpr std::pair<std::string_view, LobbyState> LOBBY_STATE[] = {
   {"REMATCH_WAIT", LobbyState::RematchWait},
 };
 
+inline constexpr std::pair<std::string_view, OpponentState> OPPONENT_STATE[] = {
+  {"AWAY", OpponentState::Away},
+  {"BACK", OpponentState::Back},
+};
+
 } // namespace keywords
 
 } // namespace proto
@@ -491,6 +510,22 @@ template <> struct serde::deserializer<proto::LobbyState> {
   static std::optional<proto::LobbyState> deserialize(auto &ctx) {
     return serde::read_keyword<proto::LobbyState>(
       ctx, proto::keywords::LOBBY_STATE
+    );
+  }
+};
+
+template <typename O> struct serde::serializer<proto::OpponentState, O> {
+  static auto serialize_to(proto::OpponentState msg, auto &ctx) {
+    return serde::write_keyword(
+      msg, ctx.out(), proto::keywords::OPPONENT_STATE
+    );
+  }
+};
+
+template <> struct serde::deserializer<proto::OpponentState> {
+  static std::optional<proto::OpponentState> deserialize(auto &ctx) {
+    return serde::read_keyword<proto::OpponentState>(
+      ctx, proto::keywords::OPPONENT_STATE
     );
   }
 };
@@ -958,7 +993,7 @@ template <typename O> struct serde::serializer<proto::LobbyStatus, O> {
     if (msg.state == proto::LobbyState::Queued) {
       // QUEUED must always carry a position; value() enforces the precondition.
       it = proto::wire::write_sep(it);
-      it = proto::wire::write_fixed2(msg.position.value(), it);
+      it = proto::wire::write_number(msg.position.value(), it);
     }
     return it;
   }
@@ -981,8 +1016,8 @@ template <> struct serde::deserializer<proto::LobbyStatus> {
       if (!proto::wire::read_sep(ctx)) {
         return std::nullopt;
       }
-      auto pos = proto::wire::read_fixed2(ctx);
-      if (!pos.has_value() || *pos < 1 || *pos > proto::MAX_QUEUE_POSITION) {
+      auto pos = proto::wire::read_number<std::size_t>(ctx);
+      if (!pos.has_value() || *pos < 1) {
         return std::nullopt;
       }
       tx.commit();
@@ -990,6 +1025,31 @@ template <> struct serde::deserializer<proto::LobbyStatus> {
     }
     tx.commit();
     return proto::LobbyStatus{.state = *state, .position = std::nullopt};
+  }
+};
+
+template <typename O> struct serde::serializer<proto::OpponentStatus, O> {
+  static auto serialize_to(const proto::OpponentStatus &msg, auto &ctx) {
+    auto it = std::format_to(ctx.out(), "{} ", proto::OpponentStatus::KEYWORD);
+    return serde::write_keyword(msg.state, it, proto::keywords::OPPONENT_STATE);
+  }
+};
+
+template <> struct serde::deserializer<proto::OpponentStatus> {
+  static std::optional<proto::OpponentStatus> deserialize(auto &ctx) {
+    serde::DeserializationTransaction tx(ctx);
+    if (
+      !ctx.assert_prefix(proto::OpponentStatus::KEYWORD) ||
+      !proto::wire::read_sep(ctx)
+    ) {
+      return std::nullopt;
+    }
+    auto state = serde::deserialize<proto::OpponentState>(ctx);
+    if (!state.has_value()) {
+      return std::nullopt;
+    }
+    tx.commit();
+    return proto::OpponentStatus{.state = *state};
   }
 };
 

@@ -126,8 +126,22 @@ TEST(ProtoTest, LobbyQueuedWireFormat) {
   const proto::Message msg{
     proto::LobbyStatus{.state = proto::LobbyState::Queued, .position = 1}
   };
-  EXPECT_EQ(serde::serialize(msg), "HIVE LOBBY QUEUED 01\n");
+  EXPECT_EQ(serde::serialize(msg), "HIVE LOBBY QUEUED 1\n");
   expect_round_trip(msg);
+}
+
+TEST(ProtoTest, OpponentStatusWireFormat) {
+  const proto::Message away{
+    proto::OpponentStatus{.state = proto::OpponentState::Away}
+  };
+  EXPECT_EQ(serde::serialize(away), "HIVE OPPONENT AWAY\n");
+  expect_round_trip(away);
+
+  const proto::Message back{
+    proto::OpponentStatus{.state = proto::OpponentState::Back}
+  };
+  EXPECT_EQ(serde::serialize(back), "HIVE OPPONENT BACK\n");
+  expect_round_trip(back);
 }
 
 TEST(ProtoTest, LobbyListWireFormat) {
@@ -201,7 +215,7 @@ TEST(ProtoTest, AllLobbyStatesRoundTrip) {
   expect_round_trip(
     proto::LobbyStatus{
       .state = proto::LobbyState::Queued,
-      .position = proto::MAX_QUEUE_POSITION,
+      .position = 12345,
     }
   );
   expect_round_trip(
@@ -249,6 +263,9 @@ TEST(ProtoTest, InvalidFramesRejected) {
   expect_invalid("HIVE LOBBY QUEUED\n");
   expect_invalid("HIVE LOBBY PROMOTED 01\n");
   expect_invalid("HIVE LOBBY QUEUED 00\n");
+  expect_invalid("HIVE OPPONENT\n");
+  expect_invalid("HIVE OPPONENT MAYBE\n");
+  expect_invalid("HIVE OPPONENT AWAY EXTRA\n");
   expect_invalid("HIVE REJECT XXXX\n");
   expect_invalid("HIVE REJECT BADV\n");
   expect_invalid("HIVE LIST 01\n");
