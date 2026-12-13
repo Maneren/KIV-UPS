@@ -197,7 +197,9 @@ return values and arguments.
   `ConnectionError` on EOF.
 - `app.network.NetworkGame` owns the transport, `Session`, `MoveSync` and a
   `GameController` around `hive_native.Game`. It handles all server messages
-  and session transitions.
+  and session transitions. Message types are checked against the session
+  state, native-engine calls are guarded, and a malformed or out-of-state
+  message closes the transport and enters `ERROR`.
 - `app.controller.GameController` converts UI intents into validated moves.
   It contains no raylib or windowing code.
 - `app.view` produces immutable `GameView` snapshots consumed by the renderer.
@@ -374,6 +376,10 @@ Messages requiring an ACK: `PLACE`, `MOVE`, `PING`, `START`, `OVER` and
   with `REJECT BAD_STATE`.
 - More than five malformed frames within 10 seconds closes the connection.
 - A client that does not ACK within 5 seconds is marked AFK and disconnected.
+- The client closes the transport and enters `ERROR` on a malformed frame, a
+  message that is invalid in the current session state, or a native-engine
+  conversion error. If it has a joined session, it attempts to send `LEAVE`
+  before closing.
 
 ## External dependencies
 

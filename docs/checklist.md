@@ -29,8 +29,8 @@ Status: `[x]` done, `[/]` partial, `[ ]` missing.
 - [x] **RED — recovery after client crash / short and long network outage** — 30 s session grace, automatic reconnect with backoff, `RESUME` restores the board, survivor gets `OVER DISCONNECT`, long-term failure shows an error and returns to the lobby. The opponent receives `OPPONENT AWAY`/`BACK` during the grace period.
 - [x] **ORANGE — players return to lobby after game** — end prompt leads to `LEAVE`/`REMATCH`; the survivor re-enters the waiting lobby.
 - [x] **RED — both apps run without restart across games** — rematch and leave/rejoin paths exist.
-- [/] **RED — both apps handle invalid network messages and disconnect** — the server validates syntax, semantics and state, counts errors and disconnects. The client rejects malformed frames but does not validate server messages against the current state, and native-engine errors are not caught.
-- [/] **BLUE — invalid-message counter, disconnect after ~3** — server disconnects after 5 errors; the client has no counter.
+- [x] **RED — both apps handle invalid network messages and disconnect** — the server validates syntax, semantics and state, counts errors and disconnects. The client validates server messages against the session state, guards native-engine calls, and disconnects on malformed or out-of-state messages.
+- [x] **BLUE — invalid-message counter, disconnect after ~3** — the server disconnects after 5 errors; the client aborts the connection on the first invalid message, which is stricter than the threshold.
 - [x] **BLUE — server has logging** — spdlog with connection/game/error events.
 - [x] **BLUE — client has logging** — stdlib logging to stderr, configurable with `--log-level`; state transitions and errors are logged once per event, not per frame.
 
@@ -72,5 +72,4 @@ Status: `[x]` done, `[/]` partial, `[ ]` missing.
 
 1. **Configurable room limit and total player limit** (blue).
 2. **Programmer documentation and conclusion** (orange).
-3. **Client-side invalid-message handling** — state validation, error counter, guarded native-engine calls.
-4. **Windows client verification** — verify raylib client on Windows.
+3. **Windows client verification** — verify raylib client on Windows.
