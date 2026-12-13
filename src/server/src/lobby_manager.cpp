@@ -234,25 +234,44 @@ Deliveries LobbyManager::play(
 
   const auto session = registry_.session_of(*client);
   if (!session) {
+    log::warn("{}: move rejected: no session", client->name());
     return reject(client, proto::RejectCode::BadState);
   }
 
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end() || !lobby_it->second.in_game()) {
+    log::warn(
+      "{}: move rejected in lobby '{}': no active game",
+      session->nick,
+      session->lobby
+    );
     return reject(client, proto::RejectCode::BadState);
   }
 
   auto &lobby = lobby_it->second;
   const auto *sender = lobby.find(session.get());
   if (sender == nullptr || lobby.game().is_over()) {
+    log::warn(
+      "{}: move rejected in lobby '{}': game is not running",
+      session->nick,
+      lobby_it->first
+    );
     return reject(client, proto::RejectCode::BadState);
   }
 
   if (sender->color != lobby.game().current_player()) {
+    log::warn(
+      "{}: move rejected in lobby '{}': not their turn",
+      session->nick,
+      lobby_it->first
+    );
     return reject(client, proto::RejectCode::NotYourTurn);
   }
 
   if (!lobby.game().submit(move)) {
+    log::warn(
+      "{}: illegal move rejected in lobby '{}'", session->nick, lobby_it->first
+    );
     return reject(client, proto::RejectCode::IllegalMove);
   }
 
@@ -289,11 +308,17 @@ LobbyManager::handle_rematch(const std::shared_ptr<Connection> &client) {
 
   const auto session = registry_.session_of(*client);
   if (!session) {
+    log::warn("{}: rematch rejected: no session", client->name());
     return reject(client, proto::RejectCode::BadState);
   }
 
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end()) {
+    log::warn(
+      "{}: rematch rejected: lobby '{}' does not exist",
+      session->nick,
+      session->lobby
+    );
     return reject(client, proto::RejectCode::BadState);
   }
 
@@ -302,6 +327,11 @@ LobbyManager::handle_rematch(const std::shared_ptr<Connection> &client) {
     lobby.find(session.get()) == nullptr || !lobby.in_game() ||
     !lobby.game().is_over()
   ) {
+    log::warn(
+      "{}: rematch rejected in lobby '{}': no finished game",
+      session->nick,
+      lobby_it->first
+    );
     return reject(client, proto::RejectCode::BadState);
   }
 
@@ -311,10 +341,16 @@ LobbyManager::handle_rematch(const std::shared_ptr<Connection> &client) {
   }
 
   if (!lobby.vote_rematch(session.get())) {
+    log::warn(
+      "{}: rematch vote failed in lobby '{}'", session->nick, lobby_it->first
+    );
     return reject(client, proto::RejectCode::BadState);
   }
 
   if (!lobby.all_voted_rematch()) {
+    log::info(
+      "{} voted for a rematch in lobby '{}'", session->nick, lobby_it->first
+    );
     return {
       {
         .recipient = client,
@@ -351,11 +387,17 @@ LobbyManager::handle_forfeit(const std::shared_ptr<Connection> &client) {
 
   const auto session = registry_.session_of(*client);
   if (!session) {
+    log::warn("{}: forfeit rejected: no session", client->name());
     return reject(client, proto::RejectCode::BadState);
   }
 
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end()) {
+    log::warn(
+      "{}: forfeit rejected: lobby '{}' does not exist",
+      session->nick,
+      session->lobby
+    );
     return reject(client, proto::RejectCode::BadState);
   }
 
@@ -364,11 +406,21 @@ LobbyManager::handle_forfeit(const std::shared_ptr<Connection> &client) {
     lobby.find(session.get()) == nullptr || !lobby.in_game() ||
     lobby.game().is_over()
   ) {
+    log::warn(
+      "{}: forfeit rejected in lobby '{}': no active game",
+      session->nick,
+      lobby_it->first
+    );
     return reject(client, proto::RejectCode::BadState);
   }
 
   const auto *opponent = lobby.find_opponent(session.get());
   if (opponent == nullptr) {
+    log::warn(
+      "{}: forfeit rejected in lobby '{}': no opponent",
+      session->nick,
+      lobby_it->first
+    );
     return reject(client, proto::RejectCode::BadState);
   }
 
@@ -484,7 +536,9 @@ LobbyManager::handle_list(const std::shared_ptr<Connection> &client) {
     }
   }
 
-  log::debug("Listing {} open lobbies", entries.size());
+  log::debug(
+    "{} requested lobby list: {} open", client->name(), entries.size()
+  );
   std::ranges::sort(entries, {}, &proto::LobbyEntry::name);
   return {
     {
@@ -497,6 +551,7 @@ LobbyManager::handle_list(const std::shared_ptr<Connection> &client) {
 Deliveries LobbyManager::leave(const Connection &client) {
   const auto session = registry_.session_of(client);
   if (!session) {
+    log::debug("{}: leave ignored without a session", client.name());
     return {};
   }
 

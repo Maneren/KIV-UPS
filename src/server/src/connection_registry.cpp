@@ -146,13 +146,22 @@ bool ConnectionRegistry::record_error(
     errors.pop_front();
   }
 
-  return errors.size() > MAX_ERRORS;
+  const bool over_limit = errors.size() > MAX_ERRORS;
+  log::debug(
+    "{}: {} error(s) within {}s{}",
+    client->name(),
+    errors.size(),
+    ERROR_WINDOW.count(),
+    over_limit ? ", over limit" : ""
+  );
+  return over_limit;
 }
 
 void ConnectionRegistry::attach_session(
   const std::shared_ptr<Connection> &client, std::shared_ptr<Session> session
 ) {
   const std::scoped_lock lock(mutex_);
+  log::debug("{} attached to session '{}'", client->name(), session->nick);
   entry(client).session = std::move(session);
 }
 
@@ -170,7 +179,11 @@ void ConnectionRegistry::detach_session(const Connection &client) {
   if (connection == connections_.end()) {
     return;
   }
+  const auto session = connection->second.session;
   connection->second.session.reset();
+  if (session) {
+    log::debug("{} detached from session '{}'", client.name(), session->nick);
+  }
 }
 
 } // namespace server::watchdog

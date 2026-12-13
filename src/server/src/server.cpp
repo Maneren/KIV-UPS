@@ -68,6 +68,7 @@ Deliveries dispatch(
       return lobbies.handle_list(client);
     },
     [&](const auto &) -> Deliveries {
+      log::warn("{}: unsupported client message rejected", client->name());
       return {
         {
           .recipient = client,
@@ -84,6 +85,7 @@ Server::Server(net::TcpListener listener) : listener_(std::move(listener)) {}
 
 Server::~Server() {
   try {
+    log::info("Shutting down server");
     for (const auto &client : lobbies_.registry().clients()) {
       client->close();
     }
