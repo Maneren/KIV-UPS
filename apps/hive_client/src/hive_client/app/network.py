@@ -35,6 +35,7 @@ from hive_client.wire.messages import (
     LobbyStatus,
     Login,
     MoveCommand,
+    OpponentStatus,
     Over,
     Ping,
     PlaceCommand,
@@ -292,6 +293,7 @@ class NetworkGame:
         self.session.lobby_count = None
         self.session.awaiting_join = False
         self.session.opponent = None
+        self.session.opponent_away = False
         self.session.end_reason = None
         self.session.rematch_voted = False
 
@@ -325,20 +327,35 @@ class NetworkGame:
             case Over():
                 self._finish(message)
                 self._send(Ack())
-            case LobbyStatus():
-                self._lobby_status(message)
+            case LobbyStatus() | OpponentStatus():
+                self._server_status(message)
             case Lobbies():
                 self.session.lobbies = list(message.entries)
+
+    def _server_status(self, message: LobbyStatus | OpponentStatus) -> None:
+        match message:
+            case LobbyStatus():
+                self._lobby_status(message)
+            case OpponentStatus():
+                self.session.opponent_away = message.state == "AWAY"
+                _log.info(
+                    "opponent %s is %s",
+                    self.session.opponent or "unknown",
+                    "away" if self.session.opponent_away else "back",
+                )
 
     def _start(self, message: Start) -> None:
         local_player = player_from_colour(message.color)
         if local_player is None:
+            _log.error("invalid start colour: %s", message.color)
             self.session.fail(f"invalid start colour: {message.color}")
             return
 
+        _log.info("game started vs %s as %s", message.nick, message.color)
         self.controller.set_local_player(local_player)
         self.session.opponent = message.nick
         self.session.awaiting_join = False
+        self.session.opponent_away = False
         self.session.end_reason = None
         self.session.reject_code = None
         self.session.rematch_voted = False
@@ -347,9 +364,16 @@ class NetworkGame:
         self.moves.reset()
 
     def _resume(self, message: Resume) -> None:
+        _log.info(
+            "resumed game vs %s as %s (%s)",
+            message.opponent,
+            message.color,
+            message.result.name.lower(),
+        )
         self.controller.set_local_player(message.color)
         self.session.opponent = message.opponent
         self.session.awaiting_join = False
+        self.session.opponent_away = False
         self.session.end_reason = None
         self.session.reject_code = None
         self.session.error = None
@@ -394,17 +418,30 @@ class NetworkGame:
     def _finish(self, message: Over) -> None:
         winner = player_from_colour(message.color)
         if winner is None:
+            _log.error("invalid over colour: %s", message.color)
             self.session.fail(f"invalid over colour: {message.color}")
             return
 
+        _log.info(
+            "game over: %s wins (%s)",
+            "white" if winner is Player.White else "black",
+            message.reason,
+        )
         self.game.set_result(_WINNER_RESULT[winner])
         self.session.end_reason = message.reason
+        self.session.opponent_away = False
         self.session.reject_code = None
         self.moves.reset()
         self.session.rematch_voted = False
         self.session.state = ConnectionState.FINISHED
 
     def _lobby_status(self, message: LobbyStatus) -> None:
+        if message.state != self.session.lobby_status:
+            _log.info(
+                "lobby status: %s%s",
+                message.state,
+                "" if message.count is None else f" ({message.count})",
+            )
         self.session.lobby_status = message.state
         self.session.lobby_count = message.count
         self.session.awaiting_join = False

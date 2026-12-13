@@ -79,6 +79,8 @@ def _playing_text(status: SessionStatus) -> str:
 
     opponent = f"vs {status.opponent}" if status.opponent else "in game"
     parts = [opponent, turn]
+    if status.opponent_away:
+        parts.append("opponent unavailable")
     if status.reject_code is not None:
         parts.append(f"move rejected: {status.reject_code}")
     return " | ".join(parts)

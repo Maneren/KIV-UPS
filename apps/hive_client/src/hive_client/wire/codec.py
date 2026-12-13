@@ -25,6 +25,7 @@ from hive_client.wire.messages import (
     LobbyStatus,
     Login,
     MoveCommand,
+    OpponentStatus,
     Over,
     Ping,
     PlaceCommand,
@@ -168,6 +169,12 @@ def _parse_lobby_status(rest: list[str]) -> LobbyStatus:
     return LobbyStatus(state=rest[0], count=count)
 
 
+def _parse_opponent_status(rest: list[str]) -> OpponentStatus:
+    if len(rest) != 1 or rest[0] not in ("AWAY", "BACK"):
+        raise ValueError(f"invalid opponent state: {' '.join(rest)!r}")
+    return OpponentStatus(state=rest[0])
+
+
 def _parse_lobbies(rest: list[str]) -> Lobbies:
     count = int(rest[0])
     entries: list[tuple[str, int]] = []
@@ -246,6 +253,7 @@ _PARSERS: dict[str, Callable[[list[str]], IncomingMessage]] = {
     "START": _parse_start,
     "OVER": _parse_over,
     "LOBBY": _parse_lobby_status,
+    "OPPONENT": _parse_opponent_status,
     "LOBBIES": _parse_lobbies,
 }
 

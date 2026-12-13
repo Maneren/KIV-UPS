@@ -26,6 +26,7 @@ __all__ = [
     "LobbyStatus",
     "Login",
     "MoveCommand",
+    "OpponentStatus",
     "Over",
     "Ping",
     "PlaceCommand",
@@ -139,6 +140,13 @@ class LobbyStatus:
 
 
 @dataclass(frozen=True)
+class OpponentStatus:
+    """Server -> client: opponent availability during an active game."""
+
+    state: str  # AWAY / BACK
+
+
+@dataclass(frozen=True)
 class Lobbies:
     """Server -> client: list of lobbies with occupant counts."""
 
@@ -179,6 +187,8 @@ Command = (
 )
 
 # Server -> client messages (not sent by the client).
-ServerMessage = Ack | Ping | Reject | Start | Over | Resume | LobbyStatus | Lobbies
+ServerMessage = (
+    Ack | Ping | Reject | Start | Over | Resume | LobbyStatus | OpponentStatus | Lobbies
+)
 
 IncomingMessage = Command | ServerMessage

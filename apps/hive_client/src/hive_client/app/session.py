@@ -49,6 +49,7 @@ class Session:
     lobbies: list[LobbyEntry] = field(default_factory=list)
     awaiting_join: bool = False
     opponent: str | None = None
+    opponent_away: bool = False
     end_reason: str | None = None
     rematch_voted: bool = False
 
@@ -68,6 +69,7 @@ class SessionStatus:
     lobby_status: str | None
     lobby_count: int | None
     opponent: str | None
+    opponent_away: bool
     reject_code: str | None
     error: str | None
     awaiting_confirmation: bool
@@ -91,6 +93,7 @@ def status(
         lobby_status=session.lobby_status,
         lobby_count=session.lobby_count,
         opponent=session.opponent,
+        opponent_away=session.opponent_away,
         reject_code=session.reject_code,
         error=session.error,
         awaiting_confirmation=awaiting_confirmation,
