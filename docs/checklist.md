@@ -25,14 +25,14 @@ Status: `[x]` done, `[/]` partial, `[ ]` missing.
 - [x] **ORANGE — reasonably commented** — header comments and client docstrings; sparse in places.
 - [x] **RED — stable, exceptions handled, no obvious deadlocks** — sanitizers enabled by default, `jthread` workers, mutex-guarded lobby, top-level `try/catch`. Static evidence only; no soak/valgrind run.
 - [x] **RED — player count limited only by game rules / playable by 2** — Hive is exactly two players (`Lobby::MAX_PLAYERS`).
-- [/] **ORANGE — lobby with rooms, choose room, join under limit, otherwise queue** — listings, picker, join and full/limit rejection exist; the queue is explicitly deferred (`lobby_manager.cpp`, "Future queue").
-- [/] **RED — recovery after client crash / short and long network outage** — 30 s session grace, automatic reconnect with backoff, `RESUME` restores the board, survivor gets `OVER DISCONNECT`, long-term failure shows an error and returns to the lobby. Missing: the opponent is not told about the short-term outage.
+- [x] **ORANGE — lobby with rooms, choose room, join under limit, otherwise queue** — listings, picker, join under the configured limit, and a FIFO queue for full or in-progress lobbies (`LOBBY QUEUED`/`PROMOTED`).
+- [x] **RED — recovery after client crash / short and long network outage** — 30 s session grace, automatic reconnect with backoff, `RESUME` restores the board, survivor gets `OVER DISCONNECT`, long-term failure shows an error and returns to the lobby. The opponent receives `OPPONENT AWAY`/`BACK` during the grace period.
 - [x] **ORANGE — players return to lobby after game** — end prompt leads to `LEAVE`/`REMATCH`; the survivor re-enters the waiting lobby.
 - [x] **RED — both apps run without restart across games** — rematch and leave/rejoin paths exist.
 - [/] **RED — both apps handle invalid network messages and disconnect** — the server validates syntax, semantics and state, counts errors and disconnects. The client rejects malformed frames but does not validate server messages against the current state, and native-engine errors are not caught.
 - [/] **BLUE — invalid-message counter, disconnect after ~3** — server disconnects after 5 errors; the client has no counter.
 - [x] **BLUE — server has logging** — spdlog with connection/game/error events.
-- [ ] **BLUE — client has logging** — no logging anywhere in `apps/hive_client`.
+- [x] **BLUE — client has logging** — stdlib logging to stderr, configurable with `--log-level`; state transitions and errors are logged once per event, not per frame.
 
 ## Server
 
@@ -48,16 +48,16 @@ Status: `[x]` done, `[/]` partial, `[ ]` missing.
 - [/] **ORANGE — UI independent of server response** — render loop polls without blocking, but the initial connect can block up to 5 s and each reconnect attempt up to 1 s.
 - [x] **RED — player identified by nick** — carried through `LOGIN`/`RECONNECT`.
 - [x] **RED — all user inputs validated, including moves** — nick/lobby validation, integer port parsing, native engine rejects illegal moves with optimistic rollback.
-- [/] **ORANGE — client always shows current state** — board, opponent nick, turn, timers and result are shown; "player unavailable" is not.
+- [x] **ORANGE — client always shows current state** — board, opponent nick, turn, timers, result and opponent availability are shown.
 - [x] **ORANGE — visibly informs about server unavailability** — status line and "Connection lost" end screen.
-- [ ] **ORANGE — visibly informs about opponent unavailability in game** — neither the server nor the UI reports it.
+- [x] **ORANGE — visibly informs about opponent unavailability in game** — `OPPONENT AWAY`/`BACK` notifications and an "opponent unavailable" status line.
 
 ## Documentation
 
 - [x] **ORANGE — short game description** — `README.md`.
 - [x] **ORANGE — protocol description** — `src/hive/PROTOCOL.md` and `docs/state-diagram.svg`.
-- [/] **ORANGE — protocol input constraints/validation** — lengths and frame limit documented; coordinate/stack/count limits partly only in code.
-- [ ] **ORANGE — implementation documentation** — no module decomposition, layering, library/version list, or parallelization description.
+- [x] **ORANGE — protocol input constraints/validation** - documented in `src/hive/PROTOCOL.md`.
+- [x] **ORANGE — implementation documentation** — `docs/documentation.md` covers rules, module decomposition, layering, dependencies, build tools and parallelization.
 - [x] **ORANGE — build/run requirements and build steps** — `README.md` and `pyproject.toml`.
 - [ ] **ORANGE — conclusion / evaluation of results** — missing.
 
@@ -70,10 +70,7 @@ Status: `[x]` done, `[/]` partial, `[ ]` missing.
 
 ## Gap summary
 
-1. **Client logging** (blue) — nothing implemented.
-2. **Opponent-outage visibility** (orange, part of red recovery) — server should notify the opponent on short-term disconnect/reconnect and the client should display it.
-3. **Configurable room limit and total player limit** (blue).
-4. **Lobby queue** (orange, part of lobby requirement).
-5. **Programmer documentation and conclusion** (orange).
-6. **Client-side invalid-message handling** — state validation, error counter, guarded native-engine calls.
-7. **Windows client verification** — verify raylib client on Windows.
+1. **Configurable room limit and total player limit** (blue).
+2. **Programmer documentation and conclusion** (orange).
+3. **Client-side invalid-message handling** — state validation, error counter, guarded native-engine calls.
+4. **Windows client verification** — verify raylib client on Windows.
