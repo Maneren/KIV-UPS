@@ -236,7 +236,10 @@ class NetworkGame:
 
         self.session.reject_code = None
         if not self._send(to_wire_command(move)):
-            self.controller.replace_game(self.moves.rollback(self.game))
+            # A failed send usually starts a reconnect. Keep the optimistic
+            # move so it can be re-issued after RESUME; otherwise roll back.
+            if self.session.state is not ConnectionState.RECONNECTING:
+                self.controller.replace_game(self.moves.rollback(self.game))
             return False
         return True
 
@@ -339,6 +342,13 @@ class NetworkGame:
             return False
         return True
 
+    def _resend_unconfirmed(self) -> None:
+        """Retry the local move that was still pending during a reconnect."""
+        pending = self.moves.pending
+        if pending is None or self.session.state is not ConnectionState.PLAYING:
+            return
+        self._send(to_wire_command(pending.move))
+
     def _handle(self, message: IncomingMessage) -> None:
         allowed = _ALLOWED_STATES.get(type(message))
         if allowed is not None and self.session.state not in allowed:
@@ -358,6 +368,9 @@ class NetworkGame:
             and self.session.state is not ConnectionState.ERROR
         ):
             self._send(Ack())
+
+        if isinstance(message, Resume):
+            self._resend_unconfirmed()
 
     def _dispatch(self, message: IncomingMessage) -> None:
         match message:
@@ -435,6 +448,7 @@ class NetworkGame:
         self.session.reject_code = None
         self.session.error = None
         self.session.rematch_voted = False
+        pending = self.moves.pending
         self.moves.reset()
 
         stacks = [(stack.pos, list(stack.pieces)) for stack in message.stacks]
@@ -453,6 +467,14 @@ class NetworkGame:
             else ConnectionState.FINISHED
         )
         self._finish_reconnect()
+
+        if (
+            pending is not None
+            and self.session.state is ConnectionState.PLAYING
+            and self.controller.accepts_input()
+            and self.moves.submit(self.game, pending.move)
+        ):
+            _log.info("re-issuing unconfirmed move after reconnect")
 
     def _reject(self, code: str) -> None:
         _log.warning("server rejected action: %s", code)
@@ -541,7 +563,10 @@ class NetworkGame:
             return
 
         self.client.close()
-        self.moves.reset()
+        # Remote moves will be superseded by the server's resumed snapshot, but
+        # an unconfirmed local move may never have reached the server and is
+        # retried after RESUME.
+        self.moves.deferred.clear()
         _log.info("reconnecting to lobby %r", self.session.lobby)
         self.session.state = ConnectionState.RECONNECTING
         self.session.error = None

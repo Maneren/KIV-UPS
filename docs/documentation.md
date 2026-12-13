@@ -248,6 +248,10 @@ return values and arguments.
   30 seconds.
 - `RESUME` restores the board snapshot, current player, result and turn
   counts. A game already over becomes `FINISHED`.
+- An unconfirmed local move survives the reconnect. After `RESUME` it is
+  re-applied and re-sent if it is still legal and it is the local player's
+  turn; otherwise the server snapshot is accepted (the move was already
+  applied or superseded).
 - `RESUME` and `START` are acknowledged with `ACK`.
 
 ### UI and logging

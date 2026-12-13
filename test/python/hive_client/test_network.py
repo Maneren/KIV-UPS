@@ -449,7 +449,7 @@ def test_reconnect_rejection_shows_error_until_returning_to_picker(
     assert network.session.state is ConnectionState.CHOOSING
 
 
-def test_reconnect_discards_pending_move(
+def test_reconnect_resubmits_unconfirmed_move(
     server: FakeServer,
     network: NetworkGame,
 ) -> None:
@@ -461,11 +461,57 @@ def test_reconnect_discards_pending_move(
     server.drop_connection()
     poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
     server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
-    server.send_message("HIVE RESUME W 03bob B ONGOING 0 0 00")
+    # The server never saw the move, so the resumed state is pre-move.
+    server.send_message("HIVE RESUME W 03bob W ONGOING 0 0 0")
+    poll_until(network, lambda: network.session.state is ConnectionState.PLAYING)
+
+    assert network.moves.pending is not None
+    assert network.game.top(ORIGIN) == Piece(PieceKind.Queen, Player.White)
+    server.wait_for_command("HIVE ACK")
+    server.wait_for_command(serialize(to_wire_command(move)))
+    assert server.frames.count(serialize(to_wire_command(move))) == 2
+
+
+def test_move_send_failure_is_retried_after_reconnect(
+    server: FakeServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    move = Move.place(ORIGIN, PieceKind.Queen)
+
+    server.drop_connection()
+    assert not network.submit_move(move)
+    assert network.session.state is ConnectionState.RECONNECTING
+    assert network.moves.pending is not None
+
+    server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
+    server.send_message("HIVE RESUME W 03bob W ONGOING 0 0 0")
+    poll_until(network, lambda: network.session.state is ConnectionState.PLAYING)
+
+    server.wait_for_command("HIVE ACK")
+    server.wait_for_command(serialize(to_wire_command(move)))
+
+
+def test_reconnect_discards_move_already_applied_by_server(
+    server: FakeServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    move = Move.place(ORIGIN, PieceKind.Queen)
+    assert network.submit_move(move)
+    server.wait_for_command(serialize(to_wire_command(move)))
+
+    server.drop_connection()
+    poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
+    server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
+    # The move reached the server before the disconnect; it is now Black's turn.
+    server.send_message("HIVE RESUME W 03bob B ONGOING 0 0 1 0 0 1 Q W")
     poll_until(network, lambda: network.session.state is ConnectionState.PLAYING)
 
     assert network.moves.pending is None
-    assert network.game.stacks() == []
+    assert network.game.top(ORIGIN) == Piece(PieceKind.Queen, Player.White)
+    server.wait_for_command("HIVE ACK")
+    assert server.frames.count(serialize(to_wire_command(move))) == 1
 
 
 def test_reconnect_times_out_without_server() -> None:
