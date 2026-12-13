@@ -685,10 +685,12 @@ TEST(LobbyManagerTest, ExpiredWaitingSessionFreesLobby) {
 
 TEST(LobbyManagerTest, RejectedLoginDoesNotReserveNickOrConnection) {
   Lobbies lobbies;
+  constexpr std::size_t LOBBY_CAP = 100;
+  lobbies.set_lobby_count_limit(LOBBY_CAP);
   std::vector<SeatPtr> seats;
-  seats.reserve(proto::MAX_LOBBY_COUNT);
+  seats.reserve(LOBBY_CAP);
 
-  for (unsigned i = 0; i < proto::MAX_LOBBY_COUNT; ++i) {
+  for (std::size_t i = 0; i < LOBBY_CAP; ++i) {
     auto seat = make_seat();
     const auto suffix = std::to_string(i);
     lobbies.handle_login(seat, login("user" + suffix, "lobby" + suffix));
@@ -821,13 +823,14 @@ TEST(LobbyManagerTest, ListOmitsStartedLobbies) {
   );
 }
 
-// The wire format has a two-digit entry count (00-99). Emitting more entries
-// silently corrupts the frame, so the listing must be capped or paginated.
-TEST(LobbyManagerTest, ListNeverExceedsProtocolCountField) {
+// List counts are variable-width, so listings with more than 99 entries must
+// not be truncated.
+TEST(LobbyManagerTest, ListIncludesMoreThanNinetyNineLobbies) {
   Lobbies lobbies;
   const auto lister = make_seat();
 
-  for (unsigned i = 0; i <= proto::MAX_LOBBY_COUNT; ++i) {
+  constexpr std::size_t LOBBY_COUNT = 101;
+  for (std::size_t i = 0; i < LOBBY_COUNT; ++i) {
     const auto name = std::to_string(i);
     lobbies.handle_login(make_seat(), login("u" + name, "l" + name));
   }
@@ -837,7 +840,7 @@ TEST(LobbyManagerTest, ListNeverExceedsProtocolCountField) {
   ASSERT_EQ(messages.size(), 1);
   const auto *list = std::get_if<proto::LobbyList>(&messages.front());
   ASSERT_NE(list, nullptr);
-  EXPECT_LE(list->entries.size(), proto::MAX_LOBBY_COUNT);
+  EXPECT_EQ(list->entries.size(), LOBBY_COUNT);
 }
 
 TEST(LobbyManagerTest, DuplicateLoginIsRejected) {

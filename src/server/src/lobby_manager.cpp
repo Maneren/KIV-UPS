@@ -753,7 +753,7 @@ LobbyManager::handle_list(const std::shared_ptr<Connection> &client) {
       entries.push_back(
         proto::LobbyEntry{
           .name = name,
-          .occupants = static_cast<unsigned>(lobby.size()),
+          .occupants = lobby.size(),
         }
       );
     }

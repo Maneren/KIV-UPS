@@ -95,7 +95,7 @@ TEST(ProtoTest, ResumeWireFormat) {
     },
   }};
   EXPECT_EQ(
-    serde::serialize(msg), "HIVE RESUME W 03bob B ONGOING 1 0 01 0 0 01 Q W\n"
+    serde::serialize(msg), "HIVE RESUME W 03bob B ONGOING 1 0 1 0 0 1 Q W\n"
   );
   expect_round_trip(msg);
 }
@@ -110,7 +110,7 @@ TEST(ProtoTest, ResumeEmptyBoardWireFormat) {
     .black_turns = 11,
     .stacks = {},
   }};
-  EXPECT_EQ(serde::serialize(msg), "HIVE RESUME B 05alice W WHITE 12 11 00\n");
+  EXPECT_EQ(serde::serialize(msg), "HIVE RESUME B 05alice W WHITE 12 11 0\n");
   expect_round_trip(msg);
 }
 
@@ -148,13 +148,13 @@ TEST(ProtoTest, LobbyListWireFormat) {
   const proto::Message msg{proto::LobbyList{
     .entries = {proto::LobbyEntry{.name = "my-lobby", .occupants = 3}},
   }};
-  EXPECT_EQ(serde::serialize(msg), "HIVE LOBBIES 01 08my-lobby 03\n");
+  EXPECT_EQ(serde::serialize(msg), "HIVE LOBBIES 1 08my-lobby 3\n");
   expect_round_trip(msg);
 }
 
 TEST(ProtoTest, LobbyListEmptyWireFormat) {
   const proto::Message msg{proto::LobbyList{.entries = {}}};
-  EXPECT_EQ(serde::serialize(msg), "HIVE LOBBIES 00\n");
+  EXPECT_EQ(serde::serialize(msg), "HIVE LOBBIES 0\n");
   expect_round_trip(msg);
 }
 
@@ -230,6 +230,22 @@ TEST(ProtoTest, AllLobbyStatesRoundTrip) {
       .position = std::nullopt,
     }
   );
+}
+
+TEST(ProtoTest, LobbyListCountsAreVariableWidth) {
+  proto::LobbyList list;
+  for (std::size_t i = 0; i < 100; ++i) {
+    list.entries.push_back(
+      proto::LobbyEntry{
+        .name = "lobby" + std::to_string(i),
+        .occupants = 100 + i,
+      }
+    );
+  }
+
+  const auto frame = serde::serialize(proto::Message{list});
+  EXPECT_NE(frame.find("HIVE LOBBIES 100 "), std::string::npos);
+  expect_round_trip(list);
 }
 
 TEST(ProtoTest, NegativeCoordinatesRoundTrip) {
@@ -365,7 +381,8 @@ std::size_t frame_size(const proto::Message &msg) {
 
 // Build a valid Resume whose frame is exactly MAX_MESSAGE_SIZE bytes.
 std::optional<proto::Resume> resume_at_limit() {
-  for (std::size_t count = 1; count <= proto::MAX_RESUME_STACKS; ++count) {
+  constexpr std::size_t MAX_STACKS = proto::MAX_MESSAGE_SIZE / 4;
+  for (std::size_t count = 1; count <= MAX_STACKS; ++count) {
     auto msg = resume_with_stacks(count);
     const auto size = frame_size(proto::Message{msg});
     if (size > proto::MAX_MESSAGE_SIZE) {
@@ -376,9 +393,6 @@ std::optional<proto::Resume> resume_at_limit() {
       continue;
     }
     const auto pieces = diff / 4;
-    if (pieces > count * proto::MAX_STACK_PIECES) {
-      continue;
-    }
     for (std::size_t i = 0; i < pieces; ++i) {
       msg.stacks[i % count].pieces.push_back(
         hive::Piece{
@@ -410,6 +424,24 @@ TEST(ProtoTest, MessageSizeLimitBoundary) {
   frame = serde::serialize(proto::Message{over});
   EXPECT_EQ(frame.size() - 1, proto::MAX_MESSAGE_SIZE + 1);
   EXPECT_FALSE(serde::deserialize<proto::Message>(frame).has_value());
+}
+
+TEST(ProtoTest, ResumeCountsAreVariableWidth) {
+  auto msg = resume_with_stacks(100);
+  for (auto &stack : msg.stacks) {
+    stack.pieces.push_back(
+      hive::Piece{.kind = hive::PieceKind::Queen, .owner = hive::Player::White}
+    );
+  }
+  for (std::size_t i = 1; i < 100; ++i) {
+    msg.stacks.front().pieces.push_back(
+      hive::Piece{.kind = hive::PieceKind::Ant, .owner = hive::Player::Black}
+    );
+  }
+
+  const auto frame = serde::serialize(proto::Message{msg});
+  EXPECT_NE(frame.find(" 100 0 0 100 "), std::string::npos);
+  expect_round_trip(msg);
 }
 
 TEST(ProtoTest, RequiresAckClassifiesMessages) {

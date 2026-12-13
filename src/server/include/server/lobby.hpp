@@ -177,7 +177,7 @@ private:
   LobbyMap lobbies_;
 
   std::size_t player_count_limit_ = std::numeric_limits<std::size_t>::max();
-  std::size_t lobby_count_limit_ = proto::MAX_LOBBY_COUNT;
+  std::size_t lobby_count_limit_ = std::numeric_limits<std::size_t>::max();
 };
 
 } // namespace server

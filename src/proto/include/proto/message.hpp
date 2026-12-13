@@ -27,12 +27,6 @@ constexpr std::size_t MAX_NICK_LEN = 16;
 constexpr std::size_t MAX_LOBBY_LEN = 32;
 // Largest complete message frame, excluding the trailing newline.
 constexpr std::size_t MAX_MESSAGE_SIZE = 16UZ * 1024UZ;
-// Largest value representable by the protocol's two-digit count fields.
-constexpr unsigned MAX_TWO_DIGIT_VALUE = 99;
-constexpr unsigned MAX_LOBBY_COUNT = MAX_TWO_DIGIT_VALUE;
-constexpr unsigned MAX_LOBBY_OCCUPANTS = MAX_TWO_DIGIT_VALUE;
-constexpr unsigned MAX_RESUME_STACKS = MAX_TWO_DIGIT_VALUE;
-constexpr unsigned MAX_STACK_PIECES = MAX_TWO_DIGIT_VALUE;
 
 enum class RejectCode : std::uint8_t {
   BadSyntax,
@@ -218,7 +212,7 @@ struct OpponentStatus {
 
 struct LobbyEntry {
   std::string name;
-  unsigned occupants;
+  std::size_t occupants;
 
   bool operator==(const LobbyEntry &) const = default;
 };
@@ -265,7 +259,7 @@ constexpr bool is_name_char(char c) { return c >= ' ' && c <= '~'; }
 inline auto write_sep(auto it) { return std::format_to(it, "{}", SEPARATOR); }
 inline bool read_sep(auto &ctx) { return ctx.assert_prefix(SEPARATOR); }
 
-// Fixed two-digit count, 00-99.
+// Fixed two-digit prefix, used by the length-prefixed name fields.
 inline auto write_fixed2(unsigned value, auto it) {
   return std::format_to(it, "{:02}", value);
 }
@@ -846,9 +840,7 @@ template <typename O> struct serde::serializer<proto::Stack, O> {
     auto it = ctx.out();
     it = proto::wire::write_pos(msg.pos, it);
     it = proto::wire::write_sep(it);
-    it = proto::wire::write_fixed2(
-      static_cast<unsigned>(msg.pieces.size()), it
-    );
+    it = proto::wire::write_number(msg.pieces.size(), it);
     for (const auto &piece : msg.pieces) {
       it = proto::wire::write_sep(it);
       it = serde::write_keyword(piece.kind, it, proto::keywords::PIECE);
@@ -866,13 +858,13 @@ template <> struct serde::deserializer<proto::Stack> {
     if (!pos.has_value() || !proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
-    auto count = proto::wire::read_fixed2(ctx);
-    if (!count.has_value() || *count > proto::MAX_STACK_PIECES) {
+    auto count = proto::wire::read_number<std::size_t>(ctx);
+    if (!count.has_value()) {
       return std::nullopt;
     }
     proto::Stack out{.pos = *pos, .pieces = {}};
-    out.pieces.reserve(*count);
-    for (const auto _ : std::views::iota(0U, *count)) {
+    out.pieces.reserve(std::min(*count, ctx.size()));
+    for (const auto _ : std::views::iota(std::size_t{0}, *count)) {
       if (!proto::wire::read_sep(ctx)) {
         return std::nullopt;
       }
@@ -903,16 +895,12 @@ template <typename O> struct serde::serializer<proto::Resume, O> {
     it = proto::wire::write_sep(it);
     it = proto::wire::write_number(msg.black_turns, it);
     it = proto::wire::write_sep(it);
-    it = proto::wire::write_fixed2(
-      static_cast<unsigned>(msg.stacks.size()), it
-    );
+    it = proto::wire::write_number(msg.stacks.size(), it);
     for (const auto &stack : msg.stacks) {
       it = proto::wire::write_sep(it);
       it = proto::wire::write_pos(stack.pos, it);
       it = proto::wire::write_sep(it);
-      it = proto::wire::write_fixed2(
-        static_cast<unsigned>(stack.pieces.size()), it
-      );
+      it = proto::wire::write_number(stack.pieces.size(), it);
       for (const auto &piece : stack.pieces) {
         it = proto::wire::write_sep(it);
         it = serde::write_keyword(piece.kind, it, proto::keywords::PIECE);
@@ -956,8 +944,8 @@ template <> struct serde::deserializer<proto::Resume> {
     if (!black_turns.has_value() || !proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
-    auto count = proto::wire::read_fixed2(ctx);
-    if (!count.has_value() || *count > proto::MAX_RESUME_STACKS) {
+    auto count = proto::wire::read_number<std::size_t>(ctx);
+    if (!count.has_value()) {
       return std::nullopt;
     }
     proto::Resume out{
@@ -969,8 +957,8 @@ template <> struct serde::deserializer<proto::Resume> {
       .black_turns = *black_turns,
       .stacks = {},
     };
-    out.stacks.reserve(*count);
-    for (const auto _ : std::views::iota(0U, *count)) {
+    out.stacks.reserve(std::min(*count, ctx.size()));
+    for (const auto _ : std::views::iota(std::size_t{0}, *count)) {
       if (!proto::wire::read_sep(ctx)) {
         return std::nullopt;
       }
@@ -1058,7 +1046,7 @@ template <typename O> struct serde::serializer<proto::LobbyEntry, O> {
     auto it = ctx.out();
     it = proto::wire::write_name(msg.name, it);
     it = proto::wire::write_sep(it);
-    return proto::wire::write_fixed2(msg.occupants, it);
+    return proto::wire::write_number(msg.occupants, it);
   }
 };
 
@@ -1069,8 +1057,8 @@ template <> struct serde::deserializer<proto::LobbyEntry> {
     if (!name.has_value() || !proto::wire::read_sep(ctx)) {
       return std::nullopt;
     }
-    auto occupants = proto::wire::read_fixed2(ctx);
-    if (!occupants.has_value() || *occupants > proto::MAX_LOBBY_OCCUPANTS) {
+    auto occupants = proto::wire::read_number<std::size_t>(ctx);
+    if (!occupants.has_value()) {
       return std::nullopt;
     }
     tx.commit();
@@ -1082,14 +1070,12 @@ template <typename O> struct serde::serializer<proto::LobbyList, O> {
   static auto serialize_to(const proto::LobbyList &msg, auto &ctx) {
     auto it = ctx.out();
     it = std::format_to(it, "{} ", proto::LobbyList::KEYWORD);
-    it = proto::wire::write_fixed2(
-      static_cast<unsigned>(msg.entries.size()), it
-    );
+    it = proto::wire::write_number(msg.entries.size(), it);
     for (const auto &entry : msg.entries) {
       it = proto::wire::write_sep(it);
       it = proto::wire::write_name(entry.name, it);
       it = proto::wire::write_sep(it);
-      it = proto::wire::write_fixed2(entry.occupants, it);
+      it = proto::wire::write_number(entry.occupants, it);
     }
     return it;
   }
@@ -1104,12 +1090,12 @@ template <> struct serde::deserializer<proto::LobbyList> {
     ) {
       return std::nullopt;
     }
-    auto count = proto::wire::read_fixed2(ctx);
-    if (!count.has_value() || *count > proto::MAX_LOBBY_COUNT) {
+    auto count = proto::wire::read_number<std::size_t>(ctx);
+    if (!count.has_value()) {
       return std::nullopt;
     }
     proto::LobbyList out;
-    for (const auto _ : std::views::iota(0U, *count)) {
+    for (const auto _ : std::views::iota(std::size_t{0}, *count)) {
       if (!proto::wire::read_sep(ctx)) {
         return std::nullopt;
       }

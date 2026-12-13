@@ -12,9 +12,8 @@ magic     ::= "HIVE" sep
 
 nick_len  ::= digit digit -- 03-16
 lobby_len ::= digit digit -- 03-32
-count     ::= digit digit -- 00-99
-queue_pos ::= uint      -- 1-based, variable width
-uint      ::= digit+      -- variable-width unsigned, e.g. turn counts
+uint      ::= digit+      -- variable-width unsigned: turns, counts, positions
+queue_pos ::= uint        -- 1-based
 nick      ::= SEQUENCE { nick_len, edge_char, name_char+, edge_char }
 lobby     ::= SEQUENCE { lobby_len, edge_char, name_char+, edge_char }
 
@@ -29,7 +28,7 @@ pos ::= SEQUENCE {
 lobby_entry ::= SEQUENCE {
     lobby,
     sep,
-    count
+    uint
 }
 piece ::= "Q" -- queen
         / "S" -- spider
@@ -133,8 +132,8 @@ resume ::= SEQUENCE {
     sep,
     uint,               -- turns taken by black
     sep,
-    count,              -- number of stacks
-    ( sep, pos, sep, count, ( sep, piece, sep, color )* )*
+    uint,               -- number of stacks
+    ( sep, pos, sep, uint, ( sep, piece, sep, color )* )*
 }
 -- status: QUEUED must carry a position; other states must not.
 lobby_status ::= SEQUENCE {
@@ -158,7 +157,7 @@ opponent ::= SEQUENCE {
 list_resp ::= SEQUENCE {
     "LOBBIES",
     sep,
-    count,
+    uint,
     ( sep, lobby_entry ) *
 }
 

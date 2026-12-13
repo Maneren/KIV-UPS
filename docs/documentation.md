@@ -136,9 +136,8 @@ Shared state:
 - `Session` stores nick, lobby name, optional connected client, disconnect
   timestamp, colour and rematch vote.
 - `LobbyManager` owns all lobbies and the `ConnectionRegistry`.
-- Player and lobby limits are configurable. The default player limit is
-  `SIZE_MAX`; the default lobby limit is `proto::MAX_LOBBY_COUNT` (99). The
-  lobby limit cannot exceed 99.
+- Player and lobby limits are configurable. Both default to `SIZE_MAX`
+  (unbounded).
 - Joining a full or in-progress lobby puts the session in that lobby's queue.
   Queue positions are 1-based and variable-width on the wire.
 - `RECONNECT_GRACE` is 30 seconds. A disconnected session remains in its lobby
@@ -281,9 +280,8 @@ The full grammar is in [`src/hive/PROTOCOL.md`](../src/hive/PROTOCOL.md).
   leading or trailing space; interior spaces are allowed.
 - Positions use two decimal integers `p` and `q` separated by a space.
   Coordinates cover the int32 range and are variable-width.
-- Counts in lobby lists, resume stacks and stack contents use two decimal
-  digits (00-99). Queue positions and turn counts use variable-width unsigned
-  decimals.
+- Counts in lobby lists, resume stacks, stack contents, lobby occupants and
+  queue positions use variable-width unsigned decimals.
 
 ### Grammar excerpt
 
@@ -295,9 +293,8 @@ edge_char ::= [\x21-\x7E]
 magic     ::= "HIVE" sep
 nick_len  ::= digit digit -- 03-16
 lobby_len ::= digit digit -- 03-32
-count     ::= digit digit -- 00-99
-queue_pos ::= uint      -- 1-based, variable width
-uint      ::= digit+    -- variable-width unsigned, e.g. turn counts
+uint      ::= digit+    -- variable-width unsigned: turns, counts, positions
+queue_pos ::= uint      -- 1-based
 nick      ::= SEQUENCE { nick_len, edge_char, name_char+, edge_char }
 lobby     ::= SEQUENCE { lobby_len, edge_char, name_char+, edge_char }
 coord     ::= SEQUENCE { ["-"], digit+ } -- int32 range, variable width
@@ -457,8 +454,7 @@ Usage: hive_server [--max-players N] [--max-lobbies N] [address]
 ```
 
 Default address: `[::]:8080`. If `--max-players` is omitted, the player limit
-is unbounded. If `--max-lobbies` is omitted, the limit is 99. Values above 99
-are rejected.
+is unbounded. If `--max-lobbies` is omitted, the lobby limit is unbounded.
 
 ### Client
 

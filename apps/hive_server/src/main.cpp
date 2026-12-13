@@ -5,7 +5,6 @@
 #include <net/listener.hpp>
 #include <net/socket_addr.hpp>
 #include <optional>
-#include <proto/message.hpp>
 #include <server/log.hpp>
 #include <server/server.hpp>
 #include <span>
@@ -55,12 +54,6 @@ int run(const int argc, const char *const *argv) {
     max_lobbies = utils::parse_number<std::size_t>(*max_lobbies_arg);
     if (!max_lobbies) {
       server::log::error("Invalid max lobbies argument: {}", *max_lobbies_arg);
-      return EXIT_FAILURE;
-    }
-    if (*max_lobbies > proto::MAX_LOBBY_COUNT) {
-      server::log::error(
-        "Max lobbies cannot exceed {}", proto::MAX_LOBBY_COUNT
-      );
       return EXIT_FAILURE;
     }
   }
