@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import time
 from collections.abc import Callable
 
@@ -57,6 +58,8 @@ RECONNECT_WINDOW = 25.0
 RECONNECT_INTERVAL = 1.0
 RECONNECT_MAX_INTERVAL = 4.0
 RECONNECT_CONNECT_TIMEOUT = 1.0
+
+_log = logging.getLogger(__name__)
 
 _WINNER_RESULT = {
     Player.White: GameResult.WHITE_WINS,
@@ -120,10 +123,17 @@ class NetworkGame:
             if self.session.lobby is None:
                 self.client.send(ListRequest())
                 self.session.state = ConnectionState.CHOOSING
+                _log.info("connected, requesting lobby list")
             else:
                 self.client.send(Login(nick=self.nick, lobby=self.session.lobby))
                 self.session.state = ConnectionState.LOBBY
+                _log.info(
+                    "connected, joining lobby %r as %r",
+                    self.session.lobby,
+                    self.nick,
+                )
         except (OSError, RuntimeError) as exc:
+            _log.error("connection failed: %s", exc)
             self.session.fail(f"connection failed: {exc}")
 
     def select_lobby(self, lobby: str, *, nick: str | None = None) -> bool:
@@ -137,10 +147,13 @@ class NetworkGame:
             nickname,
             NICK_MAX_LENGTH,
         ):
+            _log.warning("rejected invalid lobby %r or nick %r", name, nickname)
             self.session.reject_code = "BAD_SYNTAX"
             return False
         if not self._send(Login(nick=nickname, lobby=name)):
             return False
+
+        _log.info("joining lobby %r as %r", name, nickname)
 
         self.nick = nickname
         self.session.lobby = name
@@ -170,6 +183,7 @@ class NetworkGame:
         try:
             messages = self.client.poll(timeout)
         except ValueError as exc:
+            _log.error("protocol error: %s", exc)
             self.session.fail(str(exc))
             return
         except (ConnectionError, OSError) as exc:
@@ -246,6 +260,7 @@ class NetworkGame:
         if self.session.state in JOINED_STATES:
             with contextlib.suppress(OSError, RuntimeError):
                 self.client.send(Leave())
+        _log.info("closing client")
         self.client.close()
 
     def session_status(self) -> SessionStatus:
@@ -284,6 +299,7 @@ class NetworkGame:
         try:
             self.client.send(command)
         except (OSError, RuntimeError) as exc:
+            _log.error("send failed: %s", exc)
             self._transport_failed(f"send failed: {exc}")
             return False
         return True
@@ -358,6 +374,7 @@ class NetworkGame:
         self._finish_reconnect()
 
     def _reject(self, code: str) -> None:
+        _log.warning("server rejected action: %s", code)
         if self.session.state is ConnectionState.RECONNECTING:
             self._reconnect_failed(code)
             return
@@ -418,8 +435,10 @@ class NetworkGame:
         if self._closed:
             return
         if self.session.lobby is not None and self.session.state in _RESUMABLE_STATES:
+            _log.warning("connection lost: %s", message)
             self._begin_reconnect()
             return
+        _log.error("connection failed: %s", message)
         self.session.fail(message)
 
     def _begin_reconnect(self) -> None:
@@ -430,6 +449,7 @@ class NetworkGame:
 
         self.client.close()
         self.moves.reset()
+        _log.info("reconnecting to lobby %r", self.session.lobby)
         self.session.state = ConnectionState.RECONNECTING
         self.session.error = None
         self.session.reject_code = None
@@ -456,6 +476,7 @@ class NetworkGame:
         try:
             messages = self.client.poll(timeout)
         except ValueError as exc:
+            _log.error("protocol error during reconnect: %s", exc)
             self.session.fail(str(exc))
             return
         except (ConnectionError, OSError) as exc:
@@ -493,13 +514,17 @@ class NetworkGame:
             RECONNECT_INTERVAL * (2 ** min(int(elapsed), 8)),
             RECONNECT_MAX_INTERVAL,
         )
+        _log.debug("reconnect attempt failed (%s); retrying in %.1fs", message, delay)
         self._next_attempt_at = self._clock() + delay
 
     def _finish_reconnect(self) -> None:
+        if self._awaiting_reconnect:
+            _log.info("reconnected")
         self._reconnect_started = None
         self._awaiting_reconnect = False
 
     def _reconnect_failed(self, reason: str) -> None:
+        _log.error("reconnect failed (%s)", reason)
         self._finish_reconnect()
         self.moves.reset()
         self.session.lobby = None

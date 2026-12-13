@@ -13,6 +13,7 @@ from hive_client.domain.names import (
     NICK_MAX_LENGTH,
     is_valid_name,
 )
+from hive_client.logging import DEFAULT_LOG_LEVEL, configure
 
 __all__ = ["DEFAULT_HOST", "DEFAULT_PORT", "main"]
 
@@ -71,12 +72,20 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Lobby name (default: choose from a list)",
     )
+    _ = parser.add_argument(
+        "--log-level",
+        type=str.upper,
+        choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
+        default=DEFAULT_LOG_LEVEL,
+        help=f"Console log level (default: {DEFAULT_LOG_LEVEL})",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse arguments, connect to the server, and run the Hive client."""
     args = _build_parser().parse_args(argv)
+    configure(args.log_level)
 
     # Import the GUI lazily so ``--help`` and headless imports do not need
     # raylib or a display.
