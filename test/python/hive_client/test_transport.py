@@ -5,7 +5,13 @@ from collections.abc import Generator
 
 import pytest
 from hive_client.wire.messages import Ack, Leave
-from hive_client.wire.transport import HiveClient
+from hive_client.wire.transport import (
+    KEEPALIVE_IDLE,
+    KEEPALIVE_INTERVAL,
+    KEEPALIVE_PROBES,
+    USER_TIMEOUT_MS,
+    HiveClient,
+)
 
 
 @pytest.fixture
@@ -72,3 +78,38 @@ def test_close_is_idempotent(connected: tuple[HiveClient, socket.socket]) -> Non
 
     with pytest.raises(RuntimeError, match="not connected"):
         client.poll()
+
+
+def test_tcp_socket_gets_aggressive_keepalive() -> None:
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    client_socket = socket.create_connection(listener.getsockname())
+    accepted, _ = listener.accept()
+    client = HiveClient.from_socket(client_socket)
+    try:
+        assert client_socket.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) == 1
+        if hasattr(socket, "TCP_KEEPIDLE"):
+            assert (
+                client_socket.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE)
+                == KEEPALIVE_IDLE
+            )
+        if hasattr(socket, "TCP_KEEPINTVL"):
+            assert (
+                client_socket.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL)
+                == KEEPALIVE_INTERVAL
+            )
+        if hasattr(socket, "TCP_KEEPCNT"):
+            assert (
+                client_socket.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT)
+                == KEEPALIVE_PROBES
+            )
+        if hasattr(socket, "TCP_USER_TIMEOUT"):
+            assert (
+                client_socket.getsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT)
+                == USER_TIMEOUT_MS
+            )
+    finally:
+        client.close()
+        accepted.close()
+        listener.close()

@@ -14,6 +14,50 @@ __all__ = ["DEFAULT_CONNECT_TIMEOUT", "HiveClient"]
 DEFAULT_CONNECT_TIMEOUT = 5.0
 RECV_CHUNK_SIZE = 4096
 
+# Kernel-level dead-peer detection: about 11 seconds (5 s idle plus three
+# probes every 2 s). Without this a pulled cable can go unnoticed for minutes.
+KEEPALIVE_IDLE = 5
+KEEPALIVE_INTERVAL = 2
+KEEPALIVE_PROBES = 3
+# Bound unacknowledged sends so a move into a dead link fails within 15 s.
+USER_TIMEOUT_MS = 15_000
+
+
+def _configure_socket(sock: socket.socket) -> None:
+    """Enable aggressive keepalive so a dead path becomes a socket error."""
+    _set_option(sock, socket.SOL_SOCKET, getattr(socket, "SO_KEEPALIVE", None), 1)
+    idle = getattr(socket, "TCP_KEEPIDLE", None) or getattr(
+        socket, "TCP_KEEPALIVE", None
+    )
+    _set_option(sock, socket.IPPROTO_TCP, idle, KEEPALIVE_IDLE)
+    _set_option(
+        sock,
+        socket.IPPROTO_TCP,
+        getattr(socket, "TCP_KEEPINTVL", None),
+        KEEPALIVE_INTERVAL,
+    )
+    _set_option(
+        sock,
+        socket.IPPROTO_TCP,
+        getattr(socket, "TCP_KEEPCNT", None),
+        KEEPALIVE_PROBES,
+    )
+    _set_option(
+        sock,
+        socket.IPPROTO_TCP,
+        getattr(socket, "TCP_USER_TIMEOUT", None),
+        USER_TIMEOUT_MS,
+    )
+
+
+def _set_option(
+    sock: socket.socket, level: int, option: int | None, value: int
+) -> None:
+    if option is None:
+        return
+    with contextlib.suppress(OSError):
+        sock.setsockopt(level, option, value)
+
 
 class HiveClient:
     """A TCP connection to a Hive server with buffered line-based I/O."""
@@ -30,12 +74,14 @@ class HiveClient:
         """Build a client around an already established socket."""
         client = cls("", 0)
         client._sock = sock
+        _configure_socket(sock)
         return client
 
     def connect(self, timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
         """Open a TCP connection to the server, replacing any stale socket."""
         self.close()
         self._sock = socket.create_connection((self._host, self._port), timeout)
+        _configure_socket(self._sock)
         self._sock.settimeout(None)  # blocking after connect
 
     @property
