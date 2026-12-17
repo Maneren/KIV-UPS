@@ -440,7 +440,7 @@ def test_reconnect_rejection_shows_error_until_returning_to_picker(
     server.send_message("HIVE REJECT BAD_STATE")
     poll_until(network, lambda: network.session.state is ConnectionState.ERROR)
 
-    assert "reconnect failed" in status_line(network.session_status())
+    assert "could not reconnect" in status_line(network.session_status())
     assert server.frames.count(server.login_frame("alice", "demo")) == 1
 
     assert network.return_to_lobby_selector()
@@ -537,6 +537,99 @@ def test_reconnect_times_out_without_server() -> None:
 
     assert network.session.state is ConnectionState.ERROR
     assert network.session.error is not None
+
+
+def test_buffered_resume_is_honoured_at_window_boundary() -> None:
+    now = [0.0]
+    with FakeServer() as server:
+        network = NetworkGame(
+            server.host,
+            server.port,
+            "alice",
+            "demo",
+            client=server.client,
+            clock=lambda: now[0],
+        )
+        network.connect()
+        server.wait_for_command(server.login_frame("alice", "demo"))
+        server.drop_connection()
+        network.poll()
+        assert network.session.state is ConnectionState.RECONNECTING
+        server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
+
+        server.send_message("HIVE RESUME W 03bob W ONGOING 0 0 0")
+        now[0] = RECONNECT_WINDOW + 1
+        network.poll()
+
+        assert network.session.state is ConnectionState.PLAYING
+
+
+def test_send_failure_during_reconnect_keeps_retrying() -> None:
+    now = [0.0]
+    with FakeServer() as server:
+        network = NetworkGame(
+            server.host,
+            server.port,
+            "alice",
+            "demo",
+            client=server.client,
+            clock=lambda: now[0],
+        )
+        network.connect()
+        server.wait_for_command(server.login_frame("alice", "demo"))
+        server.drop_connection()
+        network.poll()
+        server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
+
+        server.client.fail_send = True
+        server.send_message("HIVE PING")
+        network.poll()
+        assert network.session.state is ConnectionState.RECONNECTING
+
+        server.client.fail_send = False
+        now[0] = 2.0
+        network.poll()
+        assert network.session.state is ConnectionState.RECONNECTING
+        server.send_message("HIVE RESUME W 03bob W ONGOING 0 0 0")
+        network.poll()
+        assert network.session.state is ConnectionState.PLAYING
+
+
+def test_resume_after_finished_game_preserves_end_reason(
+    server: FakeServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    server.send_message("HIVE OVER B DISCONNECT")
+    poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
+    assert network.session.end_reason == "DISCONNECT"
+    server.wait_for_command("HIVE ACK")
+
+    server.drop_connection()
+    poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
+    server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
+    server.send_message("HIVE RESUME W 03bob W BLACK 1 0 0")
+    poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
+
+    assert network.session.end_reason == "DISCONNECT"
+
+
+def test_reconnect_to_lobby_discards_pending_move(
+    server: FakeServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    move = Move.place(ORIGIN, PieceKind.Queen)
+    assert network.submit_move(move)
+    server.wait_for_command(serialize(to_wire_command(move)))
+
+    server.drop_connection()
+    poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
+    server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
+    server.send_message("HIVE LOBBY WAITING")
+    poll_until(network, lambda: network.session.state is ConnectionState.LOBBY)
+
+    assert network.moves.pending is None
 
 
 def test_malformed_frame_sets_error(

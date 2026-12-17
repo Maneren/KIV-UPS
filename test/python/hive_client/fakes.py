@@ -21,6 +21,7 @@ class FakeHiveClient(HiveClient):
         self.inbox: list[str] = []
         self.connect_count = 0
         self.fail_connect = False
+        self.fail_send = False
 
     @property
     def connected(self) -> bool:
@@ -42,6 +43,8 @@ class FakeHiveClient(HiveClient):
         """Record a command, raising when no connection is open."""
         if not self._open:
             raise RuntimeError("not connected")
+        if self.fail_send:
+            raise OSError("broken pipe")
         self.commands.append(serialize(cmd))
 
     def poll(self, timeout: float | None = 0.0) -> list[IncomingMessage]:
