@@ -182,7 +182,7 @@ bad frame. A message of exactly the limit is accepted.
   offending client.
 - `START` is sent to each player with their own colour and the opponent's
   nick; White always moves first.
-- The server sends `PING` after 30 seconds without receiving a message from a
+- The server sends `PING` after 10 seconds without receiving a message from a
   client.
 - `START`, `RESUME`, relayed moves, `OVER`, and `PING` must be answered with
   `ACK` within 5 seconds. When the deadline is missed, the server marks the

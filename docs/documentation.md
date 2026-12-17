@@ -156,7 +156,7 @@ Shared state:
 
 ### Liveness and errors
 
-- The watchdog sends one `PING` after 30 seconds without input from a client.
+- The watchdog sends one `PING` after 10 seconds without input from a client.
 - Every ACK-required message registers a 5-second deadline.
 - Missing an ACK marks the client AFK and closes its connection. The session
   remains reconnectable for the grace period.
@@ -193,7 +193,9 @@ return values and arguments.
   dataclasses and client commands back to strings.
 - `wire.transport.HiveClient` owns the TCP socket, buffers received text, and
   returns parsed messages. It raises `ValueError` on malformed frames and
-  `ConnectionError` on EOF.
+  `ConnectionError` on EOF. Its TCP socket enables aggressive keepalive
+  (5-second idle, 3 probes every 2 seconds) and a 15-second `TCP_USER_TIMEOUT`
+  so a pulled cable surfaces as a socket error instead of hanging.
 - `app.network.NetworkGame` owns the transport, `Session`, `MoveSync` and a
   `GameController` around `hive_native.Game`. It handles all server messages
   and session transitions. Message types are checked against the session
@@ -243,9 +245,12 @@ return values and arguments.
 - A transport failure while in `CONNECTING`, `LOBBY`, `PLAYING` or `FINISHED`
   closes the transport and enters `RECONNECTING`.
 - The client reconnects to the same lobby and sends `RECONNECT` with its nick.
-- Retry delay starts at 1 second and doubles up to 4 seconds.
-- The client abandons reconnection after 25 seconds. The server grace period is
-  30 seconds.
+- Retry delay starts at 1 second and doubles up to 2 seconds.
+- The client abandons reconnection 22 seconds after detecting the failure. TCP
+  keepalive detects a dead link in about 11 seconds, so a cable replugged at
+  around 30 seconds still reconnects, while a long outage shows the error
+  screen near 33 seconds. The server grace period is 30 seconds from
+  detection.
 - `RESUME` restores the board snapshot, current player, result and turn
   counts. A game already over becomes `FINISHED`.
 - An unconfirmed local move survives the reconnect. After `RESUME` it is
