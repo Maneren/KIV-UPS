@@ -12,7 +12,7 @@ foreach(DIR ${TEST_DIRS})
             DEPENDS ${DIR_NAME}
             COMPILE_DEFS TEST_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/test/fixtures"
             INCLUDE_DIRS ${CMAKE_SOURCE_DIR}/test/support
-            CXX_STD 23
+            CXX_STD 20
         )
         list(APPEND TEST_TARGETS ${DIR_NAME}_tests)
     endif()

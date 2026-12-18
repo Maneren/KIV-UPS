@@ -2,5 +2,6 @@ get_filename_component(LIB_NAME ${CMAKE_CURRENT_SOURCE_DIR} NAME)
 auto_create_library(
     ${LIB_NAME}
     CXX_STD 23
-    PUBLIC_DEPS proto net utils spdlog::spdlog
+    PUBLIC_DEPS proto net utils
+    PRIVATE_DEPS spdlog::spdlog
 )

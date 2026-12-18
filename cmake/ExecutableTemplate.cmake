@@ -46,6 +46,8 @@ function(create_executable TARGET SOURCES)
             set_target_properties(${TARGET} PROPERTIES WIN32_EXECUTABLE TRUE)
         endif()
     endif()
+
+    target_link_options(${TARGET} PRIVATE -static-libstdc++ -static-libgcc)
 endfunction()
 
 function(auto_create_executable TARGET)

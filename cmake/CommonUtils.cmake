@@ -8,7 +8,7 @@ function(set_compiler_and_linker_flags TARGET)
     set_target_properties(${TARGET} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
     if(ARGS_CXX_STD)
-        set_target_properties(${TARGET} PROPERTIES CXX_STANDARD ${ARGS_CXX_STD})
+        target_compile_features(${TARGET} PUBLIC cxx_std_${ARGS_CXX_STD})
     endif()
 
     target_compile_options(${TARGET} PRIVATE ${CXX_WARNING_FLAGS})

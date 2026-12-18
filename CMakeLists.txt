@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.31...4.4)
+cmake_minimum_required(VERSION 4.0...4.4)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
