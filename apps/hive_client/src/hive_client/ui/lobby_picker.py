@@ -6,13 +6,9 @@ from enum import Enum, auto
 from typing import NamedTuple
 
 from pyray import (
-    GuiControl,
-    GuiDefaultProperty,
-    GuiListViewProperty,
     ffi,
     gui_button,
     gui_list_view_ex,
-    gui_set_style,
     gui_text_box,
     is_key_pressed,
 )
@@ -28,8 +24,8 @@ from hive_client.domain.names import (
     NAME_CHARS,
     NICK_MAX_LENGTH,
 )
-from hive_client.ui.draw import fill_rect, stroke_rect
-from hive_client.ui.geometry import PIXEL_ORIGIN, Rect, Vec2
+from hive_client.ui.draw import draw_modal_panel
+from hive_client.ui.geometry import Rect, Vec2
 from hive_client.ui.layout import (
     LOBBY_BUTTON_GAP,
     LOBBY_BUTTON_WIDTH,
@@ -45,6 +41,7 @@ from hive_client.ui.layout import (
     LOBBY_ROW_HEIGHT,
     LOBBY_TEXT_INSET,
     LOBBY_TITLE_HEIGHT,
+    centered_rect,
 )
 from hive_client.ui.text import CENTER_LEFT, TOP_RIGHT, draw_text_at
 from hive_client.ui.theme import (
@@ -53,19 +50,15 @@ from hive_client.ui.theme import (
     KEY_LOBBY_DOWN,
     KEY_LOBBY_NEXT_FIELD,
     KEY_LOBBY_UP,
-    LOBBY_BORDER_COLOR,
-    LOBBY_BORDER_THICKNESS,
-    LOBBY_DIM_COLOR,
     LOBBY_ERROR_COLOR,
     LOBBY_MUTED_TEXT_COLOR,
-    LOBBY_PANEL_COLOR,
     LOBBY_ROW_FONT_SIZE,
     LOBBY_SMALL_FONT_SIZE,
     LOBBY_TEXT_COLOR,
     LOBBY_TITLE_FONT_SIZE,
 )
 
-__all__ = ["LobbyPicker", "draw_lobby_picker"]
+__all__ = ["LobbyPicker", "PickerAction"]
 
 MAX_OCCUPANTS = 2
 
@@ -89,6 +82,23 @@ class _Field(Enum):
 
 
 _FIELD_ORDER = (_Field.SERVER, _Field.NICK, _Field.LOBBY)
+_FIELD_LABELS = {
+    _Field.SERVER: SERVER_LABEL,
+    _Field.NICK: NICK_LABEL,
+    _Field.LOBBY: LOBBY_LABEL,
+}
+_FIELD_ALLOWED = {
+    _Field.SERVER: ENDPOINT_CHARS,
+    _Field.NICK: NAME_CHARS,
+    _Field.LOBBY: NAME_CHARS,
+}
+
+
+class PickerAction(Enum):
+    """A one-shot request emitted by the picker buttons."""
+
+    CONNECT = auto()
+    REFRESH = auto()
 
 
 class _EditBuffer:
@@ -115,7 +125,7 @@ class _EditBuffer:
             gui_text_box(bounds.to_raylib(), self._buffer, self._capacity, edit_mode),
         )
 
-    def sanitize(self, allowed: frozenset[str] = NAME_CHARS) -> None:
+    def sanitize(self, allowed: frozenset[str]) -> None:
         """Drop characters outside the ``allowed`` alphabet."""
         text = self.value
         clean = "".join(char for char in text if char in allowed)
@@ -188,29 +198,51 @@ class LobbyPicker:
         self.selected = 0
         self.scroll = 0
         self.notice: str | None = None
-        self.refresh_requested = False
-        self.connect_requested = False
         self.connected = False
-        self.action_error: str | None = None
+        self._action_error: str | None = None
+        self._action_requested: PickerAction | None = None
         self._editing: _Field | None = _Field.LOBBY
-        self._address = _EditBuffer(address, MAX_ENDPOINT_LENGTH)
-        self._nick = _EditBuffer(nick, NICK_MAX_LENGTH)
-        self._lobby = _EditBuffer(lobby, LOBBY_MAX_LENGTH)
+        self._buffers = {
+            _Field.SERVER: _EditBuffer(address, MAX_ENDPOINT_LENGTH),
+            _Field.NICK: _EditBuffer(nick, NICK_MAX_LENGTH),
+            _Field.LOBBY: _EditBuffer(lobby, LOBBY_MAX_LENGTH),
+        }
 
     @property
     def nick(self) -> str:
         """Return the nick currently entered in the picker."""
-        return self._nick.value
+        return self._buffers[_Field.NICK].value
 
     @property
     def address(self) -> str:
         """Return the server address currently entered in the picker."""
-        return self._address.value
+        return self._buffers[_Field.SERVER].value
 
     @property
     def endpoint(self) -> tuple[str, int] | None:
         """Return the parsed ``(host, port)``, or None when invalid."""
-        return parse_endpoint(self._address.value)
+        return parse_endpoint(self.address)
+
+    @property
+    def action_error(self) -> str | None:
+        """Return the local validation error shown in the picker, if any."""
+        return self._action_error
+
+    def set_action_error(self, message: str | None) -> None:
+        """Set or clear the local validation error."""
+        self._action_error = message
+
+    def sync(
+        self,
+        entries: list[LobbyEntry],
+        *,
+        notice: str | None,
+        connected: bool,
+    ) -> None:
+        """Refresh picker state from the network session."""
+        self.update(entries)
+        self.notice = notice
+        self.connected = connected
 
     def update(self, entries: list[LobbyEntry]) -> None:
         """Replace the visible entries, keeping the selection in range."""
@@ -227,21 +259,14 @@ class LobbyPicker:
         self.selected = (self.selected + delta) % len(self.entries)
         self._reveal_selected()
 
-    def consume_refresh(self) -> bool:
-        """Return whether refresh was requested since the last call."""
-        requested = self.refresh_requested
-        self.refresh_requested = False
-        return requested
-
-    def consume_connect(self) -> bool:
-        """Return whether connecting to the typed server was requested."""
-        requested = self.connect_requested
-        self.connect_requested = False
-        return requested
+    def take_action(self) -> PickerAction | None:
+        """Return and clear the action requested by a picker button."""
+        action, self._action_requested = self._action_requested, None
+        return action
 
     def chosen(self) -> str | None:
         """Return the typed lobby name, or the selected lobby when none is typed."""
-        typed = self._lobby.value
+        typed = self._buffers[_Field.LOBBY].value
         if typed:
             return typed
         if 0 <= self.selected < len(self.entries):
@@ -250,11 +275,8 @@ class LobbyPicker:
 
     def frame(self, screen: Vec2) -> str | None:
         """Draw the picker, handle its input, and return a lobby to join."""
-        _configure_style()
         frame = _frame(self, screen)
-        fill_rect(Rect(PIXEL_ORIGIN, screen), LOBBY_DIM_COLOR)
-        fill_rect(frame.panel, LOBBY_PANEL_COLOR)
-        stroke_rect(frame.panel, LOBBY_BORDER_COLOR, LOBBY_BORDER_THICKNESS)
+        draw_modal_panel(screen, frame.panel)
 
         _draw_heading(frame.panel, self.notice)
         _handle_list_keys(self)
@@ -289,15 +311,11 @@ class LobbyPicker:
         return self.entries[self.selected][0] if changed else None
 
     def _draw_fields(self, frame: _Frame) -> None:
-        fields = (
-            (SERVER_LABEL, self._address, _Field.SERVER),
-            (NICK_LABEL, self._nick, _Field.NICK),
-            (LOBBY_LABEL, self._lobby, _Field.LOBBY),
-        )
-        for index, (label, field, kind) in enumerate(fields):
+        for index, kind in enumerate(_FIELD_ORDER):
+            field = self._buffers[kind]
             bounds = frame.field(index)
             draw_text_at(
-                label,
+                _FIELD_LABELS[kind],
                 Vec2(bounds.pos.x + LOBBY_TEXT_INSET, bounds.center.y),
                 LOBBY_ROW_FONT_SIZE,
                 LOBBY_MUTED_TEXT_COLOR,
@@ -318,9 +336,8 @@ class LobbyPicker:
             else:
                 self._editing = _FIELD_ORDER[0]
 
-        self._address.sanitize(ENDPOINT_CHARS)
-        self._nick.sanitize()
-        self._lobby.sanitize()
+        for kind, field in self._buffers.items():
+            field.sanitize(_FIELD_ALLOWED[kind])
 
     def _draw_actions(self, frame: _Frame) -> str | None:
         actions = frame.actions
@@ -347,10 +364,9 @@ class LobbyPicker:
 
         label = REFRESH_LABEL if self.connected else CONNECT_LABEL
         if gui_button(refresh_rect.to_raylib(), label):
-            if self.connected:
-                self.refresh_requested = True
-            else:
-                self.connect_requested = True
+            self._action_requested = (
+                PickerAction.REFRESH if self.connected else PickerAction.CONNECT
+            )
 
         join = bool(gui_button(join_rect.to_raylib(), JOIN_LABEL))
         confirm = is_key_pressed(KEY_LOBBY_CONFIRM) or is_key_pressed(
@@ -367,21 +383,6 @@ class LobbyPicker:
             0,
             min(self.scroll, len(self.entries) - LOBBY_MAX_VISIBLE_ROWS),
         )
-
-
-def draw_lobby_picker(picker: LobbyPicker, screen: Vec2) -> str | None:
-    """Draw the lobby overlay and return a lobby to join, if requested."""
-    return picker.frame(screen)
-
-
-def _configure_style() -> None:
-    gui_set_style(GuiControl.DEFAULT, GuiDefaultProperty.TEXT_SIZE, LOBBY_ROW_FONT_SIZE)
-    gui_set_style(
-        GuiControl.LISTVIEW,
-        GuiListViewProperty.LIST_ITEMS_HEIGHT,
-        int(LOBBY_ROW_HEIGHT),
-    )
-    gui_set_style(GuiControl.LISTVIEW, GuiListViewProperty.LIST_ITEMS_SPACING, 0)
 
 
 def _handle_list_keys(picker: LobbyPicker) -> None:
@@ -412,7 +413,7 @@ def _panel_rect(screen: Vec2, rows: int) -> Rect:
         min(LOBBY_PANEL_MAX_WIDTH, screen.x - 2 * LOBBY_PADDING),
         _panel_height(rows),
     )
-    return Rect((screen - size) / 2, size)
+    return centered_rect(screen, size)
 
 
 def _frame(picker: LobbyPicker, screen: Vec2) -> _Frame:

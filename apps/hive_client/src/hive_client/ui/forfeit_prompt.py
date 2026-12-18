@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from enum import Enum, auto
 
-from pyray import GuiControl, GuiDefaultProperty, gui_button, gui_set_style
+from pyray import gui_button
 
-from hive_client.ui.draw import fill_rect, stroke_rect
+from hive_client.ui.draw import draw_modal_panel
 from hive_client.ui.geometry import Rect, Vec2
 from hive_client.ui.layout import (
     END_BUTTON_GAP,
@@ -18,13 +18,11 @@ from hive_client.ui.layout import (
     FORFEIT_BUTTON_WIDTH,
     FORFEIT_PANEL_WIDTH,
     LOBBY_FIELD_GAP,
+    button_rect,
+    centered_rect,
 )
 from hive_client.ui.text import TOP_CENTER, draw_text_at
 from hive_client.ui.theme import (
-    LOBBY_BORDER_COLOR,
-    LOBBY_BORDER_THICKNESS,
-    LOBBY_DIM_COLOR,
-    LOBBY_PANEL_COLOR,
     LOBBY_ROW_FONT_SIZE,
     LOBBY_TEXT_COLOR,
     LOBBY_TITLE_FONT_SIZE,
@@ -53,7 +51,6 @@ def draw_forfeit_control(
     screen: Vec2,
 ) -> ForfeitAction | None:
     """Draw the forfeit control and return the chosen action, if any."""
-    _configure_style()
     if not confirming:
         rect = Rect(
             Vec2(
@@ -71,9 +68,7 @@ def draw_forfeit_control(
 
 def _draw_confirmation(screen: Vec2) -> ForfeitAction | None:
     panel = _panel_rect(screen)
-    fill_rect(Rect(Vec2(0.0, 0.0), screen), LOBBY_DIM_COLOR)
-    fill_rect(panel, LOBBY_PANEL_COLOR)
-    stroke_rect(panel, LOBBY_BORDER_COLOR, LOBBY_BORDER_THICKNESS)
+    draw_modal_panel(screen, panel)
 
     draw_text_at(
         CONFIRM_TITLE,
@@ -91,12 +86,14 @@ def _draw_confirmation(screen: Vec2) -> ForfeitAction | None:
     )
 
     top = panel.pos.y + 2.0 * END_PADDING + LOBBY_TITLE_FONT_SIZE + LOBBY_FIELD_GAP
-    cancel = _button_rect(
-        Vec2(panel.center.x - END_BUTTON_WIDTH / 2.0 - END_BUTTON_GAP / 2.0, top),
+    cancel = button_rect(
+        panel.center.x - END_BUTTON_WIDTH / 2.0 - END_BUTTON_GAP / 2.0,
+        top,
         END_BUTTON_WIDTH,
     )
-    confirm = _button_rect(
-        Vec2(panel.center.x + END_BUTTON_WIDTH / 2.0 + END_BUTTON_GAP / 2.0, top),
+    confirm = button_rect(
+        panel.center.x + END_BUTTON_WIDTH / 2.0 + END_BUTTON_GAP / 2.0,
+        top,
         END_BUTTON_WIDTH,
     )
     if gui_button(cancel.to_raylib(), CANCEL_LABEL):
@@ -104,10 +101,6 @@ def _draw_confirmation(screen: Vec2) -> ForfeitAction | None:
     if gui_button(confirm.to_raylib(), CONFIRM_LABEL):
         return ForfeitAction.CONFIRM
     return None
-
-
-def _button_rect(anchor: Vec2, width: float) -> Rect:
-    return Rect(Vec2(anchor.x - width / 2.0, anchor.y), Vec2(width, END_BUTTON_HEIGHT))
 
 
 def _panel_rect(screen: Vec2) -> Rect:
@@ -119,8 +112,4 @@ def _panel_rect(screen: Vec2) -> Rect:
         + END_BUTTON_HEIGHT
         + 2.0 * LOBBY_FIELD_GAP,
     )
-    return Rect((screen - size) / 2.0, size)
-
-
-def _configure_style() -> None:
-    gui_set_style(GuiControl.DEFAULT, GuiDefaultProperty.TEXT_SIZE, LOBBY_ROW_FONT_SIZE)
+    return centered_rect(screen, size)

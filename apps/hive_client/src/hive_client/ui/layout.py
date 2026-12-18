@@ -50,6 +50,8 @@ __all__ = [
     "TUTORIAL_PANEL_WIDTH",
     "TUTORIAL_TEXT_OFFSET",
     "WINDOW_SIZE",
+    "button_rect",
+    "centered_rect",
     "tutorial_panel_rect",
 ]
 
@@ -118,6 +120,19 @@ def tutorial_panel_rect(screen: Vec2) -> Rect:
     return Rect(
         Vec2(screen.x - TUTORIAL_PANEL_WIDTH, TUTORIAL_PANEL_TOP),
         Vec2(TUTORIAL_PANEL_WIDTH, screen.y - TUTORIAL_PANEL_TOP),
+    )
+
+
+def centered_rect(screen: Vec2, size: Vec2) -> Rect:
+    """Center a rectangle of ``size`` on ``screen``."""
+    return Rect((screen - size) / 2.0, size)
+
+
+def button_rect(center_x: float, top: float, width: float) -> Rect:
+    """Return a prompt button of ``width`` anchored at ``center_x`` and ``top``."""
+    return Rect(
+        Vec2(center_x - width / 2.0, top),
+        Vec2(width, END_BUTTON_HEIGHT),
     )
 
 

@@ -4,19 +4,28 @@ from __future__ import annotations
 
 from pyray import (
     Color,
+    GuiControl,
+    GuiDefaultProperty,
+    GuiListViewProperty,
     draw_line_ex,
     draw_poly,
     draw_poly_lines_ex,
     draw_rectangle,
     draw_rectangle_lines_ex,
+    gui_set_style,
 )
 
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.pieces import Piece
 from hive_client.ui.geometry import Rect, Vec2, hex_to_pixel
-from hive_client.ui.layout import BOARD_HEX_SIZE
+from hive_client.ui.layout import BOARD_HEX_SIZE, LOBBY_ROW_HEIGHT
 from hive_client.ui.text import CENTER, draw_text_at
 from hive_client.ui.theme import (
+    LOBBY_BORDER_COLOR,
+    LOBBY_BORDER_THICKNESS,
+    LOBBY_DIM_COLOR,
+    LOBBY_PANEL_COLOR,
+    LOBBY_ROW_FONT_SIZE,
     OUTLINE_THICKNESS,
     OUTLINE_THICKNESS_SPECIAL,
     TILE_OUTLINE_COLOR,
@@ -26,7 +35,9 @@ from hive_client.ui.theme import (
 )
 
 __all__ = [
+    "configure_gui_style",
     "draw_line",
+    "draw_modal_panel",
     "draw_piece_tile",
     "fill_hex",
     "fill_rect",
@@ -36,6 +47,24 @@ __all__ = [
 ]
 
 HEX_SIDES = 6
+
+
+def configure_gui_style() -> None:
+    """Configure raygui's default text size and compact list rows."""
+    gui_set_style(GuiControl.DEFAULT, GuiDefaultProperty.TEXT_SIZE, LOBBY_ROW_FONT_SIZE)
+    gui_set_style(
+        GuiControl.LISTVIEW,
+        GuiListViewProperty.LIST_ITEMS_HEIGHT,
+        int(LOBBY_ROW_HEIGHT),
+    )
+    gui_set_style(GuiControl.LISTVIEW, GuiListViewProperty.LIST_ITEMS_SPACING, 0)
+
+
+def draw_modal_panel(screen: Vec2, panel: Rect) -> None:
+    """Dim the game and draw ``panel`` as a modal overlay."""
+    fill_rect(Rect(Vec2(0.0, 0.0), screen), LOBBY_DIM_COLOR)
+    fill_rect(panel, LOBBY_PANEL_COLOR)
+    stroke_rect(panel, LOBBY_BORDER_COLOR, LOBBY_BORDER_THICKNESS)
 
 
 def fill_rect(rect: Rect, color: Color) -> None:

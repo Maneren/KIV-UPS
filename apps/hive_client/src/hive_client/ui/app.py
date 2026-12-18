@@ -24,12 +24,13 @@ from pyray import (
 from hive_client.app.network import NetworkGame
 from hive_client.app.session import ConnectionState, SessionStatus
 from hive_client.domain.endpoint import format_endpoint
+from hive_client.ui.draw import configure_gui_style
 from hive_client.ui.end_prompt import EndAction, draw_end_prompt
 from hive_client.ui.forfeit_prompt import ForfeitAction, draw_forfeit_control
 from hive_client.ui.geometry import PIXEL_ORIGIN, Rect, Vec2
 from hive_client.ui.input import MouseEvent, handle_mouse
 from hive_client.ui.layout import WINDOW_SIZE
-from hive_client.ui.lobby_picker import LobbyPicker, draw_lobby_picker
+from hive_client.ui.lobby_picker import LobbyPicker, PickerAction
 from hive_client.ui.renderer import RenderContext, draw_frame
 from hive_client.ui.status import status_line
 from hive_client.ui.theme import KEY_TUTORIAL_TOGGLE
@@ -44,27 +45,36 @@ TARGET_FPS = 60
 
 @dataclass
 class _Overlay:
-    """Draws the modal picker or end prompt and remembers the chosen action."""
+    """Draws the active overlay and remembers the chosen action."""
 
     picker: LobbyPicker
     status: SessionStatus
-    choosing: bool
-    ended: bool
-    playing: bool
+    state: ConnectionState
     forfeit_confirming: bool
     chosen: str | None = field(default=None)
     end_action: EndAction | None = field(default=None)
     forfeit_action: ForfeitAction | None = field(default=None)
 
     def draw(self, screen: Vec2) -> None:
-        if self.choosing:
-            self.chosen = draw_lobby_picker(self.picker, screen)
-        elif self.ended:
-            self.end_action = draw_end_prompt(self.status, screen)
-        elif self.playing:
-            self.forfeit_action = draw_forfeit_control(
-                confirming=self.forfeit_confirming, screen=screen
-            )
+        match self.state:
+            case ConnectionState.CHOOSING:
+                self.chosen = self.picker.frame(screen)
+            case ConnectionState.FINISHED | ConnectionState.ERROR:
+                self.end_action = draw_end_prompt(self.status, screen)
+            case ConnectionState.PLAYING:
+                self.forfeit_action = draw_forfeit_control(
+                    confirming=self.forfeit_confirming, screen=screen
+                )
+
+    @property
+    def active(self) -> bool:
+        """Return whether any overlay is drawn in the current state."""
+        return self.state in (
+            ConnectionState.CHOOSING,
+            ConnectionState.FINISHED,
+            ConnectionState.ERROR,
+            ConnectionState.PLAYING,
+        )
 
 
 def run(
@@ -89,15 +99,12 @@ def run(
         screen = Vec2(float(get_screen_width()), float(get_screen_height()))
         board_center = Rect(PIXEL_ORIGIN, screen).center
         mouse = _mouse_position()
-        choosing = _choosing(network)
-        ended = _ended(network)
-        playing = _playing(network)
+        state = network.session.state
         tutorial_visible = _handle_input(
             network,
             picker,
             tutorial_visible=tutorial_visible,
-            choosing=choosing,
-            ended=ended,
+            state=state,
             mouse=mouse,
             board_center=board_center,
         )
@@ -106,9 +113,7 @@ def run(
         overlay = _Overlay(
             picker=picker,
             status=session_status,
-            choosing=choosing,
-            ended=ended,
-            playing=playing,
+            state=state,
             forfeit_confirming=forfeit_confirming,
         )
 
@@ -120,7 +125,7 @@ def run(
                 mouse=mouse,
                 tutorial_visible=tutorial_visible,
                 status=status_line(session_status),
-                overlay=overlay.draw if choosing or ended or playing else None,
+                overlay=overlay.draw if overlay.active else None,
             ),
         )
 
@@ -136,20 +141,23 @@ def _handle_input(  # noqa: PLR0913
     picker: LobbyPicker,
     *,
     tutorial_visible: bool,
-    choosing: bool,
-    ended: bool,
+    state: ConnectionState,
     mouse: Vec2,
     board_center: Vec2,
 ) -> bool:
-    if choosing:
-        picker.update(network.lobbies)
-        picker.notice = (
-            network.session.reject_code or network.session.error or picker.action_error
+    if state is ConnectionState.CHOOSING:
+        picker.sync(
+            network.lobbies,
+            notice=(
+                network.session.reject_code
+                or network.session.error
+                or picker.action_error
+            ),
+            connected=network.connected and picker.endpoint == network.address,
         )
-        picker.connected = network.connected and picker.endpoint == network.address
         return tutorial_visible
 
-    if ended:
+    if state in (ConnectionState.FINISHED, ConnectionState.ERROR):
         return tutorial_visible
 
     if is_key_pressed(KEY_TUTORIAL_TOGGLE):
@@ -165,14 +173,16 @@ def _apply_overlay(
     *,
     forfeit_confirming: bool,
 ) -> bool:
-    if overlay.choosing:
-        return _apply_choosing(network, picker, overlay)
-    if overlay.ended:
-        _apply_end(network, overlay)
-        return False
-    if overlay.playing:
-        return _apply_forfeit(network, overlay, confirming=forfeit_confirming)
-    return forfeit_confirming
+    match overlay.state:
+        case ConnectionState.CHOOSING:
+            return _apply_choosing(network, picker, overlay)
+        case ConnectionState.FINISHED | ConnectionState.ERROR:
+            _apply_end(network, overlay)
+            return False
+        case ConnectionState.PLAYING:
+            return _apply_forfeit(network, overlay, confirming=forfeit_confirming)
+        case _:
+            return forfeit_confirming
 
 
 def _apply_choosing(
@@ -180,25 +190,26 @@ def _apply_choosing(
     picker: LobbyPicker,
     overlay: _Overlay,
 ) -> bool:
-    connect_requested = picker.consume_connect()
-    if picker.consume_refresh():
+    action = picker.take_action()
+    if action is PickerAction.REFRESH:
+        picker.set_action_error(None)
         network.refresh_lobbies()
 
     chosen = overlay.chosen
     needs_connect = not network.connected or picker.endpoint != network.address
-    if connect_requested or (chosen is not None and needs_connect):
+    if action is PickerAction.CONNECT or (chosen is not None and needs_connect):
         endpoint = picker.endpoint
         if endpoint is None:
-            picker.action_error = "Enter a valid server as host:port"
+            picker.set_action_error("Enter a valid server as host:port")
             return False
-        picker.action_error = None
+        picker.set_action_error(None)
         if not network.connect_to(*endpoint):
             return False
         if chosen is None:
             return False
 
     if chosen is not None:
-        picker.action_error = None
+        picker.set_action_error(None)
         network.select_lobby(chosen, nick=picker.nick)
     return False
 
@@ -231,21 +242,7 @@ def _open_window(size: Vec2) -> None:
     init_window(int(size.x), int(size.y), WINDOW_TITLE)
     set_window_min_size(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
     set_target_fps(TARGET_FPS)
-
-
-def _choosing(network: NetworkGame) -> bool:
-    return network.session.state is ConnectionState.CHOOSING
-
-
-def _ended(network: NetworkGame) -> bool:
-    return network.session.state in (
-        ConnectionState.FINISHED,
-        ConnectionState.ERROR,
-    )
-
-
-def _playing(network: NetworkGame) -> bool:
-    return network.session.state is ConnectionState.PLAYING
+    configure_gui_style()
 
 
 def _mouse_position() -> Vec2:
