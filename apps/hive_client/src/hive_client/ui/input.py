@@ -1,9 +1,6 @@
-"""
-Translate mouse events into controller intents.
+"""Translate mouse events into controller intents."""
 
-Hit-testing (pixels -> tiles / palette entries) lives here, in the UI layer.
-The controller only ever sees domain coordinates and piece kinds.
-"""
+# Hit-testing lives here; the controller only sees domain coordinates.
 
 from __future__ import annotations
 

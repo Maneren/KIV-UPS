@@ -33,7 +33,7 @@ class PieceKind(IntEnum):
         return f"{type(self).__name__}.{self.name}"
 
 
-#: Stable display/iteration order used by palettes and UI lists.
+#: Palette and UI order.
 PIECE_KINDS: tuple[PieceKind, ...] = (
     PieceKind.Queen,
     PieceKind.Spider,
@@ -43,7 +43,7 @@ PIECE_KINDS: tuple[PieceKind, ...] = (
 )
 
 
-#: Single-letter display and wire code; uppercase for White, lowercase for Black.
+#: Wire/display code per kind, uppercase (lowercased for Black at render time).
 PIECE_LETTERS: dict[PieceKind, str] = {
     PieceKind.Queen: "Q",
     PieceKind.Spider: "S",

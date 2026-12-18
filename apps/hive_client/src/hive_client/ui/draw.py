@@ -120,12 +120,9 @@ def outline_tile(tile: TilePointer, board_center: Vec2, color: Color) -> None:
 
 
 def draw_piece_tile(center: Vec2, piece: Piece, size: float, font_size: int) -> None:
-    """
-    Draw one hexagonal piece tile: fill, centred letter, and outline.
+    """Draw a hexagonal piece tile."""
+    # Shared by board stacks, palette, and drag preview.
 
-    Shared by the board stacks, the palette, and the drag preview so all three
-    render pieces identically.
-    """
     fill_hex(center, size, kind_color(piece))
     draw_text_at(
         piece_letter(piece),

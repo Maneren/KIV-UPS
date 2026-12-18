@@ -27,7 +27,7 @@ USER_TIMEOUT_MS = 15_000
 
 
 def _configure_socket(sock: socket.socket) -> None:
-    """Enable aggressive keepalive so a dead path becomes a socket error."""
+    """Enable dead-peer detection on ``sock``."""
     _set_option(sock, socket.SOL_SOCKET, getattr(socket, "SO_KEEPALIVE", None), 1)
     idle = getattr(socket, "TCP_KEEPIDLE", None) or getattr(
         socket, "TCP_KEEPALIVE", None
@@ -63,7 +63,7 @@ def _set_option(
 
 
 class HiveClient:
-    """A TCP connection to a Hive server with buffered line-based I/O."""
+    """A TCP connection to a Hive server."""
 
     def __init__(self, host: str, port: int) -> None:
         """Create a client for ``host``:``port`` (connection is lazy)."""
@@ -123,13 +123,9 @@ class HiveClient:
         self._connected().sendall(line.encode("ascii"))
 
     def poll(self, timeout: float | None = 0.0) -> list[IncomingMessage]:
-        """
-        Return every message that can be parsed without blocking.
-
-        Waits up to ``timeout`` seconds for more data when the buffer holds no
-        complete frame yet.  Raises :class:`ConnectionError` on EOF and
-        :class:`ValueError` on malformed frames.
-        """
+        """Return parsed messages available within ``timeout`` seconds."""
+        # Wait only when the buffer has no complete frame; raises ConnectionError
+        # on EOF and ValueError on malformed frames.
         sock = self._connected()
         messages = self._drain()
         if not messages and select.select([sock], [], [], timeout)[0]:

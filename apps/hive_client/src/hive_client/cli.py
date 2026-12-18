@@ -83,14 +83,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Parse arguments, connect to the server, and run the Hive client."""
+    """Parse arguments and run the Hive client."""
     args = _build_parser().parse_args(argv)
     configure(args.log_level)
 
-    # Import the GUI lazily so ``--help`` and headless imports do not need
-    # raylib or a display.
-    from hive_client.app.network import NetworkGame  # noqa: PLC0415 - lazy import
-    from hive_client.ui.app import run  # noqa: PLC0415 - lazy GUI import
+    # Keep --help and headless CLI startup free of raylib and a display.
+    from hive_client.app.network import NetworkGame  # noqa: PLC0415
+    from hive_client.ui.app import run  # noqa: PLC0415
 
     network = NetworkGame(args.host, args.port, args.nick, None)
     try:

@@ -54,9 +54,8 @@ __all__ = [
     "NetworkGame",
 ]
 
-#: Kernel keepalive detects a dead link in about 11 seconds. The window adds
-#: room for a replug at 30 s, keeping the whole budget near 33 s while staying
-#: well inside the server's grace period (which starts at detection).
+#: Keepalive detects a dead link in ~11 s. This window lets a cable replugged
+#: at ~30 s reconnect while staying inside the server's grace period.
 RECONNECT_WINDOW = 22.0
 RECONNECT_INTERVAL = 1.0
 RECONNECT_MAX_INTERVAL = 2.0
@@ -114,13 +113,10 @@ class _ReconnectState:
 
 
 class NetworkGame:
-    """
-    A Hive game played against a server.
+    """A Hive game played against a server."""
 
-    Local moves are applied optimistically and rolled back when the server
-    rejects them.  Remote moves are applied through the native engine, which
-    remains the single source of truth for the board and turn state.
-    """
+    # Local moves are optimistic and rolled back on rejection; remote moves go
+    # through the native engine, the source of truth for board and turn state.
 
     def __init__(  # noqa: PLR0913
         self,
@@ -235,7 +231,7 @@ class NetworkGame:
         return self.session.lobbies
 
     def poll(self, timeout: float = 0.0) -> None:
-        """Drain available server messages without blocking the render loop."""
+        """Drain available server messages."""
         if self.session.state is ConnectionState.ERROR:
             return
         if self.session.state is ConnectionState.CHOOSING and not self.client.connected:

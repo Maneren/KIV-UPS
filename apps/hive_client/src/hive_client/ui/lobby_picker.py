@@ -274,7 +274,7 @@ class LobbyPicker:
         return None
 
     def frame(self, screen: Vec2) -> str | None:
-        """Draw the picker, handle its input, and return a lobby to join."""
+        """Draw the picker and return a lobby to join."""
         frame = _frame(self, screen)
         draw_modal_panel(screen, frame.panel)
 

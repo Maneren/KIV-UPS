@@ -1,10 +1,6 @@
-"""
-Hive value objects.
+"""Hive value objects."""
 
-The rules themselves live in ``src/hive`` and are exposed by
-:mod:`hive_native`; this package only holds the Python-facing value types used
-by the application, UI, and wire layers.
-"""
+# Rules live in src/hive via hive_native; this package holds Python-facing types.
 
 from hive_client.domain.game import ORIGIN, GameResult
 from hive_client.domain.geometry import TilePointer

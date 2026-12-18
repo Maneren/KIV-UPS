@@ -63,7 +63,7 @@ HINT_TEXT: dict[Hint, str] = {
 
 @dataclass(frozen=True)
 class RenderContext:
-    """Everything a frame needs; keeps the renderer free of global state."""
+    """Everything one frame needs."""
 
     view: GameView
     size: Vec2

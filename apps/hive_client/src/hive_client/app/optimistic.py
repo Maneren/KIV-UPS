@@ -21,8 +21,7 @@ class PendingMove:
 
 def _apply(game: hive_native.Game, move: Move) -> None:
     game.apply(move)
-    # Both clients apply the same rule to the same position, so the turn stays
-    # in sync without a PASS message on the wire.
+    # Both clients apply the same rule, keeping turns in sync without a PASS frame.
     game.pass_if_stuck()
 
 

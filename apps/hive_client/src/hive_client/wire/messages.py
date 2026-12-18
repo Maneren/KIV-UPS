@@ -1,10 +1,6 @@
-"""
-Wire-protocol message value objects.
+"""Wire-protocol message value objects."""
 
-These mirror ``src/hive/PROTOCOL.md``.  They contain no parsing, socket, or
-game logic; see :mod:`hive_client.wire.codec` and
-:mod:`hive_client.wire.transport`.
-"""
+# Mirrors src/hive/PROTOCOL.md; parsing and I/O live in codec and transport.
 
 from __future__ import annotations
 
@@ -186,7 +182,7 @@ Command = (
     | Ack
 )
 
-# Server -> client messages (not sent by the client).
+# Incoming server messages (ACK is also sent by the client).
 ServerMessage = (
     Ack | Ping | Reject | Start | Over | Resume | LobbyStatus | OpponentStatus | Lobbies
 )

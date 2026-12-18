@@ -63,7 +63,7 @@ BOARD_HEX_SIZE = 40.0
 BOARD_STACK_SHRINK = 0.85
 DRAG_HEX_SCALE = 0.9
 
-# Header labels stacked above the board, top-aligned at these y values
+# Header label y positions (top-aligned)
 HEADER_TURN_Y = 10.0
 HEADER_HINT_Y = 40.0
 HEADER_STATUS_Y = 70.0
@@ -78,7 +78,7 @@ PALETTE_COUNT_GAP = 6.0
 # Tutorial panel on the right edge
 TUTORIAL_PANEL_WIDTH = 400.0
 TUTORIAL_PANEL_TOP = 0.0
-# Offset of the first text line from the panel's top-left corner.
+# First tutorial line offset from the panel top-left.
 TUTORIAL_TEXT_OFFSET = Vec2(16.0, 100.0)
 TUTORIAL_LINE_SPACING = 4
 

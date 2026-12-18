@@ -130,8 +130,7 @@ class Session:
         elif status in ("WAITING", "QUEUED", "PROMOTED") and self.state is (
             ConnectionState.FINISHED
         ):
-            # A finished game returned to the lobby after a forced forfeit or
-            # a finished-game leave.
+            # FINISHED returns to lobby after a forced forfeit or finished-game leave.
             self.state = ConnectionState.LOBBY
             self.opponent = None
             self.end_reason = None

@@ -1,10 +1,4 @@
-"""
-Screen-space vectors, rectangles, and hex geometry.
-
-Pure math only, so this module can be tested on headless machines.  Points,
-offsets, and sizes are all :class:`Vec2`; the drawing layer converts them to
-raylib types at the boundary.
-"""
+"""Screen-space vectors, rectangles, and hex geometry."""
 
 from __future__ import annotations
 
@@ -40,13 +34,9 @@ def _as_pair(value: object) -> Vec2 | None:
 
 
 class Vec2(NamedTuple):
-    """
-    A point, offset, or size in screen pixels.
+    """A point, offset, or size in screen pixels."""
 
-    Arithmetic accepts another ``Vec2`` or a 2-tuple of numbers, applied
-    component-wise.  ``*`` and ``/`` also accept a scalar.  Any other operand
-    returns ``NotImplemented`` so Python raises ``TypeError``.
-    """
+    # Arithmetic accepts Vec2 or 2-tuples component-wise, and scalars for * and /.
 
     x: float
     y: float
@@ -149,12 +139,7 @@ def hex_to_pixel(tile: TilePointer, center: Vec2, size: float) -> Vec2:
 
 
 def pixel_to_tile(point: Vec2, center: Vec2, size: float) -> TilePointer:
-    """
-    Return the hex tile containing a screen point.
-
-    Uses cube-coordinate rounding (the standard approach for hex grids) so
-    boundaries are consistent and never snap to the wrong tile.
-    """
+    """Return the hex tile containing a screen point."""
     diff = (point - center) / size / HEX_FACTOR
 
     p = diff.x

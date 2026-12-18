@@ -1,11 +1,6 @@
-"""
-UI-agnostic game interaction controller.
+"""UI-agnostic game interaction controller."""
 
-The controller translates high-level user intents (``begin_palette_drag``,
-``begin_board_drag``, ``drop_on_tile``, ``hover``) into legal moves submitted to
-the native :class:`hive_native.Game`.  It contains no raylib, pixel, or windowing
-code, so the complete interaction model is testable headlessly.
-"""
+# No raylib here: the interaction model runs headlessly in tests.
 
 from __future__ import annotations
 
@@ -44,7 +39,8 @@ class GameController:
         can_act: Callable[[], bool],
         local_player: Player | None = None,
     ) -> None:
-        """Wrap ``game``; drops go through ``submit`` while ``can_act`` holds."""
+        """Create a controller for ``game``."""
+        # Drops go through ``submit`` only while ``can_act`` holds.
         self.game = game
         self.state = InteractionState()
         self._submit = submit
@@ -73,7 +69,7 @@ class GameController:
         self._local_player = player
 
     def replace_game(self, game: hive_native.Game) -> None:
-        """Swap in ``game``, for example when a rejected move is rolled back."""
+        """Replace the native game."""
         self.game = game
 
     def accepts_input(self) -> bool:

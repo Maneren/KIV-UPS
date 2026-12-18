@@ -1,9 +1,6 @@
-"""
-Encoding and decoding for the Hive text protocol.
+"""Encoding and decoding for the Hive text protocol."""
 
-The codec is pure: it turns strings/token lists into message dataclasses and
-back.  It does not perform any I/O.
-"""
+# Pure functions only; no I/O.
 
 from __future__ import annotations
 
@@ -118,7 +115,7 @@ def to_domain_move(message: PlaceCommand | MoveCommand) -> MoveRecord:
 
 
 def _read_nick_or_lobby(tokens: list[str], index: int) -> tuple[str, int]:
-    """Read a length-prefixed name field (decimal length prefix + chars)."""
+    """Read a length-prefixed name field."""
     field = tokens[index]
     length = int(field[:NAME_LENGTH_WIDTH])
     name = field[NAME_LENGTH_WIDTH : NAME_LENGTH_WIDTH + length]
@@ -267,11 +264,7 @@ _PARSERS: dict[str, Callable[[list[str]], IncomingMessage]] = {
 
 
 def parse_command(tokens: list[str]) -> IncomingMessage:
-    """
-    Parse a command line (without the HIVE magic) into a dataclass.
-
-    The first token is the command name; the rest are its arguments.
-    """
+    """Parse a command line without the HIVE magic."""
     if not tokens:
         raise ValueError("empty command")
 

@@ -1,10 +1,6 @@
-"""
-Immutable, render-ready snapshots of a game session.
+"""Immutable, render-ready snapshots of a game session."""
 
-The UI layer consumes :class:`GameView` and never touches the native game
-directly.  This keeps rule queries out of the renderer and makes the view model
-easy to test.
-"""
+# The renderer consumes these snapshots and never touches the native game.
 
 from __future__ import annotations
 

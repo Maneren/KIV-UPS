@@ -49,15 +49,11 @@ def wrap_text(
     *,
     continuation_indent: str = "  ",
 ) -> list[str]:
-    """
-    Split ``text`` into lines no wider than ``max_width``.
-
-    Lines starting with a ``"* "`` bullet indent their continuations to align
-    with the bullet text.
-    """
+    """Split ``text`` into lines no wider than ``max_width``."""
     if not text:
         return [""]
 
+    # Bullet continuations align with the text after "* ".
     indent = continuation_indent if text.startswith("* ") else ""
     lines: list[str] = []
     current = ""
