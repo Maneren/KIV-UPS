@@ -18,6 +18,11 @@ from pyray import (
 )
 
 from hive_client.app.session import LobbyEntry
+from hive_client.domain.endpoint import (
+    ENDPOINT_CHARS,
+    MAX_ENDPOINT_LENGTH,
+    parse_endpoint,
+)
 from hive_client.domain.names import (
     LOBBY_MAX_LENGTH,
     NAME_CHARS,
@@ -66,9 +71,11 @@ MAX_OCCUPANTS = 2
 
 TITLE = "Choose a lobby"
 EMPTY_HINT = "No open lobbies - type a name to create one."
+SERVER_LABEL = "Server"
 NICK_LABEL = "Nickname"
 LOBBY_LABEL = "Lobby"
 HELP_TEXT = "Tab switch field, Enter join"
+CONNECT_LABEL = "Connect"
 REFRESH_LABEL = "Refresh"
 JOIN_LABEL = "Join"
 
@@ -76,8 +83,12 @@ JOIN_LABEL = "Join"
 class _Field(Enum):
     """Which text field currently receives keyboard input."""
 
+    SERVER = auto()
     NICK = auto()
     LOBBY = auto()
+
+
+_FIELD_ORDER = (_Field.SERVER, _Field.NICK, _Field.LOBBY)
 
 
 class _EditBuffer:
@@ -104,10 +115,10 @@ class _EditBuffer:
             gui_text_box(bounds.to_raylib(), self._buffer, self._capacity, edit_mode),
         )
 
-    def sanitize(self) -> None:
-        """Drop characters outside the allowed name alphabet."""
+    def sanitize(self, allowed: frozenset[str] = NAME_CHARS) -> None:
+        """Drop characters outside the ``allowed`` alphabet."""
         text = self.value
-        clean = "".join(char for char in text if char in NAME_CHARS)
+        clean = "".join(char for char in text if char in allowed)
         if clean != text:
             self.value = clean
 
@@ -150,7 +161,7 @@ class _Frame(NamedTuple):
             self.list_top
             + self.rows * LOBBY_ROW_HEIGHT
             + LOBBY_FIELD_GAP
-            + 2 * (LOBBY_FIELD_HEIGHT + LOBBY_FIELD_GAP)
+            + len(_FIELD_ORDER) * (LOBBY_FIELD_HEIGHT + LOBBY_FIELD_GAP)
         )
         return self._strip(top, LOBBY_HELP_HEIGHT)
 
@@ -163,23 +174,43 @@ class _Frame(NamedTuple):
 
 
 class LobbyPicker:
-    """Selection, nick, and typed-name state of the lobby overlay."""
+    """Selection, server, nick, and typed-name state of the lobby overlay."""
 
-    def __init__(self, nick: str) -> None:
-        """Create a picker whose nick field starts at ``nick``."""
+    def __init__(
+        self,
+        nick: str,
+        *,
+        address: str = "",
+        lobby: str = "",
+    ) -> None:
+        """Create a picker with prefilled server, nick, and optional lobby."""
         self.entries: list[LobbyEntry] = []
         self.selected = 0
         self.scroll = 0
         self.notice: str | None = None
         self.refresh_requested = False
+        self.connect_requested = False
+        self.connected = False
+        self.action_error: str | None = None
         self._editing: _Field | None = _Field.LOBBY
+        self._address = _EditBuffer(address, MAX_ENDPOINT_LENGTH)
         self._nick = _EditBuffer(nick, NICK_MAX_LENGTH)
-        self._lobby = _EditBuffer("", LOBBY_MAX_LENGTH)
+        self._lobby = _EditBuffer(lobby, LOBBY_MAX_LENGTH)
 
     @property
     def nick(self) -> str:
         """Return the nick currently entered in the picker."""
         return self._nick.value
+
+    @property
+    def address(self) -> str:
+        """Return the server address currently entered in the picker."""
+        return self._address.value
+
+    @property
+    def endpoint(self) -> tuple[str, int] | None:
+        """Return the parsed ``(host, port)``, or None when invalid."""
+        return parse_endpoint(self._address.value)
 
     def update(self, entries: list[LobbyEntry]) -> None:
         """Replace the visible entries, keeping the selection in range."""
@@ -200,6 +231,12 @@ class LobbyPicker:
         """Return whether refresh was requested since the last call."""
         requested = self.refresh_requested
         self.refresh_requested = False
+        return requested
+
+    def consume_connect(self) -> bool:
+        """Return whether connecting to the typed server was requested."""
+        requested = self.connect_requested
+        self.connect_requested = False
         return requested
 
     def chosen(self) -> str | None:
@@ -252,12 +289,12 @@ class LobbyPicker:
         return self.entries[self.selected][0] if changed else None
 
     def _draw_fields(self, frame: _Frame) -> None:
-        for index, (label, field, kind) in enumerate(
-            (
-                (NICK_LABEL, self._nick, _Field.NICK),
-                (LOBBY_LABEL, self._lobby, _Field.LOBBY),
-            ),
-        ):
+        fields = (
+            (SERVER_LABEL, self._address, _Field.SERVER),
+            (NICK_LABEL, self._nick, _Field.NICK),
+            (LOBBY_LABEL, self._lobby, _Field.LOBBY),
+        )
+        for index, (label, field, kind) in enumerate(fields):
             bounds = frame.field(index)
             draw_text_at(
                 label,
@@ -275,10 +312,13 @@ class LobbyPicker:
                 self._editing = None if edit_mode else kind
 
         if is_key_pressed(KEY_LOBBY_NEXT_FIELD):
-            self._editing = (
-                _Field.LOBBY if self._editing is _Field.NICK else _Field.NICK
-            )
+            if self._editing in _FIELD_ORDER:
+                index = _FIELD_ORDER.index(self._editing)
+                self._editing = _FIELD_ORDER[(index + 1) % len(_FIELD_ORDER)]
+            else:
+                self._editing = _FIELD_ORDER[0]
 
+        self._address.sanitize(ENDPOINT_CHARS)
         self._nick.sanitize()
         self._lobby.sanitize()
 
@@ -305,8 +345,12 @@ class LobbyPicker:
             anchor=CENTER_LEFT,
         )
 
-        if gui_button(refresh_rect.to_raylib(), REFRESH_LABEL):
-            self.refresh_requested = True
+        label = REFRESH_LABEL if self.connected else CONNECT_LABEL
+        if gui_button(refresh_rect.to_raylib(), label):
+            if self.connected:
+                self.refresh_requested = True
+            else:
+                self.connect_requested = True
 
         join = bool(gui_button(join_rect.to_raylib(), JOIN_LABEL))
         confirm = is_key_pressed(KEY_LOBBY_CONFIRM) or is_key_pressed(
@@ -352,12 +396,13 @@ def _row_labels(entries: list[LobbyEntry]) -> list[str]:
 
 
 def _panel_height(rows: int) -> float:
+    fields = len(_FIELD_ORDER)
     return (
         2 * LOBBY_PADDING
         + LOBBY_TITLE_HEIGHT
         + rows * LOBBY_ROW_HEIGHT
-        + 3 * LOBBY_FIELD_GAP
-        + 2 * LOBBY_FIELD_HEIGHT
+        + (fields + 1) * LOBBY_FIELD_GAP
+        + fields * LOBBY_FIELD_HEIGHT
         + LOBBY_HELP_HEIGHT
     )
 

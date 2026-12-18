@@ -209,22 +209,27 @@ return values and arguments.
 
 ### Runtime loop
 
-1. `cli.main` parses arguments, configures logging, creates `NetworkGame`,
-   connects and calls `ui.app.run`.
+1. `cli.main` parses arguments, configures logging, creates `NetworkGame`
+   without connecting, and calls `ui.app.run`.
 2. The render loop targets 60 FPS. Each frame calls `network.poll()`.
-3. `poll` drains all available frames using `select`; it does not block the
+3. The picker starts with the server address, nick and optional lobby
+   prefilled. Editing the server field and pressing Connect (or joining)
+   calls `NetworkGame.connect_to`, which opens a new transport to that
+   endpoint without restarting the client. Returning to the picker from an
+   error closes the old transport and requires an explicit reconnect.
+4. `poll` drains all available frames using `select`; it does not block the
    render loop. A local UI action is submitted through the controller.
-4. UI input is converted to a domain move; `GameController` validates it
+5. UI input is converted to a domain move; `GameController` validates it
    against the native game and calls `NetworkGame.submit_move`.
-5. `MoveSync.submit` applies the move optimistically to the native game and
+6. `MoveSync.submit` applies the move optimistically to the native game and
    stores a snapshot. The client sends `PLACE` or `MOVE`.
-6. The server replies with `ACK` to the sender and relays the move to the
+7. The server replies with `ACK` to the sender and relays the move to the
    opponent. `Ack` confirms the pending local move. A remote move is applied
    immediately; if a local move is pending, a matching echo confirms it and
    other moves are deferred until the pending move is settled.
-7. `REJECT` rolls back the pending move to its snapshot, then applies any
+8. `REJECT` rolls back the pending move to its snapshot, then applies any
    deferred remote moves.
-8. `OVER` sets the result and end reason. The UI displays rematch and leave
+9. `OVER` sets the result and end reason. The UI displays rematch and leave
    actions.
 
 ### Session states
@@ -268,7 +273,8 @@ return values and arguments.
   `hive_client` logger. Default output is `INFO` and above to stderr;
   `--log-level` selects `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`.
 - Logging occurs on message handling and state transitions, not on every
-  render frame.
+  render frame. `DEBUG` adds wire frames sent and received, moves, pings,
+  acknowledgements, drags and drops.
 
 ## Protocol
 

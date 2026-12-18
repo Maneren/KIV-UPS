@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import select
 import socket
 
@@ -10,6 +11,8 @@ from hive_client.wire.codec import decode_frames, serialize
 from hive_client.wire.messages import Command, IncomingMessage
 
 __all__ = ["DEFAULT_CONNECT_TIMEOUT", "HiveClient"]
+
+_log = logging.getLogger(__name__)
 
 DEFAULT_CONNECT_TIMEOUT = 5.0
 RECV_CHUNK_SIZE = 4096
@@ -77,12 +80,24 @@ class HiveClient:
         _configure_socket(sock)
         return client
 
+    @property
+    def address(self) -> tuple[str, int]:
+        """Return the server ``(host, port)`` this transport targets."""
+        return self._host, self._port
+
+    def set_address(self, host: str, port: int) -> None:
+        """Change the server this transport targets for future connects."""
+        self._host = host
+        self._port = port
+
     def connect(self, timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
         """Open a TCP connection to the server, replacing any stale socket."""
         self.close()
+        _log.debug("connecting to %s:%d", self._host, self._port)
         self._sock = socket.create_connection((self._host, self._port), timeout)
         _configure_socket(self._sock)
         self._sock.settimeout(None)  # blocking after connect
+        _log.debug("connected to %s:%d", self._host, self._port)
 
     @property
     def connected(self) -> bool:
@@ -96,13 +111,16 @@ class HiveClient:
         if sock is None:
             return
 
+        _log.debug("closing connection to %s:%d", self._host, self._port)
         with contextlib.suppress(OSError):
             sock.shutdown(socket.SHUT_RDWR)
         sock.close()
 
     def send(self, cmd: Command) -> None:
         """Send a command to the server."""
-        self._connected().sendall(f"{serialize(cmd)}\n".encode("ascii"))
+        line = f"{serialize(cmd)}\n"
+        _log.debug("-> %s", line.rstrip("\n"))
+        self._connected().sendall(line.encode("ascii"))
 
     def poll(self, timeout: float | None = 0.0) -> list[IncomingMessage]:
         """
@@ -132,5 +150,8 @@ class HiveClient:
 def _recv_chunk(sock: socket.socket) -> str:
     chunk = sock.recv(RECV_CHUNK_SIZE)
     if not chunk:
+        _log.debug("server closed the connection")
         raise ConnectionError("server closed the connection")
-    return chunk.decode("ascii")
+    text = chunk.decode("ascii")
+    _log.debug("<- %r", text)
+    return text

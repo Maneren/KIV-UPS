@@ -134,8 +134,13 @@ class NetworkGame:
     ) -> None:
         """Create a session for ``nick``, optionally in ``lobby``."""
         self.nick = nick
+        self._host = host
+        self._port = port
         self.client = client or HiveClient(host, port)
-        self.session = Session(lobby=lobby)
+        initial = (
+            ConnectionState.CHOOSING if lobby is None else ConnectionState.CONNECTING
+        )
+        self.session = Session(lobby=lobby, state=initial)
         self.moves = MoveSync()
         self.controller = GameController(
             hive_native.Game(),
@@ -152,6 +157,48 @@ class NetworkGame:
     def game(self) -> hive_native.Game:
         """Return the native game owned by the controller."""
         return self.controller.game
+
+    @property
+    def address(self) -> tuple[str, int]:
+        """Return the server ``(host, port)`` currently targeted."""
+        return self._host, self._port
+
+    @property
+    def connected(self) -> bool:
+        """Return whether the transport has an open connection."""
+        return self.client.connected
+
+    def connect_to(
+        self,
+        host: str,
+        port: int,
+        timeout: float = DEFAULT_CONNECT_TIMEOUT,
+    ) -> bool:
+        """Connect the picker to ``host``:``port`` and request the lobby list."""
+        self.client.close()
+        self._host = host
+        self._port = port
+        self.client.set_address(host, port)
+        _log.info("connecting to %s:%d", host, port)
+        try:
+            self.client.connect(timeout)
+            self.client.send(ListRequest())
+        except (OSError, RuntimeError) as exc:
+            _log.error("connection failed: %s", exc)
+            self.client.close()
+            self.session.state = ConnectionState.CHOOSING
+            self.session.lobby = None
+            self.session.error = f"connection failed: {exc}"
+            self.session.reject_code = None
+            self.session.awaiting_join = False
+            return False
+        _log.info("connected, requesting lobby list")
+        self.session.state = ConnectionState.CHOOSING
+        self.session.lobby = None
+        self.session.error = None
+        self.session.reject_code = None
+        self.session.awaiting_join = False
+        return True
 
     def connect(self, timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
         """Open the transport and join the lobby, or request the lobby list."""
@@ -213,6 +260,8 @@ class NetworkGame:
         """Drain available server messages without blocking the render loop."""
         if self.session.state is ConnectionState.ERROR:
             return
+        if self.session.state is ConnectionState.CHOOSING and not self.client.connected:
+            return
         if self.session.state is ConnectionState.RECONNECTING:
             self._service_reconnect(timeout)
             return
@@ -232,10 +281,13 @@ class NetworkGame:
     def submit_move(self, move: Move) -> bool:
         """Submit a local move, applying it optimistically."""
         if not self.controller.accepts_input():
+            _log.debug("local move ignored: input closed (%s)", move)
             return False
         if not self.moves.submit(self.game, move):
+            _log.debug("local move rejected locally: %s", move)
             return False
 
+        _log.debug("submitting local move: %s", move)
         self.session.reject_code = None
         if not self._send(to_wire_command(move)):
             # A failed send usually starts a reconnect. Keep the optimistic
@@ -282,12 +334,9 @@ class NetworkGame:
                 with contextlib.suppress(OSError, RuntimeError):
                     self.client.send(Leave())
             self.client.close()
-            try:
-                self.client.connect()
-            except (OSError, RuntimeError) as exc:
-                self.session.fail(f"reconnect failed: {exc}")
-                return False
-        elif not self._send(Leave()):
+            self._enter_choosing()
+            return True
+        if not self._send(Leave()):
             return False
 
         self._enter_choosing()
@@ -336,6 +385,7 @@ class NetworkGame:
         self.session.rematch_voted = False
 
     def _send(self, command: Command) -> bool:
+        _log.debug("sending %s", command)
         try:
             self.client.send(command)
         except (OSError, RuntimeError) as exc:
@@ -352,6 +402,7 @@ class NetworkGame:
         self._send(to_wire_command(pending.move))
 
     def _handle(self, message: IncomingMessage) -> None:
+        _log.debug("received %s", message)
         allowed = _ALLOWED_STATES.get(type(message))
         if allowed is not None and self.session.state not in allowed:
             self._invalid(
@@ -381,12 +432,15 @@ class NetworkGame:
             case Resume():
                 self._resume(message)
             case PlaceCommand() | MoveCommand():
-                self.moves.receive(self.game, to_domain_move(message))
+                move = to_domain_move(message)
+                _log.debug("applying remote move: %s", move)
+                self.moves.receive(self.game, move)
             case Ack():
+                _log.debug("acknowledgement received")
                 self.moves.confirm(self.game)
                 self.session.reject_code = None
             case Ping():
-                pass
+                _log.debug("ping received")
             case Reject():
                 self._reject(message.code)
             case Over():

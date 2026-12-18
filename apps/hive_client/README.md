@@ -21,5 +21,5 @@ options:
   --host HOST    Server host (default: 127.0.0.1)
   --port PORT    Server port (default: 8080)
   --nick NICK    Player nick (default: $USER)
-  --lobby LOBBY  Lobby name (default: choose from a list)
+  --lobby LOBBY  Lobby name to prefill (default: choose from a list)
 ```

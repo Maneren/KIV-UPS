@@ -364,7 +364,7 @@ def test_return_to_lobby_selector_after_finished_game(
     assert network.game.stacks() == []
 
 
-def test_return_to_lobby_selector_after_error_reconnects(
+def test_return_to_lobby_selector_after_error_returns_offline(
     server: FakeServer,
     network: NetworkGame,
 ) -> None:
@@ -374,10 +374,14 @@ def test_return_to_lobby_selector_after_error_reconnects(
 
     assert network.return_to_lobby_selector()
     server.wait_for_command(serialize(Leave()))
-    server.wait_for_command(serialize(ListRequest()))
 
     assert network.session.state is ConnectionState.CHOOSING
     assert network.session.error is None
+    assert not network.connected
+
+    assert network.connect_to("other.example", 9000)
+    server.wait_for_command(serialize(ListRequest()))
+    assert network.address == ("other.example", 9000)
 
 
 def test_close_during_game_sends_leave(
@@ -445,8 +449,8 @@ def test_reconnect_rejection_shows_error_until_returning_to_picker(
 
     assert network.return_to_lobby_selector()
     server.wait_for_command(serialize(Leave()))
-    server.wait_for_command(serialize(ListRequest()))
     assert network.session.state is ConnectionState.CHOOSING
+    assert not network.connected
 
 
 def test_reconnect_resubmits_unconfirmed_move(
@@ -685,6 +689,29 @@ def test_opponent_outage_is_shown_in_status(
     )
 
 
+def test_moves_and_pings_are_logged_at_debug(
+    server: FakeServer,
+    network: NetworkGame,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.DEBUG, logger="hive_client"):
+        start_game(server, network, "W")
+        move = Move.place(ORIGIN, PieceKind.Queen)
+        assert network.submit_move(move)
+        server.wait_for_command(serialize(to_wire_command(move)))
+        before = acks(server)
+        server.send_message("HIVE PING")
+        poll_until(network, lambda: acks(server) > before)
+
+    messages = [
+        record.getMessage().lower()
+        for record in caplog.records
+        if record.name.startswith("hive_client")
+    ]
+    assert any("local move" in message for message in messages)
+    assert any("ping" in message for message in messages)
+
+
 def test_session_events_are_logged(
     server: FakeServer,
     network: NetworkGame,
@@ -780,6 +807,45 @@ def test_connect_without_lobby_requests_listing(server: FakeServer) -> None:
         assert network.lobbies == [("alpha", 1), ("beta", 1)]
     finally:
         network.close()
+
+
+def test_offline_picker_poll_is_noop(server: FakeServer) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None, client=server.client)
+
+    assert network.session.state is ConnectionState.CHOOSING
+    network.poll()
+
+    assert network.session.state is ConnectionState.CHOOSING
+    assert network.session.error is None
+    assert not network.connected
+
+
+def test_connect_to_changes_address_and_requests_list(server: FakeServer) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None, client=server.client)
+
+    assert network.connect_to("other.example", 9000)
+
+    assert network.address == ("other.example", 9000)
+    assert server.client.address == ("other.example", 9000)
+    assert network.session.state is ConnectionState.CHOOSING
+    server.wait_for_command(serialize(ListRequest()))
+
+
+def test_connect_to_failure_returns_to_picker(server: FakeServer) -> None:
+    network = NetworkGame(server.host, server.port, "alice", None, client=server.client)
+    server.client.fail_connect = True
+
+    assert not network.connect_to("other.example", 9000)
+
+    assert network.session.state is ConnectionState.CHOOSING
+    assert network.session.error is not None
+    assert "connection failed" in network.session.error
+    assert not network.connected
+
+    server.client.fail_connect = False
+    assert network.connect_to("other.example", 9000)
+    assert network.session.error is None
+    server.wait_for_command(serialize(ListRequest()))
 
 
 def test_select_lobby_joins_and_enters_lobby(server: FakeServer) -> None:

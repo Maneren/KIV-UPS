@@ -1,5 +1,6 @@
 """Tests for the TCP transport's framing and lifecycle."""
 
+import logging
 import socket
 from collections.abc import Generator
 
@@ -78,6 +79,25 @@ def test_close_is_idempotent(connected: tuple[HiveClient, socket.socket]) -> Non
 
     with pytest.raises(RuntimeError, match="not connected"):
         client.poll()
+
+
+def test_transport_logs_wire_frames(
+    connected: tuple[HiveClient, socket.socket],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client, server = connected
+    with caplog.at_level(logging.DEBUG, logger="hive_client"):
+        client.send(Ack())
+        server.sendall(b"HIVE LEAVE\n")
+        assert client.poll(timeout=0.1) == [Leave()]
+
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("hive_client")
+    ]
+    assert any("HIVE ACK" in message for message in messages)
+    assert any("HIVE LEAVE" in message for message in messages)
 
 
 def test_tcp_socket_gets_aggressive_keepalive() -> None:

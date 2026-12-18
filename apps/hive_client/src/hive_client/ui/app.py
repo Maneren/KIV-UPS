@@ -23,6 +23,7 @@ from pyray import (
 
 from hive_client.app.network import NetworkGame
 from hive_client.app.session import ConnectionState, SessionStatus
+from hive_client.domain.endpoint import format_endpoint
 from hive_client.ui.end_prompt import EndAction, draw_end_prompt
 from hive_client.ui.forfeit_prompt import ForfeitAction, draw_forfeit_control
 from hive_client.ui.geometry import PIXEL_ORIGIN, Rect, Vec2
@@ -66,10 +67,19 @@ class _Overlay:
             )
 
 
-def run(network: NetworkGame, size: Vec2 = WINDOW_SIZE) -> None:
+def run(
+    network: NetworkGame,
+    size: Vec2 = WINDOW_SIZE,
+    *,
+    lobby: str | None = None,
+) -> None:
     """Open the client window and run the render loop for ``network``."""
     _open_window(size)
-    picker = LobbyPicker(network.nick)
+    picker = LobbyPicker(
+        network.nick,
+        address=format_endpoint(*network.address),
+        lobby=lobby or network.session.lobby or "",
+    )
     tutorial_visible = True
     forfeit_confirming = False
 
@@ -133,7 +143,10 @@ def _handle_input(  # noqa: PLR0913
 ) -> bool:
     if choosing:
         picker.update(network.lobbies)
-        picker.notice = network.session.reject_code
+        picker.notice = (
+            network.session.reject_code or network.session.error or picker.action_error
+        )
+        picker.connected = network.connected and picker.endpoint == network.address
         return tutorial_visible
 
     if ended:
@@ -167,10 +180,26 @@ def _apply_choosing(
     picker: LobbyPicker,
     overlay: _Overlay,
 ) -> bool:
+    connect_requested = picker.consume_connect()
     if picker.consume_refresh():
         network.refresh_lobbies()
-    if overlay.chosen is not None:
-        network.select_lobby(overlay.chosen, nick=picker.nick)
+
+    chosen = overlay.chosen
+    needs_connect = not network.connected or picker.endpoint != network.address
+    if connect_requested or (chosen is not None and needs_connect):
+        endpoint = picker.endpoint
+        if endpoint is None:
+            picker.action_error = "Enter a valid server as host:port"
+            return False
+        picker.action_error = None
+        if not network.connect_to(*endpoint):
+            return False
+        if chosen is None:
+            return False
+
+    if chosen is not None:
+        picker.action_error = None
+        network.select_lobby(chosen, nick=picker.nick)
     return False
 
 

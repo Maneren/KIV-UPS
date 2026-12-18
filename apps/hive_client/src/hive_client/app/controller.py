@@ -9,6 +9,7 @@ code, so the complete interaction model is testable headlessly.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 
 import hive_native
@@ -28,6 +29,8 @@ from hive_client.domain.moves import Move
 from hive_client.domain.pieces import PieceKind, Player
 
 __all__ = ["GameController"]
+
+_log = logging.getLogger(__name__)
 
 
 class GameController:
@@ -108,9 +111,12 @@ class GameController:
         """Complete the active drag on ``tile`` and return whether it moved."""
         drag = self.state.drag
         if not self.accepts_input() or drag is None:
+            _log.debug("drop ignored on %s (input closed or no drag)", tile)
             return False
 
-        applied = tile in drag.targets and self._submit(drop_move(drag, tile))
+        move = drop_move(drag, tile)
+        applied = tile in drag.targets and self._submit(move)
+        _log.debug("drop %s on %s accepted=%s", drag.kind.name, tile, applied)
         self.cancel_drag()
         if applied:
             self.state.clear_hover()
@@ -130,6 +136,14 @@ class GameController:
         )
 
     def _start_drag(self, drag: DragState | None) -> bool:
-        if drag is not None:
-            self.state.drag = drag
-        return drag is not None
+        if drag is None:
+            _log.debug("drag rejected")
+            return False
+        _log.debug(
+            "drag started: %s from %s with %d target(s)",
+            drag.kind.name,
+            drag.from_tile,
+            len(drag.targets),
+        )
+        self.state.drag = drag
+        return True

@@ -70,7 +70,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--lobby",
         type=_lobby,
         default=None,
-        help="Lobby name (default: choose from a list)",
+        help="Lobby name to prefill (default: choose from a list)",
     )
     _ = parser.add_argument(
         "--log-level",
@@ -92,11 +92,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     from hive_client.app.network import NetworkGame  # noqa: PLC0415 - lazy import
     from hive_client.ui.app import run  # noqa: PLC0415 - lazy GUI import
 
-    network = NetworkGame(args.host, args.port, args.nick, args.lobby)
-    network.connect()
+    network = NetworkGame(args.host, args.port, args.nick, None)
     try:
         with contextlib.suppress(KeyboardInterrupt):
-            run(network)
+            run(network, lobby=args.lobby)
     finally:
         network.close()
     return 0
