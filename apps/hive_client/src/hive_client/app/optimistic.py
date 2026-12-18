@@ -43,6 +43,10 @@ class MoveSync:
         self.pending = None
         self.deferred.clear()
 
+    def discard_deferred(self) -> None:
+        """Drop queued remote moves that a server snapshot will supersede."""
+        self.deferred.clear()
+
     def submit(self, game: hive_native.Game, move: Move) -> bool:
         """Apply ``move`` locally, remembering the state it replaced."""
         snapshot = game.clone()
