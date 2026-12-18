@@ -14,6 +14,10 @@ class Player(IntEnum):
     Black = 0
     White = 1
 
+    def __repr__(self) -> str:
+        """Return a readable enum reference for logs."""
+        return f"{type(self).__name__}.{self.name}"
+
 
 class PieceKind(IntEnum):
     """Kind of Hive piece."""
@@ -23,6 +27,10 @@ class PieceKind(IntEnum):
     Beetle = 2
     Grasshopper = 3
     Ant = 4
+
+    def __repr__(self) -> str:
+        """Return a readable enum reference for logs."""
+        return f"{type(self).__name__}.{self.name}"
 
 
 #: Stable display/iteration order used by palettes and UI lists.

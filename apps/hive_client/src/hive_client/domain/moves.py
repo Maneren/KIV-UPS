@@ -57,3 +57,9 @@ class Move(NamedTuple):
     def kind(self) -> PieceKind:
         """Return the piece kind as an enum."""
         return PieceKind(self.piece_kind)
+
+    def __str__(self) -> str:
+        """Return a short human-readable description for logs."""
+        if self.is_placement:
+            return f"place {self.kind.name} at {self.to_tile}"
+        return f"move {self.kind.name} {self.from_tile} -> {self.to_tile}"
