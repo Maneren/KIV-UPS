@@ -125,15 +125,19 @@ def _read_nick_or_lobby(tokens: list[str], index: int) -> tuple[str, int]:
     return name, index + 1
 
 
+def _read_name_pair(rest: list[str]) -> tuple[str, str]:
+    nick, index = _read_nick_or_lobby(rest, 0)
+    lobby, _ = _read_nick_or_lobby(rest, index)
+    return nick, lobby
+
+
 def _parse_login(rest: list[str]) -> Login:
-    nick, i = _read_nick_or_lobby(rest, 0)
-    lobby, _ = _read_nick_or_lobby(rest, i)
+    nick, lobby = _read_name_pair(rest)
     return Login(nick=nick, lobby=lobby)
 
 
 def _parse_reconnect(rest: list[str]) -> Reconnect:
-    nick, i = _read_nick_or_lobby(rest, 0)
-    lobby, _ = _read_nick_or_lobby(rest, i)
+    nick, lobby = _read_name_pair(rest)
     return Reconnect(nick=nick, lobby=lobby)
 
 
@@ -234,12 +238,16 @@ def _parse_resume(rest: list[str]) -> Resume:
     )
 
 
+_BARE_KEYWORDS: dict[type, str] = {
+    Rematch: "REMATCH",
+    Leave: "LEAVE",
+    Forfeit: "FORFEIT",
+    ListRequest: "LIST",
+    Ack: "ACK",
+}
+
 _NO_ARGUMENT_COMMANDS: dict[str, Callable[[], IncomingMessage]] = {
-    "REMATCH": Rematch,
-    "LEAVE": Leave,
-    "FORFEIT": Forfeit,
-    "LIST": ListRequest,
-    "ACK": Ack,
+    **{name: cls for cls, name in _BARE_KEYWORDS.items()},
     "PING": Ping,
 }
 
@@ -287,15 +295,6 @@ def _parse_frame(line: str) -> IncomingMessage:
     if magic != MAGIC:
         raise ValueError(f"bad magic: {magic!r}")
     return parse_command(tokens)
-
-
-_BARE_KEYWORDS: dict[type, str] = {
-    Rematch: "REMATCH",
-    Leave: "LEAVE",
-    Forfeit: "FORFEIT",
-    ListRequest: "LIST",
-    Ack: "ACK",
-}
 
 
 def serialize(cmd: Command) -> str:
