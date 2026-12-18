@@ -191,21 +191,22 @@ return values and arguments.
 - `domain` contains no raylib, socket or engine code.
 - `wire.codec` is pure: it converts complete frame strings to message
   dataclasses and client commands back to strings.
-- `wire.transport.HiveClient` owns the TCP socket, buffers received text, and
-  returns parsed messages. It raises `ValueError` on malformed frames and
-  `ConnectionError` on EOF. Its TCP socket enables aggressive keepalive
+- `wire.transport.HiveClient` owns the TCP socket and its target address,
+  buffers received text, and returns parsed messages. It raises `ValueError`
+  on malformed frames and `ConnectionError` on EOF. Its TCP socket enables aggressive keepalive
   (5-second idle, 3 probes every 2 seconds) and a 15-second `TCP_USER_TIMEOUT`
   so a pulled cable surfaces as a socket error instead of hanging.
 - `app.network.NetworkGame` owns the transport, `Session`, `MoveSync` and a
   `GameController` around `hive_native.Game`. It handles all server messages
-  and session transitions. Message types are checked against the session
+  and delegates session state changes to `Session` transition methods. Message types are checked against the session
   state, native-engine calls are guarded, and a malformed or out-of-state
   message closes the transport and enters `ERROR`.
 - `app.controller.GameController` converts UI intents into validated moves.
   It contains no raylib or windowing code.
 - `app.view` produces immutable `GameView` snapshots consumed by the renderer.
 - `ui.app.run` is the raylib loop and is the only layer that reads input and
-  draws.
+  draws. Modal panels share drawing helpers and the lobby picker owns its
+  field buffers, action requests and validation error.
 
 ### Runtime loop
 
