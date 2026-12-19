@@ -10,7 +10,6 @@
 #include <sys/socket.h>
 #include <tuple>
 #include <utility>
-#include <utils/functional.hpp>
 
 namespace net {
 
@@ -76,18 +75,6 @@ error::result<std::tuple<TcpStream, SocketAddr>> TcpListener::accept() const {
 
 error::result<SocketAddr> TcpListener::local_addr() const {
   return sock.local_addr();
-}
-
-error::result<TcpListener> TcpListener::duplicate() const {
-  return sock.duplicate().transform(functional::Constructor<TcpListener>());
-}
-
-error::result<void> TcpListener::set_nonblocking(bool nonblocking) const {
-  return sock.set_nonblocking(nonblocking);
-}
-
-error::result<std::optional<error::IoError>> TcpListener::take_error() const {
-  return sock.take_error();
 }
 
 } // namespace net

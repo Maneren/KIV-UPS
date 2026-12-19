@@ -36,9 +36,6 @@ public:
 
   ~Socket() = default;
 
-  [[nodiscard]] const FileDescriptor &file_descriptor() const noexcept {
-    return fd;
-  }
   [[nodiscard]] int raw_fd() const noexcept { return fd.raw(); };
 
   template <typename T>
@@ -70,20 +67,11 @@ public:
   accept(sockaddr_union &sockaddr, socklen_t &len, int flags = 0) const;
 
   [[nodiscard]] error::result<void> connect(const SocketAddr &addr) const;
-  [[nodiscard]] error::result<void> connect_timeout(
-    const SocketAddr &addr, std::chrono::nanoseconds timeout
-  ) const;
-
-  [[nodiscard]] error::result<std::optional<error::IoError>> take_error() const;
-
-  [[nodiscard]] error::result<void> set_nonblocking(bool nonblocking) const;
 
   // Single syscalls with EINTR retry. Errors come back as result.
   [[nodiscard]] error::result<size_t> read(void *buf, size_t len) const;
   [[nodiscard]] error::result<size_t> write(const void *buf, size_t len) const;
 
-  [[nodiscard]] error::result<size_t>
-  recv(void *buf, size_t len, int flags) const;
   [[nodiscard]] error::result<size_t>
   send(const void *buf, size_t len, int flags) const;
 
@@ -92,19 +80,11 @@ public:
 
   [[nodiscard]] error::result<void> shutdown(Shutdown how) const;
 
-  [[nodiscard]] error::result<Socket> duplicate() const;
-
   [[nodiscard]] error::result<void> set_reuseaddr(bool reuse) const;
   [[nodiscard]] error::result<void> set_nodelay(bool nodelay) const;
   [[nodiscard]] error::result<bool> nodelay() const;
   [[nodiscard]] error::result<void>
-  set_read_timeout(std::optional<std::chrono::microseconds> timeout) const;
-  [[nodiscard]] error::result<std::optional<std::chrono::microseconds>>
-  read_timeout() const;
-  [[nodiscard]] error::result<void>
   set_write_timeout(std::optional<std::chrono::microseconds> timeout) const;
-  [[nodiscard]] error::result<std::optional<std::chrono::microseconds>>
-  write_timeout() const;
 };
 
 } // namespace net

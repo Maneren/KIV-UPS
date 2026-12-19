@@ -4,7 +4,6 @@
 #include <net/socket.hpp>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
-#include <optional>
 #include <ranges>
 #include <span>
 #include <tuple>
@@ -32,9 +31,6 @@ public:
   [[nodiscard]] error::result<std::tuple<TcpStream, SocketAddr>> accept() const;
 
   [[nodiscard]] error::result<SocketAddr> local_addr() const;
-  [[nodiscard]] error::result<TcpListener> duplicate() const;
-  [[nodiscard]] error::result<void> set_nonblocking(bool nonblocking) const;
-  [[nodiscard]] error::result<std::optional<error::IoError>> take_error() const;
 
   [[nodiscard]] auto incoming() const {
     return std::ranges::transform_view(std::ranges::iota_view(0), [this](auto) {

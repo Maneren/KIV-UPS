@@ -1,6 +1,5 @@
 #include <cerrno>
 #include <net/error.hpp>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,15 +16,6 @@ ErrorKind IoError::kind() const {
     [](const SimpleMessage &simple) { return simple.kind; }
   );
 }
-
-std::optional<int> IoError::os_code() const {
-  return visit(
-    [](const Os &os) -> std::optional<int> { return os.code; },
-    [](const auto &) -> std::optional<int> { return std::nullopt; }
-  );
-}
-
-IoError last_os_error() { return IoError{Os{errno}}; }
 
 std::string_view to_string(error::ErrorKind kind) {
   switch (kind) {

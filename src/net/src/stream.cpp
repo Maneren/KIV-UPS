@@ -82,38 +82,10 @@ error::result<TcpStream> TcpStream::connect(std::span<const SocketAddr> addrs) {
   });
 }
 
-error::result<TcpStream> TcpStream::connect_timeout(
-  const SocketAddr &addr, std::chrono::nanoseconds timeout
-) {
-  return Socket::create(addr, SOCK_STREAM)
-    .and_then([&addr, timeout](auto &&sock) {
-      return sock.connect_timeout(addr, timeout).transform([&] {
-        return std::move(sock);
-      });
-    })
-    .transform(functional::Constructor<TcpStream>());
-}
-
-error::result<TcpStream> TcpStream::connect_timeout(
-  std::span<const SocketAddr> addrs, std::chrono::nanoseconds timeout
-) {
-  return connect_each(addrs, [timeout](const auto &addr) {
-    return TcpStream::connect_timeout(addr, timeout);
-  });
-}
-
 error::result<TcpStream>
 TcpStream::connect_host(const std::string &host, uint16_t port) {
   return SocketAddr::resolve(host, port).and_then([](const auto &addrs) {
     return TcpStream::connect(addrs);
-  });
-}
-
-error::result<TcpStream> TcpStream::connect_timeout_host(
-  const std::string &host, uint16_t port, std::chrono::nanoseconds timeout
-) {
-  return SocketAddr::resolve(host, port).and_then([timeout](const auto &addrs) {
-    return TcpStream::connect_timeout(addrs, timeout);
   });
 }
 
@@ -145,16 +117,6 @@ TcpStream::send_all(std::span<const std::byte> buf, int flags) const {
   );
 }
 
-error::result<TcpStream> TcpStream::try_clone() const {
-  return sock.duplicate().transform([](Socket s) {
-    return TcpStream(std::move(s));
-  });
-}
-
-error::result<SocketAddr> TcpStream::local_addr() const {
-  return sock.local_addr();
-}
-
 error::result<SocketAddr> TcpStream::peer_addr() const {
   return sock.peer_addr();
 }
@@ -163,40 +125,16 @@ error::result<void> TcpStream::shutdown(Shutdown how) const {
   return sock.shutdown(how);
 }
 
-error::result<void> TcpStream::set_nonblocking(bool nonblocking) const {
-  return sock.set_nonblocking(nonblocking);
-}
-
-error::result<std::optional<error::IoError>> TcpStream::take_error() const {
-  return sock.take_error();
-}
-
 error::result<void> TcpStream::set_nodelay(bool nodelay) const {
   return sock.set_nodelay(nodelay);
 }
 
 error::result<bool> TcpStream::nodelay() const { return sock.nodelay(); }
 
-error::result<void> TcpStream::set_read_timeout(
-  std::optional<std::chrono::microseconds> timeout
-) const {
-  return sock.set_read_timeout(timeout);
-}
-
-error::result<std::optional<std::chrono::microseconds>>
-TcpStream::read_timeout() const {
-  return sock.read_timeout();
-}
-
 error::result<void> TcpStream::set_write_timeout(
   std::optional<std::chrono::microseconds> timeout
 ) const {
   return sock.set_write_timeout(timeout);
-}
-
-error::result<std::optional<std::chrono::microseconds>>
-TcpStream::write_timeout() const {
-  return sock.write_timeout();
 }
 
 } // namespace net

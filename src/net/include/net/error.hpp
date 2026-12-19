@@ -5,7 +5,6 @@
 #include <cstring>
 #include <expected>
 #include <format>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -115,8 +114,6 @@ public:
 
   [[nodiscard]] ErrorKind kind() const;
 
-  [[nodiscard]] std::optional<int> os_code() const;
-
   template <typename... Fs>
   constexpr decltype(auto) visit(Fs &&...fs) const noexcept(
     noexcept(match::match(inner, std::forward<Fs>(fs)...))
@@ -130,9 +127,6 @@ public:
   ) {
     return match::match(inner, std::forward<Fs>(fs)...);
   }
-
-  [[nodiscard]] const Variant &data() const { return inner; }
-  [[nodiscard]] Variant &data() { return inner; }
 };
 
 template <typename T> using result = std::expected<T, IoError>;
@@ -145,7 +139,6 @@ template <typename T> result<T> from_os(T code) {
   return code;
 }
 
-IoError last_os_error();
 } // namespace net::error
 
 template <> struct std::formatter<net::error::IoError> : utils::formatter_base {
