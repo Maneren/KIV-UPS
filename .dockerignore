@@ -1,0 +1,6 @@
+.git
+.cache
+.hypothesis
+.pytest_cache
+.ruff_cache
+build
