@@ -154,24 +154,20 @@ class _Frame(NamedTuple):
         """Return the bounds of the raygui lobby list."""
         return self._strip(self.list_top, self.rows * LOBBY_ROW_HEIGHT)
 
+    @property
+    def _fields_top(self) -> float:
+        return self.list_top + self.rows * LOBBY_ROW_HEIGHT + LOBBY_FIELD_GAP
+
     def field(self, index: int) -> Rect:
         """Return the bounds of the ``index``-th text field."""
-        top = (
-            self.list_top
-            + self.rows * LOBBY_ROW_HEIGHT
-            + LOBBY_FIELD_GAP
-            + index * (LOBBY_FIELD_HEIGHT + LOBBY_FIELD_GAP)
-        )
+        top = self._fields_top + index * (LOBBY_FIELD_HEIGHT + LOBBY_FIELD_GAP)
         return self._strip(top, LOBBY_FIELD_HEIGHT)
 
     @property
     def actions(self) -> Rect:
         """Return the bounds of the help text and buttons row."""
-        top = (
-            self.list_top
-            + self.rows * LOBBY_ROW_HEIGHT
-            + LOBBY_FIELD_GAP
-            + len(_FIELD_ORDER) * (LOBBY_FIELD_HEIGHT + LOBBY_FIELD_GAP)
+        top = self._fields_top + len(_FIELD_ORDER) * (
+            LOBBY_FIELD_HEIGHT + LOBBY_FIELD_GAP
         )
         return self._strip(top, LOBBY_HELP_HEIGHT)
 
@@ -279,7 +275,10 @@ class LobbyPicker:
         draw_modal_panel(screen, frame.panel)
 
         _draw_heading(frame.panel, self.notice)
-        _handle_list_keys(self)
+        if is_key_pressed(KEY_LOBBY_UP):
+            self.move(-1)
+        if is_key_pressed(KEY_LOBBY_DOWN):
+            self.move(1)
         clicked = self._draw_list(frame)
         self._draw_fields(frame)
         return clicked or self._draw_actions(frame)
@@ -383,13 +382,6 @@ class LobbyPicker:
             0,
             min(self.scroll, len(self.entries) - LOBBY_MAX_VISIBLE_ROWS),
         )
-
-
-def _handle_list_keys(picker: LobbyPicker) -> None:
-    if is_key_pressed(KEY_LOBBY_UP):
-        picker.move(-1)
-    if is_key_pressed(KEY_LOBBY_DOWN):
-        picker.move(1)
 
 
 def _row_labels(entries: list[LobbyEntry]) -> list[str]:

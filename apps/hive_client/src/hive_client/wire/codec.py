@@ -293,10 +293,10 @@ def _parse_frame(line: str) -> IncomingMessage:
 def serialize(cmd: Command) -> str:
     """Serialize a command dataclass into its wire representation."""
     match cmd:
-        case Login():
-            return _serialize_login(cmd)
-        case Reconnect():
-            return _serialize_reconnect(cmd)
+        case Login() | Reconnect():
+            keyword = "LOGIN" if isinstance(cmd, Login) else "RECONNECT"
+            nick = _name_field(cmd.nick)
+            return f"{MAGIC} {keyword} {nick} {_name_field(cmd.lobby)}"
         case PlaceCommand():
             return _serialize_place(cmd)
         case MoveCommand():
@@ -305,14 +305,6 @@ def serialize(cmd: Command) -> str:
     if keyword is None:
         raise TypeError(f"cannot serialize {cmd!r}")
     return f"{MAGIC} {keyword}"
-
-
-def _serialize_login(cmd: Login) -> str:
-    return f"{MAGIC} LOGIN {_name_field(cmd.nick)} {_name_field(cmd.lobby)}"
-
-
-def _serialize_reconnect(cmd: Reconnect) -> str:
-    return f"{MAGIC} RECONNECT {_name_field(cmd.nick)} {_name_field(cmd.lobby)}"
 
 
 def _name_field(name: str) -> str:

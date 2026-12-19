@@ -80,6 +80,7 @@ def _palette_kind_at(point: Vec2) -> PieceKind | None:
     if not contains(PALETTE_BOUNDS, point):
         return None
 
-    kinds = (kind for kind, rect in PALETTE_PIECES if contains(rect, point))
-
-    return next(kinds, None)
+    return next(
+        (kind for kind, rect in PALETTE_PIECES if contains(rect, point)),
+        None,
+    )

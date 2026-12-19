@@ -52,6 +52,7 @@ __all__ = [
     "WINDOW_SIZE",
     "button_rect",
     "centered_rect",
+    "paired_buttons",
     "tutorial_panel_rect",
 ]
 
@@ -133,6 +134,15 @@ def button_rect(center_x: float, top: float, width: float) -> Rect:
     return Rect(
         Vec2(center_x - width / 2.0, top),
         Vec2(width, END_BUTTON_HEIGHT),
+    )
+
+
+def paired_buttons(center_x: float, top: float) -> tuple[Rect, Rect]:
+    """Return two END_BUTTON_WIDTH buttons centered around ``center_x``."""
+    offset = END_BUTTON_WIDTH / 2.0 + END_BUTTON_GAP / 2.0
+    return (
+        button_rect(center_x - offset, top, END_BUTTON_WIDTH),
+        button_rect(center_x + offset, top, END_BUTTON_WIDTH),
     )
 
 

@@ -61,18 +61,11 @@ class Session:
     ) -> None:
         """Return to the lobby picker, discarding any lobby or game state."""
         self.state = ConnectionState.CHOOSING
-        self.lobby = None
         self.error = error
+        self._clear_connection()
         self.reject_code = reject_code
-        self.lobby_status = None
-        self.lobby_count = None
         if clear_lobbies:
             self.lobbies.clear()
-        self.awaiting_join = False
-        self.opponent = None
-        self.opponent_away = False
-        self.end_reason = None
-        self.rematch_voted = False
 
     def enter_lobby(self) -> None:
         """Mark the session as waiting in its lobby."""
@@ -177,6 +170,9 @@ class Session:
         """Enter the error state with ``message`` and clear transient state."""
         self.state = ConnectionState.ERROR
         self.error = message
+        self._clear_connection()
+
+    def _clear_connection(self) -> None:
         self.lobby = None
         self.reject_code = None
         self.lobby_status = None

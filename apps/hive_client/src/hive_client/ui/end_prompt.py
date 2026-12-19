@@ -21,6 +21,7 @@ from hive_client.ui.layout import (
     LOBBY_FIELD_GAP,
     button_rect,
     centered_rect,
+    paired_buttons,
 )
 from hive_client.ui.status import status_line
 from hive_client.ui.text import TOP_CENTER, draw_text_at
@@ -103,16 +104,7 @@ def _draw_buttons(panel: Rect, *, can_rematch: bool) -> EndAction | None:
         panel.pos.y + END_PADDING + END_TITLE_HEIGHT + END_TEXT_HEIGHT + LOBBY_FIELD_GAP
     )
     if can_rematch:
-        left = button_rect(
-            panel.center.x - END_BUTTON_WIDTH / 2.0 - END_BUTTON_GAP / 2.0,
-            top,
-            END_BUTTON_WIDTH,
-        )
-        right = button_rect(
-            panel.center.x + END_BUTTON_WIDTH / 2.0 + END_BUTTON_GAP / 2.0,
-            top,
-            END_BUTTON_WIDTH,
-        )
+        left, right = paired_buttons(panel.center.x, top)
         if gui_button(left.to_raylib(), REMATCH_LABEL):
             return EndAction.REMATCH
         if gui_button(right.to_raylib(), LOBBY_LABEL):

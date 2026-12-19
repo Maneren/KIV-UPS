@@ -71,31 +71,12 @@ _WINNER_RESULT = {
 # Server messages that are only meaningful in particular client states. Messages
 # not listed here (ACK, PING, REJECT) are valid in every state.
 _ALLOWED_STATES: dict[type, frozenset[ConnectionState]] = {
-    Start: frozenset(
-        {ConnectionState.CONNECTING, ConnectionState.LOBBY, ConnectionState.FINISHED}
-    ),
+    Start: JOINED_STATES - {ConnectionState.PLAYING},
     Resume: frozenset({ConnectionState.RECONNECTING}),
     Over: frozenset({ConnectionState.PLAYING}),
-    LobbyStatus: frozenset(
-        {
-            ConnectionState.CONNECTING,
-            ConnectionState.LOBBY,
-            ConnectionState.PLAYING,
-            ConnectionState.FINISHED,
-            ConnectionState.RECONNECTING,
-        }
-    ),
+    LobbyStatus: JOINED_STATES | {ConnectionState.RECONNECTING},
     OpponentStatus: frozenset({ConnectionState.PLAYING}),
-    Lobbies: frozenset(
-        {
-            ConnectionState.CONNECTING,
-            ConnectionState.CHOOSING,
-            ConnectionState.LOBBY,
-            ConnectionState.PLAYING,
-            ConnectionState.FINISHED,
-            ConnectionState.RECONNECTING,
-        }
-    ),
+    Lobbies: JOINED_STATES | {ConnectionState.CHOOSING, ConnectionState.RECONNECTING},
     PlaceCommand: frozenset({ConnectionState.PLAYING}),
     MoveCommand: frozenset({ConnectionState.PLAYING}),
 }
@@ -303,10 +284,7 @@ class NetworkGame:
             return False
 
         if self.session.state is ConnectionState.ERROR:
-            if self.client.connected:
-                with contextlib.suppress(OSError, RuntimeError):
-                    self.client.send(Leave())
-            self.client.close()
+            self._leave_and_close(force=True)
             self._enter_choosing()
             return True
         if not self._send(Leave()):
@@ -318,11 +296,8 @@ class NetworkGame:
     def close(self) -> None:
         """Leave any lobby or game, then close the connection."""
         self._closed = True
-        if self.session.state in JOINED_STATES:
-            with contextlib.suppress(OSError, RuntimeError):
-                self.client.send(Leave())
+        self._leave_and_close()
         _log.info("closing client")
-        self.client.close()
 
     def view(self) -> ClientView:
         """Return the immutable presentation snapshot for one frame."""
@@ -425,13 +400,17 @@ class NetworkGame:
             case Lobbies():
                 self.session.set_lobbies(message.entries)
 
-    def _invalid(self, message: str) -> None:
-        """Abandon the connection after an invalid or out-of-state message."""
-        _log.error("%s", message)
-        if self.session.state in JOINED_STATES:
+    def _leave_and_close(self, *, force: bool = False) -> None:
+        """Send LEAVE when joined (or ``force``d), then close the transport."""
+        if self.client.connected and (force or self.session.state in JOINED_STATES):
             with contextlib.suppress(OSError, RuntimeError):
                 self.client.send(Leave())
         self.client.close()
+
+    def _invalid(self, message: str) -> None:
+        """Abandon the connection after an invalid or out-of-state message."""
+        _log.error("%s", message)
+        self._leave_and_close()
         self.session.fail(message)
 
     def _server_status(self, message: LobbyStatus | OpponentStatus) -> None:
@@ -654,9 +633,6 @@ class NetworkGame:
     def _reconnect_failed(self, reason: str) -> None:
         _log.error("reconnect failed (%s)", reason)
         self._finish_reconnect()
-        if self.client.connected:
-            with contextlib.suppress(OSError, RuntimeError):
-                self.client.send(Leave())
-        self.client.close()
+        self._leave_and_close(force=True)
         self.moves.reset()
         self.session.fail("could not reconnect to the server")

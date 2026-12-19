@@ -28,29 +28,21 @@ USER_TIMEOUT_MS = 15_000
 
 def _configure_socket(sock: socket.socket) -> None:
     """Enable dead-peer detection on ``sock``."""
-    _set_option(sock, socket.SOL_SOCKET, getattr(socket, "SO_KEEPALIVE", None), 1)
-    idle = getattr(socket, "TCP_KEEPIDLE", None) or getattr(
-        socket, "TCP_KEEPALIVE", None
+    tcp = socket.IPPROTO_TCP
+    options = (
+        (socket.SOL_SOCKET, getattr(socket, "SO_KEEPALIVE", None), 1),
+        (
+            tcp,
+            getattr(socket, "TCP_KEEPIDLE", None)
+            or getattr(socket, "TCP_KEEPALIVE", None),
+            KEEPALIVE_IDLE,
+        ),
+        (tcp, getattr(socket, "TCP_KEEPINTVL", None), KEEPALIVE_INTERVAL),
+        (tcp, getattr(socket, "TCP_KEEPCNT", None), KEEPALIVE_PROBES),
+        (tcp, getattr(socket, "TCP_USER_TIMEOUT", None), USER_TIMEOUT_MS),
     )
-    _set_option(sock, socket.IPPROTO_TCP, idle, KEEPALIVE_IDLE)
-    _set_option(
-        sock,
-        socket.IPPROTO_TCP,
-        getattr(socket, "TCP_KEEPINTVL", None),
-        KEEPALIVE_INTERVAL,
-    )
-    _set_option(
-        sock,
-        socket.IPPROTO_TCP,
-        getattr(socket, "TCP_KEEPCNT", None),
-        KEEPALIVE_PROBES,
-    )
-    _set_option(
-        sock,
-        socket.IPPROTO_TCP,
-        getattr(socket, "TCP_USER_TIMEOUT", None),
-        USER_TIMEOUT_MS,
-    )
+    for level, option, value in options:
+        _set_option(sock, level, option, value)
 
 
 def _set_option(

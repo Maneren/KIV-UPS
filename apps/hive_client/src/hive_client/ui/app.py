@@ -171,16 +171,26 @@ def _apply_overlay(
     *,
     forfeit_confirming: bool,
 ) -> bool:
-    match overlay.status.state:
-        case ConnectionState.CHOOSING:
-            return _apply_choosing(network, picker, overlay)
-        case ConnectionState.FINISHED | ConnectionState.ERROR:
-            _apply_end(network, overlay)
-            return False
-        case ConnectionState.PLAYING:
-            return _apply_forfeit(network, overlay, confirming=forfeit_confirming)
-        case _:
-            return forfeit_confirming
+    state = overlay.status.state
+    if state is ConnectionState.CHOOSING:
+        return _apply_choosing(network, picker, overlay)
+    if state in (ConnectionState.FINISHED, ConnectionState.ERROR):
+        if overlay.end_action is EndAction.REMATCH:
+            network.vote_rematch()
+        elif overlay.end_action is EndAction.LOBBY:
+            network.return_to_lobby_selector()
+        return False
+    if state is not ConnectionState.PLAYING:
+        return forfeit_confirming
+
+    action = overlay.forfeit_action
+    if action is ForfeitAction.OPEN:
+        return True
+    if action is ForfeitAction.CONFIRM:
+        network.forfeit()
+    if action in (ForfeitAction.CONFIRM, ForfeitAction.CANCEL):
+        return False
+    return forfeit_confirming
 
 
 def _apply_choosing(
@@ -210,29 +220,6 @@ def _apply_choosing(
         picker.set_action_error(None)
         network.select_lobby(chosen, nick=picker.nick)
     return False
-
-
-def _apply_end(network: NetworkGame, overlay: _Overlay) -> None:
-    if overlay.end_action is EndAction.REMATCH:
-        network.vote_rematch()
-    elif overlay.end_action is EndAction.LOBBY:
-        network.return_to_lobby_selector()
-
-
-def _apply_forfeit(
-    network: NetworkGame,
-    overlay: _Overlay,
-    *,
-    confirming: bool,
-) -> bool:
-    if overlay.forfeit_action is ForfeitAction.OPEN:
-        return True
-    if overlay.forfeit_action is ForfeitAction.CANCEL:
-        return False
-    if overlay.forfeit_action is ForfeitAction.CONFIRM:
-        network.forfeit()
-        return False
-    return confirming
 
 
 def _open_window(size: Vec2) -> None:

@@ -9,17 +9,15 @@ from pyray import gui_button
 from hive_client.ui.draw import draw_modal_panel
 from hive_client.ui.geometry import Rect, Vec2
 from hive_client.ui.layout import (
-    END_BUTTON_GAP,
     END_BUTTON_HEIGHT,
-    END_BUTTON_WIDTH,
     END_PADDING,
     FORFEIT_BUTTON_HEIGHT,
     FORFEIT_BUTTON_MARGIN,
     FORFEIT_BUTTON_WIDTH,
     FORFEIT_PANEL_WIDTH,
     LOBBY_FIELD_GAP,
-    button_rect,
     centered_rect,
+    paired_buttons,
 )
 from hive_client.ui.text import TOP_CENTER, draw_text_at
 from hive_client.ui.theme import (
@@ -86,16 +84,7 @@ def _draw_confirmation(screen: Vec2) -> ForfeitAction | None:
     )
 
     top = panel.pos.y + 2.0 * END_PADDING + LOBBY_TITLE_FONT_SIZE + LOBBY_FIELD_GAP
-    cancel = button_rect(
-        panel.center.x - END_BUTTON_WIDTH / 2.0 - END_BUTTON_GAP / 2.0,
-        top,
-        END_BUTTON_WIDTH,
-    )
-    confirm = button_rect(
-        panel.center.x + END_BUTTON_WIDTH / 2.0 + END_BUTTON_GAP / 2.0,
-        top,
-        END_BUTTON_WIDTH,
-    )
+    cancel, confirm = paired_buttons(panel.center.x, top)
     if gui_button(cancel.to_raylib(), CANCEL_LABEL):
         return ForfeitAction.CANCEL
     if gui_button(confirm.to_raylib(), CONFIRM_LABEL):
