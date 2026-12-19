@@ -2,14 +2,6 @@
 
 from __future__ import annotations
 
-__all__ = [
-    "ENDPOINT_CHARS",
-    "MAX_ENDPOINT_LENGTH",
-    "MAX_HOST_LENGTH",
-    "format_endpoint",
-    "parse_endpoint",
-]
-
 MAX_HOST_LENGTH = 255
 MAX_ENDPOINT_LENGTH = MAX_HOST_LENGTH + 7
 ENDPOINT_CHARS = frozenset(chr(code) for code in range(0x21, 0x7F))

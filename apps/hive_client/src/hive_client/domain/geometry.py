@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-__all__ = ["TilePointer"]
-
 
 class TilePointer(NamedTuple):
     """Axial hex coordinate ``(p, q)``."""

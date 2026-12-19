@@ -8,8 +8,6 @@ from hive_client.wire.codec import parse_command, serialize
 from hive_client.wire.messages import Command, IncomingMessage, Login
 from hive_client.wire.transport import HiveClient
 
-__all__ = ["FakeHiveClient", "FakeServer"]
-
 
 class FakeHiveClient(HiveClient):
     """An in-memory transport implementing the public ``HiveClient`` surface."""

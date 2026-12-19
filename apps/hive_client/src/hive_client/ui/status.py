@@ -5,8 +5,6 @@ from __future__ import annotations
 from hive_client.app.session import ConnectionState, SessionStatus
 from hive_client.domain.game import GameResult
 
-__all__ = ["status_line"]
-
 _WINNER_TEXT: dict[GameResult, str] = {
     GameResult.WHITE_WINS: "White wins",
     GameResult.BLACK_WINS: "Black wins",

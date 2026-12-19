@@ -2,14 +2,6 @@
 
 from __future__ import annotations
 
-__all__ = [
-    "LOBBY_MAX_LENGTH",
-    "NAME_CHARS",
-    "NAME_MIN_LENGTH",
-    "NICK_MAX_LENGTH",
-    "is_valid_name",
-]
-
 NAME_MIN_LENGTH = 3
 NICK_MAX_LENGTH = 16
 LOBBY_MAX_LENGTH = 32

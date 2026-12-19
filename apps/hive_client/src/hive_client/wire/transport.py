@@ -10,8 +10,6 @@ import socket
 from hive_client.wire.codec import decode_frames, serialize
 from hive_client.wire.messages import Command, IncomingMessage
 
-__all__ = ["DEFAULT_CONNECT_TIMEOUT", "HiveClient"]
-
 _log = logging.getLogger(__name__)
 
 DEFAULT_CONNECT_TIMEOUT = 5.0

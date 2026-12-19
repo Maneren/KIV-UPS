@@ -15,8 +15,6 @@ from hive_client.domain.names import (
 )
 from hive_client.logging import DEFAULT_LOG_LEVEL, configure
 
-__all__ = ["DEFAULT_HOST", "DEFAULT_PORT", "main"]
-
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8080
 

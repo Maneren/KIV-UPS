@@ -26,8 +26,6 @@ from hive_client.ui.theme import (
     LOBBY_TITLE_FONT_SIZE,
 )
 
-__all__ = ["ForfeitAction", "draw_forfeit_control"]
-
 FORFEIT_LABEL = "Forfeit"
 CANCEL_LABEL = "Cancel"
 CONFIRM_LABEL = "Forfeit"

@@ -35,8 +35,6 @@ from hive_client.ui.renderer import RenderContext, draw_frame
 from hive_client.ui.status import status_line
 from hive_client.ui.theme import KEY_TUTORIAL_TOGGLE
 
-__all__ = ["run"]
-
 WINDOW_TITLE = "Hive Game"
 MIN_WINDOW_WIDTH = 480
 MIN_WINDOW_HEIGHT = 360
@@ -200,7 +198,7 @@ def _apply_choosing(
 ) -> bool:
     action = picker.take_action()
     if action is PickerAction.REFRESH:
-        picker.set_action_error(None)
+        picker.action_error = None
         network.refresh_lobbies()
 
     chosen = overlay.chosen
@@ -208,16 +206,16 @@ def _apply_choosing(
     if action is PickerAction.CONNECT or (chosen is not None and needs_connect):
         endpoint = picker.endpoint
         if endpoint is None:
-            picker.set_action_error("Enter a valid server as host:port")
+            picker.action_error = "Enter a valid server as host:port"
             return False
-        picker.set_action_error(None)
+        picker.action_error = None
         if not network.connect_to(*endpoint):
             return False
         if chosen is None:
             return False
 
     if chosen is not None:
-        picker.set_action_error(None)
+        picker.action_error = None
         network.select_lobby(chosen, nick=picker.nick)
     return False
 

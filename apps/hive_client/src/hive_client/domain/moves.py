@@ -7,8 +7,6 @@ from typing import NamedTuple
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.pieces import PieceKind
 
-__all__ = ["MOVE", "PLACE", "Move"]
-
 PLACE = 0
 MOVE = 1
 

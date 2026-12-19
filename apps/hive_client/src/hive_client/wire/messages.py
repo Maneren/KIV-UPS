@@ -10,31 +10,6 @@ from hive_client.domain.game import GameResult
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.pieces import Piece, PieceKind, Player
 
-__all__ = [
-    "MAGIC",
-    "Ack",
-    "Command",
-    "Forfeit",
-    "IncomingMessage",
-    "Leave",
-    "ListRequest",
-    "Lobbies",
-    "LobbyStatus",
-    "Login",
-    "MoveCommand",
-    "OpponentStatus",
-    "Over",
-    "Ping",
-    "PlaceCommand",
-    "Reconnect",
-    "Reject",
-    "Rematch",
-    "Resume",
-    "ServerMessage",
-    "Stack",
-    "Start",
-]
-
 MAGIC = "HIVE"
 
 

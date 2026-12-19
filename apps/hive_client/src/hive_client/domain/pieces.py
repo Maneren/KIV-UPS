@@ -5,8 +5,6 @@ from __future__ import annotations
 from enum import IntEnum
 from typing import NamedTuple
 
-__all__ = ["PIECE_KINDS", "PIECE_LETTERS", "Piece", "PieceKind", "Player"]
-
 
 class Player(IntEnum):
     """Player colour: White moves first, Black second."""

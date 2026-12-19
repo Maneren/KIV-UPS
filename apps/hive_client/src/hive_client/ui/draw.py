@@ -34,18 +34,6 @@ from hive_client.ui.theme import (
     piece_letter,
 )
 
-__all__ = [
-    "configure_gui_style",
-    "draw_line",
-    "draw_modal_panel",
-    "draw_piece_tile",
-    "fill_hex",
-    "fill_rect",
-    "outline_tile",
-    "stroke_hex",
-    "stroke_rect",
-]
-
 HEX_SIDES = 6
 
 

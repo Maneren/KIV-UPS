@@ -8,8 +8,6 @@ import hive_native
 
 from hive_client.domain.moves import Move
 
-__all__ = ["MoveSync", "PendingMove"]
-
 
 @dataclass(frozen=True)
 class PendingMove:

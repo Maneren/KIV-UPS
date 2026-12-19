@@ -54,8 +54,6 @@ from hive_client.ui.theme import (
     TUTORIAL_LINES,
 )
 
-__all__ = ["RenderContext", "draw_frame"]
-
 HINT_TEXT: dict[Hint, str] = {
     Hint.NEEDS_QUEEN: "Place your Queen before moving pieces.",
 }

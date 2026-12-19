@@ -9,88 +9,38 @@ from pyray import Rectangle, Vector2, check_collision_point_rec
 
 from hive_client.domain.geometry import TilePointer
 
-__all__ = [
-    "HEX_FACTOR",
-    "PIXEL_ORIGIN",
-    "Rect",
-    "Vec2",
-    "contains",
-    "hex_to_pixel",
-    "pixel_to_tile",
-    "snap_to_pixel",
-]
-
-
 Scalar = int | float
-
-
-def _as_pair(value: object) -> Vec2 | None:
-    """Return ``value`` as a Vec2 if it is a 2-tuple of numbers, else None."""
-    match value:
-        case tuple((int() | float() as x, int() | float() as y)):
-            return Vec2(float(x), float(y))
-        case _:
-            return None
 
 
 class Vec2(NamedTuple):
     """A point, offset, or size in screen pixels."""
-
-    # Arithmetic accepts Vec2 or 2-tuples component-wise, and scalars for * and /.
 
     x: float
     y: float
 
     def __add__(self, other: object) -> Vec2:
         """Add ``other`` component-wise."""
-        pair = _as_pair(other)
-        if pair is None:
+        if not isinstance(other, Vec2):
             return NotImplemented
-        return Vec2(self.x + pair.x, self.y + pair.y)
+        return Vec2(self.x + other.x, self.y + other.y)
 
-    __radd__ = __add__
-
-    def __sub__(self, other: object) -> Vec2:
+    def __sub__(self, other: Vec2) -> Vec2:
         """Subtract ``other`` component-wise."""
-        pair = _as_pair(other)
-        if pair is None:
-            return NotImplemented
-        return Vec2(self.x - pair.x, self.y - pair.y)
-
-    def __rsub__(self, other: object) -> Vec2:
-        """Subtract this vector from ``other`` component-wise."""
-        pair = _as_pair(other)
-        if pair is None:
-            return NotImplemented
-        return pair - self
+        return Vec2(self.x - other.x, self.y - other.y)
 
     def __mul__(self, other: object) -> Vec2:
-        """Scale by a scalar, or multiply component-wise by a pair."""
+        """Scale by a scalar, or multiply component-wise by a vector."""
+        if isinstance(other, Vec2):
+            return Vec2(self.x * other.x, self.y * other.y)
         if isinstance(other, Scalar):
             return Vec2(self.x * other, self.y * other)
-        pair = _as_pair(other)
-        if pair is None:
-            return NotImplemented
-        return Vec2(self.x * pair.x, self.y * pair.y)
+        return NotImplemented
 
-    __rmul__ = __mul__
-
-    def __truediv__(self, other: object) -> Vec2:
-        """Divide by a scalar, or divide component-wise by a pair."""
-        if isinstance(other, Scalar):
-            return Vec2(self.x / other, self.y / other)
-        pair = _as_pair(other)
-        if pair is None:
-            return NotImplemented
-        return Vec2(self.x / pair.x, self.y / pair.y)
-
-    def __neg__(self) -> Vec2:
-        """Negate both components."""
-        return Vec2(-self.x, -self.y)
-
-    def __pos__(self) -> Vec2:
-        """Return the vector unchanged."""
-        return self
+    def __truediv__(self, other: Vec2 | Scalar) -> Vec2:
+        """Divide by a scalar, or divide component-wise by a vector."""
+        if isinstance(other, Vec2):
+            return Vec2(self.x / other.x, self.y / other.y)
+        return Vec2(self.x / other, self.y / other)
 
     def to_raylib(self) -> Vector2:
         """Convert to a raylib Vector2."""

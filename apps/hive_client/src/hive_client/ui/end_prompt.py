@@ -36,8 +36,6 @@ from hive_client.ui.theme import (
     LOBBY_TITLE_FONT_SIZE,
 )
 
-__all__ = ["EndAction", "draw_end_prompt"]
-
 REMATCH_LABEL = "Rematch"
 LOBBY_LABEL = "Lobby"
 REMATCH_HINT = "R rematch    Esc lobby"

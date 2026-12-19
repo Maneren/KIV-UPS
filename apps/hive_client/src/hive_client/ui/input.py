@@ -12,8 +12,6 @@ from hive_client.domain.pieces import PieceKind
 from hive_client.ui.geometry import Vec2, contains, pixel_to_tile
 from hive_client.ui.layout import BOARD_HEX_SIZE, PALETTE_BOUNDS, PALETTE_PIECES
 
-__all__ = ["MouseEvent", "handle_mouse"]
-
 
 @dataclass(frozen=True)
 class MouseEvent:

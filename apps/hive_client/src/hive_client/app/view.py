@@ -13,8 +13,6 @@ from hive_client.domain.game import GameResult
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.pieces import Piece, PieceKind, Player
 
-__all__ = ["ClientView", "DragState", "GameView", "Hint", "StackView"]
-
 
 class Hint(Enum):
     """Why hovering a piece shows no move targets."""

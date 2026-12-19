@@ -23,8 +23,6 @@ from hive_client.domain.geometry import TilePointer
 from hive_client.domain.moves import Move
 from hive_client.domain.pieces import PieceKind, Player
 
-__all__ = ["GameController"]
-
 _log = logging.getLogger(__name__)
 
 

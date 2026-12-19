@@ -34,17 +34,6 @@ from hive_client.wire.messages import (
     Start,
 )
 
-__all__ = [
-    "decode_frames",
-    "parse_command",
-    "piece_kind_from_letter",
-    "piece_letter_from_kind",
-    "player_from_colour",
-    "serialize",
-    "to_domain_move",
-    "to_wire_command",
-]
-
 _LETTER_TO_KIND: dict[str, PieceKind] = {
     letter: kind for kind, letter in PIECE_LETTERS.items()
 }

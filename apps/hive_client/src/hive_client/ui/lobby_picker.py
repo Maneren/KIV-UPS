@@ -14,16 +14,8 @@ from pyray import (
 )
 
 from hive_client.app.session import LobbyEntry
-from hive_client.domain.endpoint import (
-    ENDPOINT_CHARS,
-    MAX_ENDPOINT_LENGTH,
-    parse_endpoint,
-)
-from hive_client.domain.names import (
-    LOBBY_MAX_LENGTH,
-    NAME_CHARS,
-    NICK_MAX_LENGTH,
-)
+from hive_client.domain.endpoint import MAX_ENDPOINT_LENGTH, parse_endpoint
+from hive_client.domain.names import LOBBY_MAX_LENGTH, NICK_MAX_LENGTH
 from hive_client.ui.draw import draw_modal_panel
 from hive_client.ui.geometry import Rect, Vec2
 from hive_client.ui.layout import (
@@ -46,7 +38,6 @@ from hive_client.ui.layout import (
 from hive_client.ui.text import CENTER_LEFT, TOP_RIGHT, draw_text_at
 from hive_client.ui.theme import (
     KEY_LOBBY_CONFIRM,
-    KEY_LOBBY_CONFIRM_KEYPAD,
     KEY_LOBBY_DOWN,
     KEY_LOBBY_NEXT_FIELD,
     KEY_LOBBY_UP,
@@ -57,8 +48,6 @@ from hive_client.ui.theme import (
     LOBBY_TEXT_COLOR,
     LOBBY_TITLE_FONT_SIZE,
 )
-
-__all__ = ["LobbyPicker", "PickerAction"]
 
 MAX_OCCUPANTS = 2
 
@@ -86,11 +75,6 @@ _FIELD_LABELS = {
     _Field.SERVER: SERVER_LABEL,
     _Field.NICK: NICK_LABEL,
     _Field.LOBBY: LOBBY_LABEL,
-}
-_FIELD_ALLOWED = {
-    _Field.SERVER: ENDPOINT_CHARS,
-    _Field.NICK: NAME_CHARS,
-    _Field.LOBBY: NAME_CHARS,
 }
 
 
@@ -124,13 +108,6 @@ class _EditBuffer:
         return bool(
             gui_text_box(bounds.to_raylib(), self._buffer, self._capacity, edit_mode),
         )
-
-    def sanitize(self, allowed: frozenset[str]) -> None:
-        """Drop characters outside the ``allowed`` alphabet."""
-        text = self.value
-        clean = "".join(char for char in text if char in allowed)
-        if clean != text:
-            self.value = clean
 
 
 class _Frame(NamedTuple):
@@ -175,7 +152,7 @@ class _Frame(NamedTuple):
         inset = Vec2(LOBBY_PADDING, 0.0)
         return Rect(
             Vec2(self.panel.pos.x, top) + inset,
-            Vec2(self.panel.size.x, height) - 2 * inset,
+            Vec2(self.panel.size.x, height) - inset * 2,
         )
 
 
@@ -195,7 +172,7 @@ class LobbyPicker:
         self.scroll = 0
         self.notice: str | None = None
         self.connected = False
-        self._action_error: str | None = None
+        self.action_error: str | None = None
         self._action_requested: PickerAction | None = None
         self._editing: _Field | None = _Field.LOBBY
         self._buffers = {
@@ -218,15 +195,6 @@ class LobbyPicker:
     def endpoint(self) -> tuple[str, int] | None:
         """Return the parsed ``(host, port)``, or None when invalid."""
         return parse_endpoint(self.address)
-
-    @property
-    def action_error(self) -> str | None:
-        """Return the local validation error shown in the picker, if any."""
-        return self._action_error
-
-    def set_action_error(self, message: str | None) -> None:
-        """Set or clear the local validation error."""
-        self._action_error = message
 
     def sync(
         self,
@@ -253,7 +221,6 @@ class LobbyPicker:
         if not self.entries:
             return
         self.selected = (self.selected + delta) % len(self.entries)
-        self._reveal_selected()
 
     def take_action(self) -> PickerAction | None:
         """Return and clear the action requested by a picker button."""
@@ -335,9 +302,6 @@ class LobbyPicker:
             else:
                 self._editing = _FIELD_ORDER[0]
 
-        for kind, field in self._buffers.items():
-            field.sanitize(_FIELD_ALLOWED[kind])
-
     def _draw_actions(self, frame: _Frame) -> str | None:
         actions = frame.actions
         refresh_pos = Vec2(
@@ -368,20 +332,7 @@ class LobbyPicker:
             )
 
         join = bool(gui_button(join_rect.to_raylib(), JOIN_LABEL))
-        confirm = is_key_pressed(KEY_LOBBY_CONFIRM) or is_key_pressed(
-            KEY_LOBBY_CONFIRM_KEYPAD,
-        )
-        return self.chosen() if join or confirm else None
-
-    def _reveal_selected(self) -> None:
-        if self.selected < self.scroll:
-            self.scroll = self.selected
-        elif self.selected >= self.scroll + LOBBY_MAX_VISIBLE_ROWS:
-            self.scroll = self.selected - LOBBY_MAX_VISIBLE_ROWS + 1
-        self.scroll = max(
-            0,
-            min(self.scroll, len(self.entries) - LOBBY_MAX_VISIBLE_ROWS),
-        )
+        return self.chosen() if join or is_key_pressed(KEY_LOBBY_CONFIRM) else None
 
 
 def _row_labels(entries: list[LobbyEntry]) -> list[str]:

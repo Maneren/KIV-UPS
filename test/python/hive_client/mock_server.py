@@ -11,8 +11,6 @@ from typing import Self
 from hive_client.wire.codec import serialize
 from hive_client.wire.messages import Login
 
-__all__ = ["MockHiveServer"]
-
 
 class MockHiveServer:
     """Accept clients in sequence and record newline-delimited frames."""

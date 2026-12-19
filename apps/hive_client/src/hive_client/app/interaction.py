@@ -12,17 +12,6 @@ from hive_client.domain.geometry import TilePointer
 from hive_client.domain.moves import Move
 from hive_client.domain.pieces import PieceKind, Player
 
-__all__ = [
-    "InteractionState",
-    "board_drag",
-    "build_game_view",
-    "drop_move",
-    "hover_hint",
-    "hover_targets",
-    "is_local_turn",
-    "palette_drag",
-]
-
 
 @dataclass
 class InteractionState:
