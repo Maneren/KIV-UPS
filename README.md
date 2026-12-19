@@ -50,7 +50,7 @@ full rules.
 ### Build
 
 ```bash
-just configure  # configure the build in ./build
+just configure  # configure the build in ./build (with Python enabled)
 just build [Debug|Release] [target] # compile target or all when omitted
 ```
 

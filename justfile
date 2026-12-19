@@ -11,18 +11,21 @@ export CTEST_OUTPUT_ON_FAILURE := "1"
 
 export CTEST_PARALLEL_LEVEL := "0"
 
-# Python state (venv, pycache, tool caches) lives in the build tree.
-# Keep in sync with cmake/PythonAppTemplate.cmake.
-export UV_PROJECT_ENVIRONMENT := builddir / "venvs" / "hive_client" / ".venv"
-export PYTHONPYCACHEPREFIX := builddir / "pycache"
-export RUFF_CACHE_DIR := builddir / "ruff-cache"
+# Python environment variables are loaded from python.env.
+set dotenv-load
+set dotenv-filename := "python.env"
+
+export UV_PROJECT_ENVIRONMENT := if env_var("UV_PROJECT_ENVIRONMENT") =~ "^/" { env_var("UV_PROJECT_ENVIRONMENT") } else { builddir / env_var("UV_PROJECT_ENVIRONMENT") }
+export UV_PYTHON_INSTALL_DIR := if env_var("UV_PYTHON_INSTALL_DIR") =~ "^/" { env_var("UV_PYTHON_INSTALL_DIR") } else { builddir / env_var("UV_PYTHON_INSTALL_DIR") }
+export PYTHONPYCACHEPREFIX := if env_var("PYTHONPYCACHEPREFIX") =~ "^/" { env_var("PYTHONPYCACHEPREFIX") } else { builddir / env_var("PYTHONPYCACHEPREFIX") }
+export RUFF_CACHE_DIR := if env_var("RUFF_CACHE_DIR") =~ "^/" { env_var("RUFF_CACHE_DIR") } else { builddir / env_var("RUFF_CACHE_DIR") }
 
 [private]
 default:
     @just --list
 
 configure build_system="Ninja Multi-Config" +args="": clean
-    cmake -B {{ builddir }} -G "{{ build_system }}" -Wno-experimental {{ args }}
+    cmake -B {{ builddir }} -G "{{ build_system }}" -Wno-experimental -DBUILD_PYTHON=ON {{ args }}
 
 build config="Debug" target="all":
     cmake --build {{ builddir }} --config {{ config }} --target {{ target }}

@@ -241,7 +241,7 @@ just format
 ### Without `just`
 
 ```bash
-cmake -B build [-G "Ninja Multi-Config"]
+cmake -B build [-G "Ninja Multi-Config"] [-DBUILD_PYTHON=ON]
 cmake --build build --config [Debug|Release] [--target target]
 ctest --test-dir build -C [Debug|Release]
 ```
@@ -268,7 +268,15 @@ usage: hive_client [-h] [--host HOST] [--port PORT] [--nick NICK]
 --log-level LEVEL  DEBUG, INFO, WARNING, ERROR or CRITICAL (default: INFO)
 ```
 
-The CMake build runs `uv sync` for the client project and generates a launcher
-at `build/bin/<Config>/hive_client`. The native extension is written to
-`build/python/<Config>/hive_native`. The Python environment is stored in
+The Python client is built only when `BUILD_PYTHON` is enabled (`just
+configure` enables it). Its environment variables are declared in `python.env` and
+resolved relative to the build directory. The CMake build runs `uv sync
+--no-editable` for the client project and generates a relocatable launcher at
+the executable target location
+(`build/bin/hive_client` for single-config generators or
+`build/bin/<Config>/hive_client` for multi-config generators). The launcher
+uses the build-local Python runtime and venv, so `uv` is not needed at runtime
+and the client also runs outside a build container. The native extension is
+written to `build/python/<Config>/hive_native`. The Python runtime is stored in
+`build/python-runtime` and the Python environment in
 `build/venvs/hive_client/.venv`.
