@@ -87,48 +87,10 @@ long time), preventing the player from starting a new game.
 
 ## Client architecture
 
-### Modules
-
-| Package               | Responsibility                                                                         |
-| --------------------- | -------------------------------------------------------------------------------------- |
-| `hive_client.domain`  | Python value types: pieces, players, coordinates, moves, game results, name validation |
-| `hive_client.wire`    | Message dataclasses, pure codec, buffered TCP transport                                |
-| `hive_client.app`     | Network session, controller, optimistic move sync, session state, view model           |
-| `hive_client.ui`      | raylib render loop, input, renderer, layout, lobby picker, prompts, status line        |
-| `hive_client.logging` | Standard-library logging to stderr                                                     |
-| `hive_client.cli`     | Argument parsing, logging setup, application startup                                   |
-| `hive_client.native`  | nanobind extension `hive_native` exposing the C++ rule engine                          |
-
-Python dependencies are declared in `apps/hive_client/pyproject.toml`. The
-native extension links only `hive` and imports Python domain classes for
-return values and arguments.
-
-### Layering
-
-- `domain` contains no raylib, socket or engine code.
-- `wire.codec` is pure: it converts complete frame strings to message
-  dataclasses and client commands back to strings.
-- `wire.transport.HiveClient` owns the TCP socket and its target address,
-  buffers received text, and returns parsed messages. It raises `ValueError`
-  on malformed frames and `ConnectionError` on EOF. Its TCP socket enables aggressive keepalive
-  (5-second idle, 3 probes every 2 seconds) and a 15-second `TCP_USER_TIMEOUT`
-  so a pulled cable surfaces as a socket error instead of hanging.
-- `app.network.NetworkGame` owns the transport, `Session`, `MoveSync` and a
-  `GameController` around `hive_native.Game`. It handles all server messages
-  and delegates session state changes to `Session` transition methods. Message types are checked against the session
-  state, native-engine calls are guarded, and a malformed or out-of-state
-  message closes the transport and enters `ERROR`.
-- `app.controller.GameController` converts UI intents into validated moves.
-  It contains no raylib or windowing code.
-- `app.view` produces immutable `GameView` snapshots consumed by the renderer.
-- `ui.app.run` is the raylib loop and is the only layer that reads input and
-  draws. Modal panels share drawing helpers and the lobby picker owns its
-  field buffers, action requests and validation error.
-
 ### Runtime loop
 
-1. `cli.main` parses arguments, configures logging, creates `NetworkGame`
-   without connecting, and calls `ui.app.run`.
+1. `cli.main` parses arguments, configures logging, creates `NetworkGame`,
+   and calls `ui.app.run`.
 2. The render loop targets 60 FPS. Each frame calls `network.poll()`.
 3. The picker starts with the server address, nick and optional lobby
    prefilled. Editing the server field and pressing Connect (or joining)
