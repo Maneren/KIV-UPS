@@ -2,62 +2,20 @@ if(NOT BUILD_PYTHON)
     return()
 endif()
 
-find_program(UV uv REQUIRED DOC "uv package manager")
-message(STATUS "Found uv: ${UV}")
-
 set(_client_dir "${CMAKE_CURRENT_SOURCE_DIR}")
-set(_venv "${HIVE_CLIENT_ENV_UV_PROJECT_ENVIRONMENT}")
-set(_python_runtime "${HIVE_CLIENT_ENV_UV_PYTHON_INSTALL_DIR}")
-set(_python_preference "${HIVE_CLIENT_ENV_UV_PYTHON_PREFERENCE}")
-set(_venv_relocatable "${HIVE_CLIENT_ENV_UV_VENV_RELOCATABLE}")
+set(_venv_dir "${CMAKE_BINARY_DIR}/python/venv")
+set(_packages_dir "${CMAKE_BINARY_DIR}/python/packages")
 set(_pycache "${HIVE_CLIENT_ENV_PYTHONPYCACHEPREFIX}")
 set(_ruff_cache "${HIVE_CLIENT_ENV_RUFF_CACHE_DIR}")
 
-file(RELATIVE_PATH _venv_rel "${CMAKE_BINARY_DIR}" "${_venv}")
 file(RELATIVE_PATH _pycache_rel "${CMAKE_BINARY_DIR}" "${_pycache}")
 file(RELATIVE_PATH _ruff_cache_rel "${CMAKE_BINARY_DIR}" "${_ruff_cache}")
 
-execute_process(
-    COMMAND
-        "${CMAKE_COMMAND}" -E env "UV_PYTHON_INSTALL_DIR=${_python_runtime}"
-        "UV_PYTHON_PREFERENCE=${_python_preference}" "${UV}" python install
-        --no-bin
-    WORKING_DIRECTORY "${_client_dir}"
-    OUTPUT_QUIET
-    ERROR_VARIABLE _install_error
-    RESULT_VARIABLE _install_result
-)
-if(NOT _install_result EQUAL 0)
-    message(
-        FATAL_ERROR
-        "Could not install the hive_client Python interpreter with uv:\n${_install_error}"
-    )
+if(WIN32 AND NOT MSYS)
+    set(_venv_python "${_venv_dir}/Scripts/python.exe")
+else()
+    set(_venv_python "${_venv_dir}/bin/python")
 endif()
-
-execute_process(
-    COMMAND
-        "${CMAKE_COMMAND}" -E env "UV_PYTHON_INSTALL_DIR=${_python_runtime}"
-        "UV_PYTHON_PREFERENCE=${_python_preference}" "${UV}" python find
-    WORKING_DIRECTORY "${_client_dir}"
-    OUTPUT_VARIABLE _python
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_VARIABLE _find_error
-    RESULT_VARIABLE _find_result
-)
-if(NOT _find_result EQUAL 0)
-    message(
-        FATAL_ERROR
-        "Could not resolve the hive_client Python interpreter with uv:\n${_find_error}"
-    )
-endif()
-
-set(Python_EXECUTABLE
-    "${_python}"
-    CACHE FILEPATH
-    "Python interpreter for hive_client"
-    FORCE
-)
-find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
 
 include(FetchContent)
 FetchContent_MakeAvailable(nanobind)
@@ -72,10 +30,9 @@ target_link_libraries(hive_native PRIVATE hive)
 link_sanitizer_runtime(hive_native)
 set_compiler_and_linker_flags(hive_native CXX_STD 23)
 
-target_link_options(hive_native PRIVATE -static-libstdc++ -static-libgcc)
-
-# nanobind's headers expand casts and Python macros in this translation unit.
 if(NOT MSVC)
+    target_link_options(hive_native PRIVATE -static-libstdc++ -static-libgcc)
+    # nanobind's headers expand casts and Python macros in this translation unit.
     target_compile_options(
         hive_native
         PRIVATE -Wno-old-style-cast -Wno-macro-redefined -Wno-cast-qual
@@ -103,22 +60,46 @@ add_custom_target(
 )
 add_dependencies(hive_native_stub hive_native)
 
-add_custom_target(
-    hive_client
-    ALL
-    COMMAND
-        "${CMAKE_COMMAND}" -E env "UV_PROJECT_ENVIRONMENT=${_venv}"
-        "UV_PYTHON_INSTALL_DIR=${_python_runtime}"
-        "UV_PYTHON_PREFERENCE=${_python_preference}"
-        "UV_VENV_RELOCATABLE=${_venv_relocatable}" "${UV}" sync --no-editable
-    COMMAND
-        "${CMAKE_COMMAND}" "-DVENV_DIR=${_venv}" -P
-        "${_client_dir}/RelocatableVenv.cmake"
-    WORKING_DIRECTORY "${_client_dir}"
-    COMMENT "uv sync (hive_client)"
+set(_venv_stamp "${_venv_dir}/.created")
+add_custom_command(
+    OUTPUT "${_venv_stamp}"
+    COMMAND "${Python_EXECUTABLE}" -m venv "${_venv_dir}"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${_venv_stamp}"
+    COMMENT "Creating hive_client Python build environment"
     VERBATIM
 )
-add_dependencies(hive_client hive_native)
+
+file(GLOB_RECURSE _python_sources CONFIGURE_DEPENDS "${_client_dir}/src/*.py")
+list(
+    APPEND _python_sources
+    "${_client_dir}/pyproject.toml"
+    "${_client_dir}/README.md"
+)
+
+set(_stage_dir "${CMAKE_BINARY_DIR}/python/src")
+set(_packages_stamp "${_packages_dir}/.installed")
+add_custom_command(
+    OUTPUT "${_packages_stamp}"
+    COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_stage_dir}"
+    COMMAND
+        "${CMAKE_COMMAND}" -E copy_directory "${_client_dir}/src"
+        "${_stage_dir}/src"
+    COMMAND
+        "${CMAKE_COMMAND}" -E copy "${_client_dir}/pyproject.toml"
+        "${_client_dir}/README.md" "${_stage_dir}/"
+    COMMAND
+        "${_venv_python}" -m pip install --disable-pip-version-check --no-input
+        --upgrade --target "${_packages_dir}" "${_stage_dir}[dev]"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${_packages_stamp}"
+    DEPENDS "${_venv_stamp}" ${_python_sources}
+    WORKING_DIRECTORY "${_client_dir}"
+    COMMENT "Installing hive_client Python packages"
+    VERBATIM
+)
+add_custom_target(hive_client_packages DEPENDS "${_packages_stamp}")
+
+add_custom_target(hive_client ALL)
+add_dependencies(hive_client hive_client_packages hive_native hive_native_stub)
 
 get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(_multi_config)
@@ -128,6 +109,31 @@ else()
     set(_launcher_dir "${CMAKE_BINARY_DIR}/bin")
     set(_build_dir_rel "..")
 endif()
+
+file(
+    GENERATE OUTPUT "${_launcher_dir}/hive_client_launcher.py"
+    CONTENT
+        "\
+import os
+import sys
+from pathlib import Path
+
+if sys.version_info[:2] != (${Python_VERSION_MAJOR}, ${Python_VERSION_MINOR}):
+    raise SystemExit(
+        \"hive_client requires Python ${Python_VERSION_MAJOR}.${Python_VERSION_MINOR}\"
+    )
+
+build_dir = (Path(__file__).resolve().parent / \"${_build_dir_rel}\").resolve()
+sys.path.insert(0, str(build_dir / \"python\" / \"packages\"))
+sys.path.insert(0, str(build_dir / \"python\" / \"$<CONFIG>\"))
+os.environ[\"PYTHONPYCACHEPREFIX\"] = str(build_dir / \"${_pycache_rel}\")
+os.environ[\"RUFF_CACHE_DIR\"] = str(build_dir / \"${_ruff_cache_rel}\")
+
+from hive_client.__main__ import main
+
+raise SystemExit(main())
+"
+)
 
 file(
     GENERATE OUTPUT "${_launcher_dir}/hive_client"
@@ -141,13 +147,15 @@ case \"\$0\" in
 esac
 _launcher=\$(readlink -f -- \"\$_launcher\" 2>/dev/null || printf '%s\\n' \"\$_launcher\")
 _script_dir=\$(CDPATH= cd -- \"\$(dirname -- \"\$_launcher\")\" && pwd)
-_build_dir=\$(CDPATH= cd -- \"\${_script_dir}/${_build_dir_rel}\" && pwd)
-export PYTHONPYCACHEPREFIX=\"\${_build_dir}/${_pycache_rel}\"
-export RUFF_CACHE_DIR=\"\${_build_dir}/${_ruff_cache_rel}\"
-export PYTHONPATH=\"\${_build_dir}/python/$<CONFIG>\${PYTHONPATH:+:\$PYTHONPATH}\"
-export VIRTUAL_ENV=\"\${_build_dir}/${_venv_rel}\"
-export PATH=\"\${VIRTUAL_ENV}/bin\${PATH:+:\$PATH}\"
-exec \"\${VIRTUAL_ENV}/bin/python\" -m hive_client \"\$@\"
+if command -v python3 >/dev/null 2>&1; then
+    _python=python3
+elif command -v python >/dev/null 2>&1; then
+    _python=python
+else
+    echo \"hive_client: Python ${Python_VERSION_MAJOR}.${Python_VERSION_MINOR} not found\" >&2
+    exit 127
+fi
+exec \"\$_python\" \"\$_script_dir/hive_client_launcher.py\" \"\$@\"
 "
     FILE_PERMISSIONS
         OWNER_READ
@@ -159,8 +167,40 @@ exec \"\${VIRTUAL_ENV}/bin/python\" -m hive_client \"\$@\"
         WORLD_EXECUTE
 )
 
+set(_launcher_files
+    "${_launcher_dir}/hive_client"
+    "${_launcher_dir}/hive_client_launcher.py"
+)
+
+if(WIN32)
+    file(
+        GENERATE OUTPUT "${_launcher_dir}/hive_client.cmd"
+        CONTENT
+            "\
+@echo off
+setlocal
+set \"SCRIPT_DIR=%~dp0\"
+where py >nul 2>nul
+if not errorlevel 1 (
+    py -${Python_VERSION_MAJOR}.${Python_VERSION_MINOR} \"%SCRIPT_DIR%hive_client_launcher.py\" %*
+) else (
+    python \"%SCRIPT_DIR%hive_client_launcher.py\" %*
+)
+"
+        FILE_PERMISSIONS
+            OWNER_READ
+            OWNER_WRITE
+            OWNER_EXECUTE
+            GROUP_READ
+            GROUP_EXECUTE
+            WORLD_READ
+            WORLD_EXECUTE
+    )
+    list(APPEND _launcher_files "${_launcher_dir}/hive_client.cmd")
+endif()
+
 install(
-    FILES "${_launcher_dir}/hive_client"
+    FILES ${_launcher_files}
     DESTINATION bin
     PERMISSIONS
         OWNER_READ

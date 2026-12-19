@@ -19,7 +19,7 @@ Status: `[x]` done, `[/]` partial, `[ ]` missing.
 
 ## Applications
 
-- [x] **RED — built by a standard build tool** — CMake; `just` is only a wrapper, the Python client is driven by CMake/uv.
+- [x] **RED — built by a standard build tool** — CMake; `just` is only a wrapper, the Python client is driven by CMake.
 - [x] **RED — no networking or serialization libraries** — server uses BSD sockets, client uses Python `socket`; the wire codec is hand-written.
 - [x] **ORANGE — modular structure** — `src/{hive,net,proto,server,utils}` and client `{app,domain,ui,wire}`.
 - [x] **ORANGE — reasonably commented** — header comments and client docstrings; sparse in places.

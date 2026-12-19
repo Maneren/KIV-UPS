@@ -6,12 +6,22 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = ["raylib~=6.2"]
 
+[project.optional-dependencies]
+dev = ["pytest~=9.1", "ruff~=0.17", "ty~=0.0", "hypothesis~=6.120"]
+
 [project.scripts]
 hive_client = "hive_client.__main__:main"
 
-[dependency-groups]
-dev = ["pytest~=9.1", "ruff~=0.17", "ty~=0.0", "hypothesis~=6.120"]
-
 [build-system]
-requires = ["uv_build~=0.13"]
-build-backend = "uv_build"
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+hive_client = ["py.typed"]
+"hive_client.ui" = ["assets/*"]

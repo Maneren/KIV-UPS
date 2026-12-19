@@ -60,3 +60,6 @@ Testing/
 __pycache__/
 *.pyc
 *.pyo
+
+# Python build artifacts
+*.egg-info/

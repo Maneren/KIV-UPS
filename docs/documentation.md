@@ -178,7 +178,7 @@ long time), preventing the player from starting a new game.
 | ------------ | -------- | -------------------------------------- |
 | Python       | >= 3.12  | Client, tests and tooling              |
 | `raylib`     | ~= 6.2   | raylib and raygui bindings for the GUI |
-| `uv_build`   | ~= 0.13  | Python package build backend           |
+| `setuptools` | >= 77    | Python package build backend           |
 | `pytest`     | ~= 9.1   | Python tests                           |
 | `ruff`       | ~= 0.17  | Python formatting and linting          |
 | `ty`         | ~= 0.0   | Python type checking                   |
@@ -231,14 +231,25 @@ usage: hive_client [-h] [--host HOST] [--port PORT] [--nick NICK]
 ```
 
 The Python client is built only when `BUILD_PYTHON` is enabled (`just
-configure` enables it). Its environment variables are declared in `python.env` and
-resolved relative to the build directory. The CMake build runs `uv sync
---no-editable` for the client project and generates a relocatable launcher at
-the executable target location
+configure` enables it). Its environment variables are declared in `python.env`
+and resolved relative to the build directory. CMake finds a Python >= 3.12
+interpreter with module development headers, creates a build-local venv in
+`build/python/venv`, builds `hive_native` into `build/python/<Config>`, and
+installs the client and its development dependencies with `pip install --target`
+into `build/python/packages`. No package manager is needed at runtime.
+
+Generated launchers live at the executable target location
 (`build/bin/hive_client` for single-config generators or
-`build/bin/<Config>/hive_client` for multi-config generators). The launcher
-uses the build-local Python runtime and venv, so `uv` is not needed at runtime
-and the client also runs outside a build container. The native extension is
-written to `build/python/<Config>/hive_native`. The Python runtime is stored in
-`build/python-runtime` and the Python environment in
-`build/venvs/hive_client/.venv`.
+`build/bin/<Config>/hive_client` for multi-config generators) together with
+`hive_client_launcher.py`; on Windows a `hive_client.cmd` wrapper is also
+generated. The launchers run the system Python after checking its major/minor
+version matches the build interpreter, and add the build-local package and
+native extension directories to `sys.path`. The system Python must therefore
+match the ABI used for `hive_native` and the dependency wheels.
+
+On Windows/MSYS, `src/net`, `src/proto`, `src/server`, `src/cli`, the C++ apps
+and the C++ tests are skipped automatically. The Python client, `hive`/`utils`
+libraries and `hive_native` still build; use MSYS2 or another bash environment
+for the `just` recipes, or invoke CMake directly. Docker builds Linux artifacts
+only, so a native Windows client must be built with a Windows toolchain and
+matching Windows Python (for example CPython 3.14 x64).

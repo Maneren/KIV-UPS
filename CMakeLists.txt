@@ -24,12 +24,7 @@ option(BUILD_PYTHON "Build Python client and native bindings" OFF)
 if(BUILD_PYTHON)
     # Load the Python client environment. Relative paths in python.env are
     # resolved against the build directory.
-    set(_python_env_paths
-        UV_PROJECT_ENVIRONMENT
-        UV_PYTHON_INSTALL_DIR
-        PYTHONPYCACHEPREFIX
-        RUFF_CACHE_DIR
-    )
+    set(_python_env_paths PYTHONPYCACHEPREFIX RUFF_CACHE_DIR)
     file(STRINGS "${CMAKE_SOURCE_DIR}/python.env" _python_env_lines)
     foreach(_line IN LISTS _python_env_lines)
         if(_line MATCHES "^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
@@ -46,6 +41,8 @@ if(BUILD_PYTHON)
             set(HIVE_CLIENT_ENV_${_python_env_name} "${_python_env_value}")
         endif()
     endforeach()
+
+    find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Module)
 endif()
 
 # Toolchain helpers

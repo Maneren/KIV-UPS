@@ -8,8 +8,8 @@ on:
 
 jobs:
   build:
-    # Only Linux is supported due to the use of the GNU extension of the BSD
-    # sockets.
+    # The C++ server and its tests target Linux/POSIX; the Python client is
+    # built separately on Windows.
     runs-on: ubuntu-26.04
 
     strategy:
@@ -31,11 +31,6 @@ jobs:
 
       - name: Setup Just
         uses: extractions/setup-just@v4
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v10.3.0
-        with:
-          enable-cache: true
 
       - name: Configure via Just
         shell: bash

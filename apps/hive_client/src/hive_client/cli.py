@@ -40,7 +40,7 @@ def _lobby(value: str) -> str:
 
 
 def _default_nick() -> str:
-    candidate = os.environ.get("USER") or "player"
+    candidate = os.environ.get("USER") or os.environ.get("USERNAME") or "player"
     if is_valid_name(candidate, NICK_MAX_LENGTH):
         return candidate
     return "player"
@@ -64,7 +64,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--nick",
         type=_nick,
         default=_default_nick(),
-        help="Player nick (default: $USER)",
+        help="Player nick (default: current user)",
     )
     _ = parser.add_argument(
         "--lobby",

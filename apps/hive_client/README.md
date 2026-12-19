@@ -9,7 +9,10 @@ just build Debug hive_client
 just run Debug hive_client [args...]
 ```
 
-See [root README](../../README.md) for commands without `just`.
+On Windows use the generated `build\bin\Debug\hive_client.cmd`. The client is
+built with CMake and runs with the system Python matching the build Python; see
+[root README](../../README.md) for commands without `just` and Windows/MSYS
+notes.
 
 ```txt
 usage: hive_client [-h] [--host HOST] [--port PORT] [--nick NICK] [--lobby LOBBY]

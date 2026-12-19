@@ -41,11 +41,11 @@ full rules.
 
 ### Prerequisites
 
-- A C++23 compiler (GCC or Clang)
-- CMake 3.31+
+- A C++23 compiler (GCC or Clang; MSVC or MinGW for the Windows client)
+- CMake 4.0+
 - Make/Ninja or other CMake generator
-- [just](https://github.com/casey/just) (optional)
-- [uv](https://docs.astral.sh/uv/) (for the Python client)
+- [just](https://github.com/casey/just) (optional, requires bash including MSYS/Git Bash)
+- Python >= 3.12 with development headers and `pip` (for the Python client)
 
 ### Build
 
@@ -58,9 +58,15 @@ Without `just`:
 
 ```bash
 # other generators also work but need different flags
-cmake -B build [-G "Ninja Multi-Config"]
+cmake -B build [-G "Ninja Multi-Config"] [-DBUILD_PYTHON=ON]
 cmake --build build --config [Debug|Release] [--target target]
 ```
+
+The Python client and native bindings are built only when `BUILD_PYTHON=ON`
+(`just configure` enables it). They use the Python interpreter found by CMake;
+dependencies are installed into the build tree, so running the client needs
+only a system Python matching the build interpreter's version/ABI (plus the
+generated launcher).
 
 ### Run
 
@@ -88,3 +94,24 @@ Without `just`:
 cmake --build build --config [Debug|Release] --target all_tests # build tests
 ctest --test-dir build -C [Debug|Release]                       # run tests
 ```
+
+### Windows client
+
+Only the Python client is cross-platform; the C++ server, POSIX network modules
+and C++ tests are skipped automatically on Windows/MSYS. From an MSYS2/MinGW
+(or Git Bash) shell with CMake, Ninja, a C++ compiler and a matching Python 3
+(development headers and `pip` included) on `PATH`:
+
+```bash
+just configure
+just build Debug hive_client
+./build/bin/Debug/hive_client
+```
+
+Windows Python must match the ABI used to build `hive_native` and the `raylib`
+wheel (for example CPython 3.14 x64). In `cmd`/PowerShell use the generated
+`build\bin\Debug\hive_client.cmd` (or `build\bin\hive_client.cmd` for
+single-config generators). Pass `-DSANITIZERS=OFF` when configuring if the
+sanitizer runtime is unavailable in the MSYS/MinGW environment. The client is
+built natively on Windows; Linux Docker artifacts cannot be loaded by Windows
+Python.

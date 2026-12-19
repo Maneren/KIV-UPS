@@ -10,6 +10,13 @@ add_custom_target(
 
 add_custom_target(all_tests)
 
+if(WIN32 OR MSYS)
+    if(BUILD_PYTHON)
+        add_subdirectory(python)
+    endif()
+    return()
+endif()
+
 # Auto-discover and add all test subdirectories
 file(GLOB TEST_DIRS CONFIGURE_DEPENDS LIST_DIRECTORIES TRUE ./*)
 foreach(DIR ${TEST_DIRS})

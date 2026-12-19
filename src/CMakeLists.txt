@@ -5,10 +5,12 @@ add_subdirectory(external)
 file(GLOB LIB_DIRS LIST_DIRECTORIES TRUE ./*)
 foreach(DIR ${LIB_DIRS})
     get_filename_component(DIR_NAME ${DIR} NAME)
+    set(POSIX_ONLY_DIRS net proto server cli)
     if(
         IS_DIRECTORY ${DIR}
         AND EXISTS ${DIR}/CMakeLists.txt
         AND NOT DIR_NAME STREQUAL "external"
+        AND NOT ((WIN32 OR MSYS) AND DIR_NAME IN_LIST POSIX_ONLY_DIRS)
     )
         add_subdirectory(${DIR})
     endif()

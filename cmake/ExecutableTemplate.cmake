@@ -47,7 +47,9 @@ function(create_executable TARGET SOURCES)
         endif()
     endif()
 
-    target_link_options(${TARGET} PRIVATE -static-libstdc++ -static-libgcc)
+    if(NOT MSVC)
+        target_link_options(${TARGET} PRIVATE -static-libstdc++ -static-libgcc)
+    endif()
 endfunction()
 
 function(auto_create_executable TARGET)
