@@ -1,0 +1,26 @@
+stateDiagram-v2
+    direction LR
+    state "Connected (no session)" as Connected
+    state "Waiting for opponent" as Waiting
+    state "Queued (position n)" as Queued
+    state "In game" as InGame
+    state "Game over" as GameOver
+
+    [*] --> Connected : TCP connect
+
+    Connected --> Waiting : LOGIN, new/empty lobby<br/>← LOBBY WAITING
+    Connected --> InGame : LOGIN, open lobby<br/>← START
+    Connected --> Queued : LOGIN, full/in-progress lobby<br/>← LOBBY QUEUED n
+
+    Waiting --> InGame : opponent LOGINs<br/>← START
+    Queued --> InGame : seat opens<br/>← LOBBY PROMOTED, START
+
+    InGame --> InGame : PLACE / MOVE<br/>← ACK<br/>opponent ← echo
+    InGame --> GameOver : queen surrounded<br/>← OVER SURROUND to both
+
+    GameOver --> InGame : both REMATCH<br/>← START to both
+
+    Waiting --> Connected : LEAVE<br/>← ACK
+    Queued --> Connected : LEAVE<br/>← ACK
+    InGame --> Connected : LEAVE<br/>opponent ← OVER DISCONNECT
+    GameOver --> Connected : LEAVE<br/>← ACK

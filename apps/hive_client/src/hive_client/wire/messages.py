@@ -1,7 +1,5 @@
 """Wire-protocol message value objects."""
 
-# Mirrors src/hive/PROTOCOL.md; parsing and I/O live in codec and transport.
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field

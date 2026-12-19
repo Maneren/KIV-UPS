@@ -324,7 +324,7 @@ TEST(ProtoTest, InvalidNamesRejected) {
   // Nick can't start/end with a space.
   expect_invalid("HIVE START W 04bob \n");
   expect_invalid("HIVE START W 04 bob\n");
-  // Length prefix must match limits from PROTOCOL.md.
+  // Length prefix must match limits from docs/documentation.md#protocol.
   expect_invalid("HIVE LOGIN 01a 01l\n");
   expect_invalid("HIVE LOGIN 02ab 03abc\n");
   expect_invalid("HIVE LOGIN 17abcdefghijklmnopq 03abc\n");

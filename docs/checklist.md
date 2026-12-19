@@ -10,9 +10,9 @@ Status: `[x]` done, `[/]` partial, `[ ]` missing.
 
 ## Protocol (uncoloured, mandatory)
 
-- [x] **Text protocol over TCP** — line-based ASCII, `HIVE` magic, newline framing. See `src/hive/PROTOCOL.md`.
+- [x] **Text protocol over TCP** — line-based ASCII, `HIVE` magic, newline framing. See `docs/documentation.md#protocol`.
 - [x] **No encryption** — plain TCP, `src/net/`.
-- [x] **Idle means no traffic (except periodic ping)** — server sends `PING` after 10 s idle. See `PROTOCOL.md`.
+- [x] **Idle means no traffic (except periodic ping)** — server sends `PING` after 10 s idle. See `docs/documentation.md#game-flow`.
 - [x] **Every request gets a reply** — `ACK`/`REJECT`/`LOBBY`/`START`/`LOBBIES`.
 - [x] **Transparent/defensive framing** — max 16 KiB frame, too-long/empty/ malformed handling. See `src/proto/include/proto/message.hpp`.
 - [x] **Different protocol from other students in the same exercise** — cannot be verified from the repository; confirm with the instructor.
@@ -55,8 +55,8 @@ Status: `[x]` done, `[/]` partial, `[ ]` missing.
 ## Documentation
 
 - [x] **ORANGE — short game description** — `README.md`.
-- [x] **ORANGE — protocol description** — `src/hive/PROTOCOL.md` and `docs/state-diagram.svg`.
-- [x] **ORANGE — protocol input constraints/validation** - documented in `src/hive/PROTOCOL.md`.
+- [x] **ORANGE — protocol description** — `docs/documentation.md#protocol` and `docs/assets/hive_session_*.svg`.
+- [x] **ORANGE — protocol input constraints/validation** - documented in `docs/documentation.md#protocol`.
 - [x] **ORANGE — implementation documentation** — `docs/documentation.md` covers rules, module decomposition, layering, dependencies, build tools and parallelization.
 - [x] **ORANGE — build/run requirements and build steps** — `README.md` and `pyproject.toml`.
 - [ ] **ORANGE — conclusion / evaluation of results** — missing.

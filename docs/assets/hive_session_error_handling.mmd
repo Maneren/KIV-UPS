@@ -1,0 +1,65 @@
+stateDiagram-v2
+    direction TB
+    state "Connected (no session)" as Connected
+    state "Waiting for opponent" as Waiting
+    state "Queued (position n)" as Queued
+    state "In game" as InGame
+    state "Game over" as GameOver
+    state "Rematch wait" as RematchWait
+    state "Disconnected (30 s grace)" as Held
+
+    [*] --> Connected : TCP connect
+
+    Connected --> Waiting : LOGIN, new/empty lobby<br/>← LOBBY WAITING
+    Connected --> InGame : LOGIN, open lobby<br/>← START
+    Connected --> Queued : LOGIN, full/in-progress lobby<br/>← LOBBY QUEUED n
+    Connected --> Connected : duplicate LOGIN, server full,<br/>invalid RECONNECT<br/>← REJECT BAD_STATE
+
+    Waiting --> InGame : opponent LOGINs<br/>← START
+    Waiting --> Connected : LEAVE<br/>← ACK
+    Waiting --> Held : TCP close or missed ACK
+
+    Queued --> InGame : seat opens<br/>← LOBBY PROMOTED, START
+    Queued --> Queued : player ahead leaves or is promoted<br/>← LOBBY QUEUED n'
+    Queued --> Connected : LEAVE<br/>← ACK
+    Queued --> Held : TCP close or missed ACK
+
+    InGame --> InGame : valid PLACE / MOVE<br/>← ACK, opponent ← echo
+    InGame --> InGame : out of turn, illegal move, or<br/>command invalid in this state<br/>← REJECT NOT_YOUR_TURN /<br/>ILLEGAL_MOVE / BAD_STATE
+    InGame --> GameOver : queen surrounded<br/>← OVER SURROUND to both
+    InGame --> GameOver : FORFEIT<br/>← OVER FORFEIT to both
+    InGame --> GameOver : opponent LEAVEs or expires<br/>← OVER DISCONNECT
+    InGame --> Connected : LEAVE<br/>opponent ← OVER DISCONNECT
+    InGame --> Held : TCP close or missed ACK<br/>opponent ← OPPONENT AWAY
+
+    GameOver --> RematchWait : first REMATCH<br/>← LOBBY REMATCH_WAIT
+    RematchWait --> InGame : second REMATCH<br/>← START to both
+    GameOver --> Waiting : lone survivor REMATCH, or<br/>survivor after other LEAVEs<br/>← LOBBY WAITING
+    GameOver --> InGame : same, but a queued player<br/>fills the seat<br/>← START
+    RematchWait --> Waiting : survivor after other LEAVEs<br/>← LOBBY WAITING
+    RematchWait --> InGame : same, but a queued player<br/>fills the seat<br/>← START
+    GameOver --> Connected : LEAVE as last player<br/>← ACK
+    RematchWait --> Connected : LEAVE as last player<br/>← ACK
+    GameOver --> Held : TCP close or missed ACK
+    RematchWait --> Held : TCP close or missed ACK
+
+    Held --> Waiting : RECONNECT<br/>← LOBBY WAITING
+    Held --> Queued : RECONNECT<br/>← LOBBY QUEUED n
+    Held --> InGame : RECONNECT<br/>← RESUME<br/>opponent ← OPPONENT BACK
+    Held --> GameOver : RECONNECT<br/>← RESUME
+    Held --> RematchWait : RECONNECT<br/>← RESUME
+    Held --> [*] : grace expires<br/>leave, or in-game forfeit
+
+    note right of Connected
+      REJECT is sent only to the offending client and does not
+      change state. BAD_SYNTAX covers malformed frames/messages
+      and invalid names, repeated errors close the connection.
+      BAD_STATE covers commands that are illegal in the current
+      state.
+    end note
+
+    note right of Held
+      The server holds the phase for 30 seconds. RECONNECT with the same nick
+      and lobby replies with LOBBY or RESUME. Expiry behaves like LEAVE. In an
+      active game the player forfeits and the survivor receives OVER DISCONNECT.
+    end note

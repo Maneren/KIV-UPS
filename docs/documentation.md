@@ -127,7 +127,250 @@ for an ongoing game and `FINISHED` otherwise; `OVER` enters `FINISHED`.
 
 ## Protocol
 
-<!-- TODO -->
+```lpeg
+digit     ::= [0-9]
+-- Printable ASCII; interior names may contain a space.
+name_char ::= [\x20-\x7E]
+-- Printable ASCII excluding space for the first and last character.
+edge_char ::= [\x21-\x7E]
+sep       ::= " "
+
+magic     ::= "HIVE" sep
+
+nick_len  ::= digit digit -- 03-16
+lobby_len ::= digit digit -- 03-32
+uint      ::= digit+      -- variable-width unsigned: turns, counts, positions
+queue_pos ::= uint        -- 1-based
+nick      ::= SEQUENCE { nick_len, edge_char, name_char+, edge_char }
+lobby     ::= SEQUENCE { lobby_len, edge_char, name_char+, edge_char }
+
+coord     ::= SEQUENCE { ["-"], digit+ }   -- int32 range, variable width
+-- tile position (p, q)
+pos ::= SEQUENCE {
+    coord,
+    sep,
+    coord
+}
+-- lobby entry: name + occupant count
+lobby_entry ::= SEQUENCE {
+    lobby,
+    sep,
+    uint
+}
+piece ::= "Q" -- queen
+        / "S" -- spider
+        / "B" -- beetle
+        / "G" -- grasshopper
+        / "A" -- ant
+color ::= "W" / "B" -- white / black
+rej_code ::= "BAD_SYNTAX"    -- malformed message, including invalid names
+           / "NOT_YOUR_TURN" -- not your turn
+           / "ILLEGAL_MOVE"  -- illegal place/move per rules
+           / "BAD_STATE"     -- message illegal in this state
+end_reason ::= "SURROUND"   -- queen surrounded
+             / "FORFEIT"    -- voluntary forfeit, both players present
+             / "DISCONNECT" -- opponent left / reconnect grace expired
+result ::= "ONGOING" -- game still running
+         / "WHITE"   -- white wins
+         / "BLACK"   -- black wins
+lobby_state ::= "WAITING"       -- host waiting for guest
+              / "QUEUED"        -- queued, must carry `queue_pos`
+              / "PROMOTED"      -- promoted queue -> active seat
+              / "REMATCH_WAIT"  -- REMATCH vote recorded, wait opp.
+opponent_state ::= "AWAY"       -- opponent disconnected or idle
+                 / "BACK"       -- opponent reconnected
+
+-- create/join lobby
+login ::= SEQUENCE {
+    "LOGIN",
+    sep,
+    nick,
+    sep,
+    lobby
+}
+-- resume a session whose TCP connection was lost
+reconnect ::= SEQUENCE {
+    "RECONNECT",
+    sep,
+    nick,
+    sep,
+    lobby
+}
+-- place at (p,q)
+place ::= SEQUENCE {
+    "PLACE",
+    sep,
+    pos,
+    sep,
+    piece
+}
+-- move (fp,fq)->(tp,tq); piece disambiguates stacks
+move ::= SEQUENCE {
+    "MOVE",
+    sep,
+    pos,
+    sep,
+    pos,
+    sep,
+    piece
+}
+rematch ::= "REMATCH"  -- vote play-again
+leave ::= "LEAVE"      -- leave lobby / cancel wait
+forfeit ::= "FORFEIT"  -- voluntary in-game forfeit
+list_req ::= "LIST"    -- lobby-listing request
+
+ack ::= "ACK"   -- generic accept
+ping ::= "PING" -- server heartbeat; client must answer with ACK
+-- reject, sender only
+reject ::= SEQUENCE {
+    "REJECT",
+    sep,
+    rej_code
+}
+-- game start: your color + opp nick
+start ::= SEQUENCE {
+    "START",
+    sep,
+    color,
+    sep,
+    nick
+}
+-- game end, expect REMATCH/LEAVE
+over ::= SEQUENCE {
+    "OVER",
+    sep,
+    color,
+    sep,
+    end_reason
+}
+-- full game state sent after RECONNECT; stacks are bottom-to-top
+resume ::= SEQUENCE {
+    "RESUME",
+    sep,
+    color,              -- reconnecting player's colour
+    sep,
+    nick,               -- opponent
+    sep,
+    color,              -- player to move
+    sep,
+    result,
+    sep,
+    uint,               -- turns taken by white
+    sep,
+    uint,               -- turns taken by black
+    sep,
+    uint,               -- number of stacks
+    ( sep, pos, sep, uint, ( sep, piece, sep, color )* )*
+}
+-- status: QUEUED must carry a position; other states must not.
+lobby_status ::= SEQUENCE {
+    "LOBBY",
+    sep,
+    (
+        "QUEUED", sep, queue_pos
+      / "WAITING"
+      / "PROMOTED"
+      / "REMATCH_WAIT"
+    )
+}
+-- opponent availability during an active game
+opponent ::= SEQUENCE {
+    "OPPONENT",
+    sep,
+    opponent_state
+}
+-- entries: lobby-name + nplayers each;
+-- outer count = number of entries;
+list_resp ::= SEQUENCE {
+    "LOBBIES",
+    sep,
+    uint,
+    ( sep, lobby_entry ) *
+}
+
+command ::= alternative {
+  login, reconnect, place, move, rematch, leave, forfeit, list_req,
+  ack, ping, reject, start, over, resume, lobby_status, opponent, list_resp
+}
+
+message ::= SEQUENCE { magic, command, "\n" }
+```
+
+`MAX_MESSAGE_SIZE` is 16384 bytes (16 KiB). The limit applies to one complete
+message frame, excluding the trailing newline. A longer frame is rejected as a
+bad frame. A message of exactly the limit is accepted.
+
+### Game flow
+
+#### Join or queue
+
+`LOGIN` creates a new lobby, joins an open one, or queues the player when the
+lobby is full or a game is in progress. Each queued player receives
+`LOBBY QUEUED` with a 1-based, variable-width position bounded only by the
+number of connected players. Leaving or expiring from the queue, or a player
+ahead being promoted, renumbers the players behind. When a seat opens, the first
+queued player receives `LOBBY PROMOTED` followed by `START`, while the others
+receive updated `LOBBY QUEUED` positions.
+
+#### Start and play
+
+`START` is sent to both players with their own colour and the opponent's nick;
+White always moves first. A valid `PLACE` or `MOVE` is answered with `ACK` to
+the sender and relayed to the opponent as an echo. Messages with no other reply
+are answered with `ACK` (e.g. `LEAVE`); login replies (`LOBBY`, `START`) are not
+acked, and `REJECT` is sent only to the offending client. The server sends
+`PING` after 10 seconds without receiving a message from a client. `START`,
+`RESUME`, relayed moves, `OVER`, and `PING` must be answered with `ACK` within
+5 seconds; a missed deadline marks the client AFK and closes its connection.
+
+#### End and rematch
+
+`OVER` carries the winning colour and an end reason: `SURROUND` (queen
+surrounded), `FORFEIT` (voluntary, with both players present), or `DISCONNECT`
+(opponent left or reconnect grace expired). A voluntary `FORFEIT` is valid only
+in an active game; both players stay in the lobby and receive `OVER FORFEIT`,
+and both may vote `REMATCH`. When an opponent disconnects for good or leaves an
+active game, the survivor receives `OVER DISCONNECT` and stays on the end-game
+screen; the survivor's `REMATCH` moves them to the waiting state and reopens
+the lobby, promoting the first queued player if there is one.
+
+#### Reconnect
+
+A session is identified by its nick, not by the TCP connection. When the
+connection closes, the server keeps the session for a 30-second grace period;
+`RECONNECT` with the same nick and lobby within that window resumes it and
+replies with `LOBBY` (still waiting) or `RESUME` (game started), and the client
+must answer `RESUME` with `ACK`, like `START`. While an active game is held for
+a disconnected player, the opponent receives `OPPONENT AWAY`; if the player
+reconnects within the grace period, the opponent receives `OPPONENT BACK`
+before the game continues. These notifications require no ACK. After the grace
+period expires, the player leaves or forfeits as usual.
+
+#### Lobby listing
+
+`LIST` may be sent before or after `LOGIN`, while waiting, queued, in game, or
+after a game ends, and always replies with `LOBBIES`.
+
+### Session state machine
+
+The first diagram is the normal client journey. The second adds rejection,
+timeout, reconnect, and expiry paths. Transitions show the client action and
+the server's reply; `←` marks a message sent by the server. Both diagrams follow
+one session, so opponent-driven transitions are labelled accordingly. `LIST`
+may be sent in any connected state, always replies with `LOBBIES`, and never
+changes state.
+
+#### Happy path
+
+![Hive session state machine — happy path](assets/hive_session_happy_path.svg)
+
+Source: [`assets/hive_session_happy_path.mmd`](assets/hive_session_happy_path.mmd).
+
+#### Error handling and recovery
+
+![Hive session state machine — error handling and recovery](assets/hive_session_error_handling.svg)
+
+Source: [`assets/hive_session_error_handling.mmd`](assets/hive_session_error_handling.mmd).
 
 ## External dependencies
 
