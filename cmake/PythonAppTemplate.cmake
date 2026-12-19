@@ -6,7 +6,8 @@ message(STATUS "Found uv: ${UV}")
 
 # Integrates a uv-managed Python project into the build:
 # - build time: `uv sync` (venv in build/venvs/<TARGET>)
-# - run time: launcher at `build/bin/<Config>/<TARGET>` running
+# - run time: launcher at `build/bin/<TARGET>` (or
+#   `build/bin/<Config>/<TARGET>` for multi-config generators) running
 #   `uv run --project <project> --no-sync <SCRIPT>`
 #
 # Keeps `just build`, `just run` and `ctest` working for Python apps.
@@ -66,12 +67,19 @@ export RUFF_CACHE_DIR=\"${_ruff_cache}\"
     string(
         APPEND _launcher
         "\
-exec \"${UV}\" run --project \"${PYAPP_PROJECT_DIR}\" \
+exec uv run --project \"${PYAPP_PROJECT_DIR}\" \
     --no-sync ${PYAPP_RUN_ARGS} ${PYAPP_SCRIPT} \"$@\"
 "
     )
+    get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(_multi_config)
+        set(_launcher_dir "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
+    else()
+        set(_launcher_dir "${CMAKE_BINARY_DIR}/bin")
+    endif()
+
     file(
-        GENERATE OUTPUT "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/${TARGET}"
+        GENERATE OUTPUT "${_launcher_dir}/${TARGET}"
         CONTENT "${_launcher}"
         FILE_PERMISSIONS
             OWNER_READ
@@ -84,7 +92,7 @@ exec \"${UV}\" run --project \"${PYAPP_PROJECT_DIR}\" \
     )
 
     install(
-        FILES "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/${TARGET}"
+        FILES "${_launcher_dir}/${TARGET}"
         DESTINATION bin
         PERMISSIONS
             OWNER_READ
