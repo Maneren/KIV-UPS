@@ -12,7 +12,7 @@ import hive_native
 from hive_client.app.interaction import (
     InteractionState,
     board_drag,
-    build_view,
+    build_game_view,
     drop_move,
     hover_targets,
     is_local_turn,
@@ -76,6 +76,10 @@ class GameController:
         """Return whether the local player may act right now."""
         return self._can_act() and is_local_turn(self.game, self._local_player)
 
+    def clickable_tiles(self) -> frozenset[TilePointer]:
+        """Return the board tiles that can currently be clicked."""
+        return frozenset(self.game.clickable_tiles())
+
     def hover(
         self,
         *,
@@ -124,7 +128,7 @@ class GameController:
 
     def view(self) -> GameView:
         """Build an immutable snapshot for the renderer."""
-        return build_view(
+        return build_game_view(
             self.game,
             self.state,
             palette_player=self.palette_player,

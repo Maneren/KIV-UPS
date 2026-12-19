@@ -1,6 +1,6 @@
-"""Immutable, render-ready snapshots of a game session."""
+"""Immutable, render-ready presentation snapshots of a client session."""
 
-# The renderer consumes these snapshots and never touches the native game.
+# The renderer and prompts consume these snapshots and never touch mutable state.
 
 from __future__ import annotations
 
@@ -8,11 +8,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum, auto
 
+from hive_client.app.session import SessionStatus
 from hive_client.domain.game import GameResult
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.pieces import Piece, PieceKind, Player
 
-__all__ = ["DragState", "GameView", "Hint", "StackView"]
+__all__ = ["ClientView", "DragState", "GameView", "Hint", "StackView"]
 
 
 class Hint(Enum):
@@ -54,3 +55,11 @@ class GameView:
     hover_targets: frozenset[TilePointer]
     hint: Hint | None
     drag: DragState | None
+
+
+@dataclass(frozen=True)
+class ClientView:
+    """Everything the UI needs for one frame, built from one snapshot point."""
+
+    status: SessionStatus
+    game: GameView

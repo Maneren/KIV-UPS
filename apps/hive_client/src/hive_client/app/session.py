@@ -1,4 +1,4 @@
-"""Connection and lobby state of a networked game, and its read-only snapshot."""
+"""Connection and lobby state of a networked game, and its read-only status."""
 
 from __future__ import annotations
 
@@ -187,14 +187,14 @@ class Session:
         self.end_reason = None
         self.rematch_voted = False
 
-    def snapshot(
+    def status(
         self,
         *,
         game_result: GameResult,
         your_turn: bool,
         awaiting_confirmation: bool,
     ) -> SessionStatus:
-        """Return a presentation snapshot of this session."""
+        """Return the presentation status of this session."""
         return SessionStatus(
             state=self.state,
             lobby=self.lobby,

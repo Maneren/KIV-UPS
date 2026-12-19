@@ -15,7 +15,7 @@ from hive_client.domain.pieces import PieceKind, Player
 __all__ = [
     "InteractionState",
     "board_drag",
-    "build_view",
+    "build_game_view",
     "drop_move",
     "hover_hint",
     "hover_targets",
@@ -116,14 +116,14 @@ def drop_move(drag: DragState, tile: TilePointer) -> Move:
     return Move.move(drag.from_tile, tile, drag.kind)
 
 
-def build_view(
+def build_game_view(
     game: hive_native.Game,
     state: InteractionState,
     *,
     palette_player: Player,
     local_turn: bool,
 ) -> GameView:
-    """Build the immutable render snapshot for one frame."""
+    """Build the immutable game view for one frame."""
     drag = state.drag
     # A drag already shows its own targets; suppress the hover preview.
     hovered_tile = None if drag is not None else state.hovered_tile

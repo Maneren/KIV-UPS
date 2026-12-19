@@ -73,8 +73,7 @@ def _tile_at(
     board_center: Vec2,
 ) -> TilePointer | None:
     tile = pixel_to_tile(point, board_center, BOARD_HEX_SIZE)
-    view = controller.view()
-    return tile if tile in view.clickable_tiles else None
+    return tile if tile in controller.clickable_tiles() else None
 
 
 def _palette_kind_at(point: Vec2) -> PieceKind | None:

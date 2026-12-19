@@ -28,7 +28,9 @@ server in `src/`, and a Python/raylib client in `apps/hive_client`.
 - `Game::submit` validates and applies a move. This is applied identically by
   the server and both clients.
 - `GameResult` is `Ongoing`, `WhiteWins`, or `BlackWins`.
-- `Game::from_snapshot` reconstructs a game from stacks and turn counters for reconnect handling.
+- `Game::from_snapshot` reconstructs a game from resume state (stacks and turn
+  counters) for reconnect handling; `Game::clone` is used for optimistic
+  rollback savepoints.
 
 ## Server architecture
 
@@ -102,12 +104,12 @@ long time), preventing the player from starting a new game.
 5. UI input is converted to a domain move; `GameController` validates it
    against the native game and calls `NetworkGame.submit_move`.
 6. `MoveSync.submit` applies the move optimistically to the native game and
-   stores a snapshot. The client sends `PLACE` or `MOVE`.
+   stores a savepoint. The client sends `PLACE` or `MOVE`.
 7. The server replies with `ACK` to the sender and relays the move to the
    opponent. `Ack` confirms the pending local move. A remote move is applied
    immediately; if a local move is pending, a matching echo confirms it and
    other moves are deferred until the pending move is settled.
-8. `REJECT` rolls back the pending move to its snapshot, then applies any
+8. `REJECT` rolls back the pending move to its savepoint, then applies any
    deferred remote moves.
 9. `OVER` sets the result and end reason. The UI displays rematch and leave
    actions.
@@ -121,9 +123,11 @@ long time), preventing the player from starting a new game.
   the lobby picker.
 - `START` enters `PLAYING`. `RESUME` enters `PLAYING` for an ongoing game and
   `FINISHED` otherwise. `OVER` enters `FINISHED`.
-- `SessionStatus` is a read-only snapshot used by the status line and end
-  prompts. It includes connection state, lobby information, opponent,
-  opponent availability, error and result fields.
+- `ClientView` is the single immutable presentation snapshot built once per
+  frame by `NetworkGame.view()`. It holds `SessionStatus` (connection state,
+  lobby information, opponent, opponent availability, error and result fields,
+  used by the status line and end prompts) and `GameView` (render-ready board
+  and interaction data).
 
 ### Reconnect
 
@@ -136,8 +140,8 @@ long time), preventing the player from starting a new game.
   around 30 seconds still reconnects, while a long outage shows the error
   screen near 33 seconds. The server grace period is 30 seconds from
   detection.
-- `RESUME` restores the board snapshot, current player, result and turn
-  counts. A game already over becomes `FINISHED`.
+- `RESUME` restores the board, current player, result and turn counts from the
+  server's resume state. A game already over becomes `FINISHED`.
 - An unconfirmed local move survives the reconnect. After `RESUME` it is
   re-applied and re-sent if it is still legal and it is the local player's
   turn; otherwise the server snapshot is accepted (the move was already

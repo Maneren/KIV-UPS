@@ -55,7 +55,7 @@ def start_game(
 def test_connect_sends_login(server: FakeServer, network: NetworkGame) -> None:
     assert network.session.state is ConnectionState.LOBBY
     assert server.frames == [server.login_frame("alice", "demo")]
-    assert status_line(network.session_status()) == "Lobby demo: waiting for opponent"
+    assert status_line(network.view().status) == "Lobby demo: waiting for opponent"
 
 
 @pytest.mark.parametrize(
@@ -195,7 +195,7 @@ def test_reject_restores_snapshot(
 
     assert network.game.stacks() == []
     assert network.session.reject_code == "ILLEGAL_MOVE"
-    assert "ILLEGAL_MOVE" in status_line(network.session_status())
+    assert "ILLEGAL_MOVE" in status_line(network.view().status)
     assert network.controller.accepts_input()
     assert network.controller.game is network.game
 
@@ -230,7 +230,7 @@ def test_over_sets_result_and_finishes(
 
     assert network.game.result is GameResult.WHITE_WINS
     assert not network.controller.accepts_input()
-    assert status_line(network.session_status()) == "White wins: queen surrounded"
+    assert status_line(network.view().status) == "White wins: queen surrounded"
 
 
 def test_forfeit_names_winner_and_reason(
@@ -242,7 +242,7 @@ def test_forfeit_names_winner_and_reason(
     server.send_message("HIVE OVER B FORFEIT")
     poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
 
-    assert status_line(network.session_status()) == "Black wins: forfeit"
+    assert status_line(network.view().status) == "Black wins: forfeit"
 
 
 def test_disconnect_names_winner_and_reason(
@@ -254,7 +254,7 @@ def test_disconnect_names_winner_and_reason(
     server.send_message("HIVE OVER B DISCONNECT")
     poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
 
-    assert status_line(network.session_status()) == "Black wins: opponent left"
+    assert status_line(network.view().status) == "Black wins: opponent left"
 
 
 def test_forfeit_sends_command(
@@ -303,9 +303,7 @@ def test_rematch_vote_waits_for_opponent(
     server.wait_for_command(serialize(Rematch()))
 
     assert network.session.rematch_voted
-    assert status_line(network.session_status()) == (
-        "Waiting for opponent's rematch vote"
-    )
+    assert status_line(network.view().status) == ("Waiting for opponent's rematch vote")
 
     server.send_message("HIVE LOBBY REMATCH_WAIT")
     poll_until(network, lambda: network.session.lobby_status == "REMATCH_WAIT")
@@ -403,7 +401,7 @@ def test_disconnect_reconnects_and_resumes_game(
 
     server.drop_connection()
     poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
-    assert status_line(network.session_status()) == ("Connection lost: reconnecting...")
+    assert status_line(network.view().status) == ("Connection lost: reconnecting...")
 
     server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
     server.send_message("HIVE RESUME W 03bob B ONGOING 1 0 01 0 0 01 Q W")
@@ -430,7 +428,7 @@ def test_disconnect_in_lobby_reconnects_to_lobby(
     server.send_message("HIVE LOBBY WAITING")
     poll_until(network, lambda: network.session.state is ConnectionState.LOBBY)
 
-    assert status_line(network.session_status()) == ("Lobby demo: waiting for opponent")
+    assert status_line(network.view().status) == ("Lobby demo: waiting for opponent")
 
 
 def test_reconnect_rejection_shows_error_until_returning_to_picker(
@@ -444,7 +442,7 @@ def test_reconnect_rejection_shows_error_until_returning_to_picker(
     server.send_message("HIVE REJECT BAD_STATE")
     poll_until(network, lambda: network.session.state is ConnectionState.ERROR)
 
-    assert "could not reconnect" in status_line(network.session_status())
+    assert "could not reconnect" in status_line(network.view().status)
     assert server.frames.count(server.login_frame("alice", "demo")) == 1
 
     assert network.return_to_lobby_selector()
@@ -678,14 +676,14 @@ def test_opponent_outage_is_shown_in_status(
     server.send_message("HIVE OPPONENT AWAY")
     poll_until(
         network,
-        lambda: "unavailable" in status_line(network.session_status()).lower(),
+        lambda: "unavailable" in status_line(network.view().status).lower(),
     )
     assert network.session.state is ConnectionState.PLAYING
 
     server.send_message("HIVE OPPONENT BACK")
     poll_until(
         network,
-        lambda: "unavailable" not in status_line(network.session_status()).lower(),
+        lambda: "unavailable" not in status_line(network.view().status).lower(),
     )
 
 
@@ -799,7 +797,7 @@ def test_connect_without_lobby_requests_listing(server: FakeServer) -> None:
     try:
         server.wait_for_command(serialize(ListRequest()))
         assert network.session.state is ConnectionState.CHOOSING
-        assert status_line(network.session_status()) == "Choose a lobby"
+        assert status_line(network.view().status) == "Choose a lobby"
 
         server.send_message("HIVE LOBBIES 02 05alpha 01 04beta 01")
         poll_until(network, lambda: bool(network.lobbies))
@@ -861,9 +859,7 @@ def test_select_lobby_joins_and_enters_lobby(server: FakeServer) -> None:
         server.send_message("HIVE LOBBY WAITING")
         poll_until(network, lambda: network.session.state is ConnectionState.LOBBY)
 
-        assert (
-            status_line(network.session_status()) == "Lobby alpha: waiting for opponent"
-        )
+        assert status_line(network.view().status) == "Lobby alpha: waiting for opponent"
     finally:
         network.close()
 
@@ -883,7 +879,7 @@ def test_rejected_join_returns_to_picker_and_refreshes(
 
         assert network.session.lobby is None
         assert network.session.reject_code == "BAD_STATE"
-        assert "BAD_STATE" in status_line(network.session_status())
+        assert "BAD_STATE" in status_line(network.view().status)
         server.wait_for_command(serialize(ListRequest()))
     finally:
         network.close()

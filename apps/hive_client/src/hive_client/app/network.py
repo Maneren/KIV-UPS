@@ -17,8 +17,8 @@ from hive_client.app.session import (
     JOINED_STATES,
     ConnectionState,
     Session,
-    SessionStatus,
 )
+from hive_client.app.view import ClientView
 from hive_client.domain.game import GameResult
 from hive_client.domain.moves import Move
 from hive_client.domain.names import LOBBY_MAX_LENGTH, NICK_MAX_LENGTH, is_valid_name
@@ -265,7 +265,7 @@ class NetworkGame:
         self.session.clear_reject()
         if not self._send(to_wire_command(move)):
             # A failed send usually starts a reconnect. Keep the optimistic
-            # move so it can be re-issued after RESUME; otherwise roll back.
+            # move so it can be reissued after RESUME; otherwise roll back.
             if self.session.state is not ConnectionState.RECONNECTING:
                 self.controller.replace_game(self.moves.rollback(self.game))
             return False
@@ -324,12 +324,15 @@ class NetworkGame:
         _log.info("closing client")
         self.client.close()
 
-    def session_status(self) -> SessionStatus:
-        """Return a snapshot of the session for presentation."""
-        return self.session.snapshot(
-            game_result=self.game.result,
-            your_turn=is_local_turn(self.game, self.controller.local_player),
-            awaiting_confirmation=self.moves.awaiting_confirmation,
+    def view(self) -> ClientView:
+        """Return the immutable presentation snapshot for one frame."""
+        return ClientView(
+            status=self.session.status(
+                game_result=self.game.result,
+                your_turn=is_local_turn(self.game, self.controller.local_player),
+                awaiting_confirmation=self.moves.awaiting_confirmation,
+            ),
+            game=self.controller.view(),
         )
 
     def _input_open(self) -> bool:

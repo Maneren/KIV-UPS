@@ -16,7 +16,7 @@ class PendingMove:
     """A local move awaiting the server's echo, with the state to roll back to."""
 
     move: Move
-    snapshot: hive_native.Game
+    savepoint: hive_native.Game
 
 
 def _apply(game: hive_native.Game, move: Move) -> None:
@@ -48,11 +48,11 @@ class MoveSync:
 
     def submit(self, game: hive_native.Game, move: Move) -> bool:
         """Apply ``move`` locally, remembering the state it replaced."""
-        snapshot = game.clone()
+        savepoint = game.clone()
         if not game.submit(move):
             return False
         game.pass_if_stuck()
-        self.pending = PendingMove(move, snapshot)
+        self.pending = PendingMove(move, savepoint)
         return True
 
     def receive(self, game: hive_native.Game, move: Move) -> None:
@@ -70,12 +70,12 @@ class MoveSync:
         self._flush(game)
 
     def rollback(self, game: hive_native.Game) -> hive_native.Game:
-        """Discard the pending move and return the state it replaced."""
+        """Discard the pending move and return its savepoint."""
         if self.pending is None:
             return game
-        snapshot = self.pending.snapshot
+        savepoint = self.pending.savepoint
         self.pending = None
-        return snapshot
+        return savepoint
 
     def reject(self, game: hive_native.Game) -> hive_native.Game:
         """Roll back the pending move, then apply the queued remote moves."""

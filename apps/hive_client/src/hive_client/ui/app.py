@@ -49,14 +49,13 @@ class _Overlay:
 
     picker: LobbyPicker
     status: SessionStatus
-    state: ConnectionState
     forfeit_confirming: bool
     chosen: str | None = field(default=None)
     end_action: EndAction | None = field(default=None)
     forfeit_action: ForfeitAction | None = field(default=None)
 
     def draw(self, screen: Vec2) -> None:
-        match self.state:
+        match self.status.state:
             case ConnectionState.CHOOSING:
                 self.chosen = self.picker.frame(screen)
             case ConnectionState.FINISHED | ConnectionState.ERROR:
@@ -69,7 +68,7 @@ class _Overlay:
     @property
     def active(self) -> bool:
         """Return whether any overlay is drawn in the current state."""
-        return self.state in (
+        return self.status.state in (
             ConnectionState.CHOOSING,
             ConnectionState.FINISHED,
             ConnectionState.ERROR,
@@ -109,22 +108,21 @@ def run(
             board_center=board_center,
         )
 
-        session_status = network.session_status()
+        client_view = network.view()
         overlay = _Overlay(
             picker=picker,
-            status=session_status,
-            state=state,
+            status=client_view.status,
             forfeit_confirming=forfeit_confirming,
         )
 
         draw_frame(
             RenderContext(
-                view=network.controller.view(),
+                view=client_view.game,
                 size=screen,
                 board_center=board_center,
                 mouse=mouse,
                 tutorial_visible=tutorial_visible,
-                status=status_line(session_status),
+                status=status_line(client_view.status),
                 overlay=overlay.draw if overlay.active else None,
             ),
         )
@@ -173,7 +171,7 @@ def _apply_overlay(
     *,
     forfeit_confirming: bool,
 ) -> bool:
-    match overlay.state:
+    match overlay.status.state:
         case ConnectionState.CHOOSING:
             return _apply_choosing(network, picker, overlay)
         case ConnectionState.FINISHED | ConnectionState.ERROR:
