@@ -91,74 +91,39 @@ long time), preventing the player from starting a new game.
 
 ### Runtime loop
 
-1. `cli.main` parses arguments, configures logging, creates `NetworkGame`,
+1. `cli.main` parses arguments, configures logging, creates `NetworkGame`
    and calls `ui.app.run`.
-2. The render loop targets 60 FPS. Each frame calls `network.poll()`.
-3. The picker starts with the server address, nick and optional lobby
-   prefilled. Editing the server field and pressing Connect (or joining)
-   calls `NetworkGame.connect_to`, which opens a new transport to that
-   endpoint without restarting the client. Returning to the picker from an
-   error closes the old transport and requires an explicit reconnect.
-4. `poll` drains all available frames using `select`; it does not block the
-   render loop. A local UI action is submitted through the controller.
-5. UI input is converted to a domain move; `GameController` validates it
+2. Each frame calls `network.poll()`, which drains available frames with
+   `select` without blocking the render loop.
+3. UI input is converted to a domain move; `GameController` validates it
    against the native game and calls `NetworkGame.submit_move`.
-6. `MoveSync.submit` applies the move optimistically to the native game and
-   stores a savepoint. The client sends `PLACE` or `MOVE`.
-7. The server replies with `ACK` to the sender and relays the move to the
-   opponent. `Ack` confirms the pending local move. A remote move is applied
-   immediately; if a local move is pending, a matching echo confirms it and
-   other moves are deferred until the pending move is settled.
-8. `REJECT` rolls back the pending move to its savepoint, then applies any
-   deferred remote moves.
-9. `OVER` sets the result and end reason. The UI displays rematch and leave
-   actions.
+4. `MoveSync` applies local moves optimistically with a savepoint, sends
+   `PLACE` or `MOVE`, and rolls back on `REJECT`.
+5. `ACK` confirms the pending move. Remote moves apply immediately, except
+   while a local move is pending: a matching echo confirms it and other moves
+   are deferred until it is settled.
+6. `OVER` sets the result and end reason; the UI shows rematch and leave.
 
 ### Session states
 
-`ConnectionState` contains `CONNECTING`, `CHOOSING`, `LOBBY`, `PLAYING`,
-`FINISHED`, `RECONNECTING` and `ERROR`.
+`ConnectionState`: `CONNECTING`, `CHOOSING`, `LOBBY`, `PLAYING`, `FINISHED`,
+`RECONNECTING`, `ERROR`. `START` enters `PLAYING`; `RESUME` enters `PLAYING`
+for an ongoing game and `FINISHED` otherwise; `OVER` enters `FINISHED`.
 
-- `CHOOSING` is entered when no lobby was supplied; `LIST` requests populate
-  the lobby picker.
-- `START` enters `PLAYING`. `RESUME` enters `PLAYING` for an ongoing game and
-  `FINISHED` otherwise. `OVER` enters `FINISHED`.
-- `ClientView` is the single immutable presentation snapshot built once per
-  frame by `NetworkGame.view()`. It holds `SessionStatus` (connection state,
-  lobby information, opponent, opponent availability, error and result fields,
-  used by the status line and end prompts) and `GameView` (render-ready board
-  and interaction data).
+`NetworkGame.view()` builds an immutable `ClientView` once per frame, holding
+`SessionStatus` (connection, lobby, opponent availability, error, result) and
+`GameView` (render-ready board and interaction data).
 
 ### Reconnect
 
-- A transport failure while in `CONNECTING`, `LOBBY`, `PLAYING` or `FINISHED`
-  closes the transport and enters `RECONNECTING`.
-- The client reconnects to the same lobby and sends `RECONNECT` with its nick.
-- Retry delay starts at 1 second and doubles up to 2 seconds.
-- The client abandons reconnection 22 seconds after detecting the failure. TCP
-  keepalive detects a dead link in about 11 seconds, so a cable replugged at
-  around 30 seconds still reconnects, while a long outage shows the error
-  screen near 33 seconds. The server grace period is 30 seconds from
-  detection.
-- `RESUME` restores the board, current player, result and turn counts from the
-  server's resume state. A game already over becomes `FINISHED`.
-- An unconfirmed local move survives the reconnect. After `RESUME` it is
-  re-applied and re-sent if it is still legal and it is the local player's
-  turn; otherwise the server snapshot is accepted (the move was already
-  applied or superseded).
-- `RESUME` and `START` are acknowledged with `ACK`.
-
-### UI and logging
-
-- The UI uses raylib and raygui through the `raylib` Python package.
-- Rendering is separated into a renderer, geometry/layout helpers, status line,
-  lobby picker, forfeit prompt and end prompt.
-- Client logging uses Python's standard `logging` module under the
-  `hive_client` logger. Default output is `INFO` and above to stderr;
-  `--log-level` selects `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`.
-- Logging occurs on message handling and state transitions, not on every
-  render frame. `DEBUG` adds wire frames sent and received, moves, pings,
-  acknowledgements, drags and drops.
+- Transport failure in `CONNECTING`, `LOBBY`, `PLAYING` or `FINISHED` enters
+  `RECONNECTING`; the client retries the same lobby with `RECONNECT` (backoff
+  1–2 s) and abandons after 22 s.
+- `RESUME` restores the board, turn, result and turn counts; an already
+  finished game becomes `FINISHED`.
+- An unconfirmed local move is re-applied and re-sent after `RESUME` if still
+  legal and on the local player's turn; otherwise the server snapshot wins.
+- `START` and `RESUME` are acknowledged with `ACK`.
 
 ## Protocol
 
@@ -224,36 +189,10 @@ is unbounded. If `--max-lobbies` is omitted, the lobby limit is unbounded.
 ### Client
 
 ```text
-usage: hive_client [-h] [--host HOST] [--port PORT] [--nick NICK]
-                   [--lobby LOBBY] [--log-level LEVEL]
-
---host HOST        server host (default: 127.0.0.1)
---port PORT        server port (default: 8080)
---nick NICK        player nick (default: $USER)
---lobby LOBBY      lobby name (default: choose from a list)
---log-level LEVEL  DEBUG, INFO, WARNING, ERROR or CRITICAL (default: INFO)
+Usage: hive_client [--host HOST] [--port PORT] [--nick NICK] [--lobby LOBBY] [--log-level LEVEL]
 ```
 
-The Python client is built only when `BUILD_PYTHON` is enabled (`just
-configure` enables it). Its environment variables are declared in `python.env`
-and resolved relative to the build directory. CMake finds a Python >= 3.12
-interpreter with module development headers, creates a build-local venv in
-`build/python/venv`, builds `hive_native` into `build/python/<Config>`, and
-installs the client and its development dependencies with `pip install --target`
-into `build/python/packages`. No package manager is needed at runtime.
-
-Generated launchers live at the executable target location
-(`build/bin/hive_client` for single-config generators or
-`build/bin/<Config>/hive_client` for multi-config generators) together with
-`hive_client_launcher.py`; on Windows a `hive_client.cmd` wrapper is also
-generated. The launchers run the system Python after checking its major/minor
-version matches the build interpreter, and add the build-local package and
-native extension directories to `sys.path`. The system Python must therefore
-match the ABI used for `hive_native` and the dependency wheels.
-
-On Windows/MSYS, `src/net`, `src/proto`, `src/server`, `src/cli`, the C++ apps
-and the C++ tests are skipped automatically. The Python client, `hive`/`utils`
-libraries and `hive_native` still build; use MSYS2 or another bash environment
-for the `just` recipes, or invoke CMake directly. Docker builds Linux artifacts
-only, so a native Windows client must be built with a Windows toolchain and
-matching Windows Python (for example CPython 3.14 x64).
+Default host: `127.0.0.1`, port: `8080`, nick: `$USER`, log level: `INFO`. If
+`--lobby` is omitted, the lobby picker is shown. See the [root
+README](../README.md) and [client README](../apps/hive_client/README.md) for
+build, run and Windows details.
