@@ -138,7 +138,7 @@ Board::moves_for_player(Player player, const PlayerPiecesMap &supply) const {
   std::vector<Move> moves;
 
   for (const auto ptr : valid_placements(player)) {
-    for (const auto [kind, count] : supply) {
+    for (const auto &[kind, count] : supply) {
       if (count > 0) {
         moves.push_back(make_placement(ptr, kind));
       }
