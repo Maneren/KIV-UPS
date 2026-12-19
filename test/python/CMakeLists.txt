@@ -12,10 +12,7 @@ set(_pythonpath
     "${CMAKE_BINARY_DIR}/python/packages${_pathsep}${CMAKE_BINARY_DIR}/python/$<CONFIG>"
 )
 
-set(_env
-    "\
-PYTHONPYCACHEPREFIX=${HIVE_CLIENT_ENV_PYTHONPYCACHEPREFIX}"
-)
+set(_env "PYTHONPYCACHEPREFIX=${CMAKE_BINARY_DIR}/pycache")
 
 add_test(
     NAME hive_client.import

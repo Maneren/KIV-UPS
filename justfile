@@ -17,12 +17,9 @@ export CTEST_PARALLEL_LEVEL := "0"
 # Use bash so the same recipes work on Linux and in MSYS/Git Bash on Windows.
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# Python environment variables are loaded from python.env.
-set dotenv-load
-set dotenv-filename := "python.env"
-
-export PYTHONPYCACHEPREFIX := if env_var("PYTHONPYCACHEPREFIX") =~ "^([A-Za-z]:|/)" { env_var("PYTHONPYCACHEPREFIX") } else { builddir / env_var("PYTHONPYCACHEPREFIX") }
-export RUFF_CACHE_DIR := if env_var("RUFF_CACHE_DIR") =~ "^([A-Za-z]:|/)" { env_var("RUFF_CACHE_DIR") } else { builddir / env_var("RUFF_CACHE_DIR") }
+# Python client state lives in the build tree.
+export PYTHONPYCACHEPREFIX := env_var_or_default("PYTHONPYCACHEPREFIX", builddir / "pycache")
+export RUFF_CACHE_DIR := env_var_or_default("RUFF_CACHE_DIR", builddir / "ruff-cache")
 
 [private]
 default:

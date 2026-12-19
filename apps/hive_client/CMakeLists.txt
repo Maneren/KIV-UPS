@@ -3,19 +3,7 @@ if(NOT BUILD_PYTHON)
 endif()
 
 set(_client_dir "${CMAKE_CURRENT_SOURCE_DIR}")
-set(_venv_dir "${CMAKE_BINARY_DIR}/python/venv")
 set(_packages_dir "${CMAKE_BINARY_DIR}/python/packages")
-set(_pycache "${HIVE_CLIENT_ENV_PYTHONPYCACHEPREFIX}")
-set(_ruff_cache "${HIVE_CLIENT_ENV_RUFF_CACHE_DIR}")
-
-file(RELATIVE_PATH _pycache_rel "${CMAKE_BINARY_DIR}" "${_pycache}")
-file(RELATIVE_PATH _ruff_cache_rel "${CMAKE_BINARY_DIR}" "${_ruff_cache}")
-
-if(WIN32 AND NOT MSYS)
-    set(_venv_python "${_venv_dir}/Scripts/python.exe")
-else()
-    set(_venv_python "${_venv_dir}/bin/python")
-endif()
 
 include(FetchContent)
 FetchContent_MakeAvailable(nanobind)
@@ -60,15 +48,6 @@ add_custom_target(
 )
 add_dependencies(hive_native_stub hive_native)
 
-set(_venv_stamp "${_venv_dir}/.created")
-add_custom_command(
-    OUTPUT "${_venv_stamp}"
-    COMMAND "${Python_EXECUTABLE}" -m venv "${_venv_dir}"
-    COMMAND "${CMAKE_COMMAND}" -E touch "${_venv_stamp}"
-    COMMENT "Creating hive_client Python build environment"
-    VERBATIM
-)
-
 file(GLOB_RECURSE _python_sources CONFIGURE_DEPENDS "${_client_dir}/src/*.py")
 list(
     APPEND _python_sources
@@ -88,10 +67,10 @@ add_custom_command(
         "${CMAKE_COMMAND}" -E copy "${_client_dir}/pyproject.toml"
         "${_client_dir}/README.md" "${_stage_dir}/"
     COMMAND
-        "${_venv_python}" -m pip install --disable-pip-version-check --no-input
-        --upgrade --target "${_packages_dir}" "${_stage_dir}[dev]"
+        "${Python_EXECUTABLE}" -m pip install --disable-pip-version-check
+        --no-input --upgrade --target "${_packages_dir}" "${_stage_dir}[dev]"
     COMMAND "${CMAKE_COMMAND}" -E touch "${_packages_stamp}"
-    DEPENDS "${_venv_stamp}" ${_python_sources}
+    DEPENDS ${_python_sources}
     WORKING_DIRECTORY "${_client_dir}"
     COMMENT "Installing hive_client Python packages"
     VERBATIM
@@ -110,6 +89,9 @@ else()
     set(_build_dir_rel "..")
 endif()
 
+get_filename_component(_python_dir "${Python_EXECUTABLE}" DIRECTORY)
+get_filename_component(_compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+
 file(
     GENERATE OUTPUT "${_launcher_dir}/hive_client_launcher.py"
     CONTENT
@@ -126,8 +108,13 @@ if sys.version_info[:2] != (${Python_VERSION_MAJOR}, ${Python_VERSION_MINOR}):
 build_dir = (Path(__file__).resolve().parent / \"${_build_dir_rel}\").resolve()
 sys.path.insert(0, str(build_dir / \"python\" / \"packages\"))
 sys.path.insert(0, str(build_dir / \"python\" / \"$<CONFIG>\"))
-os.environ[\"PYTHONPYCACHEPREFIX\"] = str(build_dir / \"${_pycache_rel}\")
-os.environ[\"RUFF_CACHE_DIR\"] = str(build_dir / \"${_ruff_cache_rel}\")
+os.environ[\"PYTHONPYCACHEPREFIX\"] = str(build_dir / \"pycache\")
+os.environ[\"RUFF_CACHE_DIR\"] = str(build_dir / \"ruff-cache\")
+
+if os.name == \"nt\":
+    for dll_dir in (r\"${_python_dir}\", r\"${_compiler_dir}\"):
+        if dll_dir and os.path.isdir(dll_dir):
+            os.add_dll_directory(dll_dir)
 
 from hive_client.__main__ import main
 
@@ -173,6 +160,7 @@ set(_launcher_files
 )
 
 if(WIN32)
+    file(TO_NATIVE_PATH "${Python_EXECUTABLE}" _python_exe_native)
     file(
         GENERATE OUTPUT "${_launcher_dir}/hive_client.cmd"
         CONTENT
@@ -180,11 +168,15 @@ if(WIN32)
 @echo off
 setlocal
 set \"SCRIPT_DIR=%~dp0\"
-where py >nul 2>nul
-if not errorlevel 1 (
-    py -${Python_VERSION_MAJOR}.${Python_VERSION_MINOR} \"%SCRIPT_DIR%hive_client_launcher.py\" %*
+if exist \"${_python_exe_native}\" (
+    \"${_python_exe_native}\" \"%SCRIPT_DIR%hive_client_launcher.py\" %*
 ) else (
-    python \"%SCRIPT_DIR%hive_client_launcher.py\" %*
+    where py >nul 2>nul
+    if not errorlevel 1 (
+        py -${Python_VERSION_MAJOR}.${Python_VERSION_MINOR} \"%SCRIPT_DIR%hive_client_launcher.py\" %*
+    ) else (
+        python \"%SCRIPT_DIR%hive_client_launcher.py\" %*
+    )
 )
 "
         FILE_PERMISSIONS
