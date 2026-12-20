@@ -5,9 +5,9 @@
 #include <deque>
 #include <generator>
 #include <mutex>
+#include <net/line_reader.hpp>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
-#include <net/tcp_iostream.hpp>
 #include <server/connection.hpp>
 #include <stop_token>
 #include <string>
@@ -35,7 +35,6 @@ private:
   void writer_loop(const std::stop_token &stop);
 
   net::TcpStream stream_;
-  net::TcpIostream stream_view_;
   std::string name_;
 
   std::mutex outbox_mutex_;

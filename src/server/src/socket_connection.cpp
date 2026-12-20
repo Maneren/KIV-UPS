@@ -6,10 +6,10 @@
 #include <generator>
 #include <mutex>
 #include <net/error.hpp>
+#include <net/line_reader.hpp>
 #include <net/socket.hpp>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
-#include <ranges>
 #include <server/connection.hpp>
 #include <server/log.hpp>
 #include <server/socket_connection.hpp>
@@ -35,8 +35,7 @@ constexpr auto WRITE_TIMEOUT = std::chrono::seconds(5);
 SocketConnection::SocketConnection(
   net::TcpStream stream, const net::SocketAddr &address
 )
-    : stream_(std::move(stream)), stream_view_(stream_),
-      name_(std::format("{}", address)) {
+    : stream_(std::move(stream)), name_(std::format("{}", address)) {
   if (const auto set = stream_.set_write_timeout(WRITE_TIMEOUT); !set) {
     log::warn("Failed to set write timeout for {}: {}", name_, set.error());
   }
@@ -58,23 +57,15 @@ SocketConnection::~SocketConnection() {
 std::string_view SocketConnection::name() const { return name_; }
 
 std::generator<IncomingFrame> SocketConnection::frames(std::size_t max_size) {
-  std::string line;
-  line.reserve(max_size);
+  net::LineReader reader(stream_, max_size);
 
-  for (const auto line_rng : stream_view_ | std::views::lazy_split('\n')) {
-    // assign_range would work too, but it doesn't reuse the allocation of
-    // `line` due to exception safety guarantees
-    line.clear();
-    // Take one extra byte so a frame exactly `max_size` long is accepted while
-    // anything longer is detected and rejected.
-    line.append_range(line_rng | std::views::take(max_size + 1));
-
-    if (line.empty()) {
+  while (const auto line = reader.read_line()) {
+    if (line->empty()) {
       co_yield std::unexpected(InvalidFrame::Empty);
-    } else if (line.size() > max_size) {
+    } else if (line->size() > max_size) {
       co_yield std::unexpected(InvalidFrame::TooLong);
     } else {
-      co_yield line;
+      co_yield std::string_view{*line};
     }
   }
 }

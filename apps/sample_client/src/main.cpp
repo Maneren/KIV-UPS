@@ -1,11 +1,14 @@
 #include <algorithm>
 #include <cli/cli.hpp>
+#include <cstddef>
 #include <exception>
+#include <format>
 #include <iostream>
+#include <net/line_reader.hpp>
 #include <net/stream.hpp>
-#include <net/tcp_iostream.hpp>
 #include <print>
 #include <ranges>
+#include <span>
 #include <string>
 #include <utils/parse.hpp>
 
@@ -14,6 +17,11 @@ constexpr auto REVERSE_PORT = 2002;
 constexpr auto CALCULATE_PORT = 2003;
 
 namespace {
+
+void send_line(const net::TcpStream &stream, std::string text) {
+  text.push_back('\n');
+  (void)stream.write_all(std::as_bytes(std::span{text}));
+}
 
 int test_calculate(
   const std::string &address, int argc, const char *const *argv
@@ -56,19 +64,18 @@ int test_calculate(
 
   std::println("Connected to {}", *stream->peer_addr());
 
-  net::TcpIostream iostream{*stream};
+  net::LineReader reader{*stream};
 
-  std::string received;
   constexpr auto HEADER_LINES = 4;
   for (const auto _ : std::views::iota(0, HEADER_LINES)) {
-    std::getline(iostream, received);
+    const auto received = reader.read_line().value_or("");
     std::println("Received: {}", received);
   }
 
-  std::println("Sending: {}|{}|{}", *operation, a, b);
-  iostream << *operation << '|' << *a << '|' << *b << '\n' << std::flush;
+  std::println("Sending: {}|{}|{}", *operation, *a, *b);
+  send_line(*stream, std::format("{}|{}|{}", *operation, *a, *b));
 
-  std::getline(iostream, received);
+  const auto received = reader.read_line().value_or("");
   std::println("Received: {}", received);
 
   return 0;
@@ -84,14 +91,13 @@ void test_echo(const std::string &address) {
 
   std::println("Connected to {}", *stream->peer_addr());
 
-  net::TcpIostream iostream{*stream};
+  net::LineReader reader{*stream};
 
   const auto *const line = "Hello World";
   std::println("Sending: {}", line);
-  iostream << line << '\n' << std::flush;
+  send_line(*stream, line);
 
-  std::string received;
-  std::getline(iostream, received);
+  const auto received = reader.read_line().value_or("");
   std::println("Received: {}", received);
 
   if (received != line) {
@@ -111,17 +117,16 @@ void test_reverse(const std::string &address) {
 
   std::println("Connected to {}", *stream->peer_addr());
 
-  net::TcpIostream iostream{*stream};
+  net::LineReader reader{*stream};
 
-  std::string line;
-  std::getline(iostream, line);
+  auto line = std::string{reader.read_line().value_or("")};
   std::println("Received: {}", line);
 
   std::ranges::reverse(line);
   std::println("Sending: {}", line);
-  iostream << line << '\n' << std::flush;
+  send_line(*stream, line);
 
-  std::getline(iostream, line);
+  line = reader.read_line().value_or("");
   std::println("Received: {}", line);
 }
 

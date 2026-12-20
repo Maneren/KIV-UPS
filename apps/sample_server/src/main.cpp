@@ -1,10 +1,11 @@
 #include <cstddef>
 #include <exception>
+#include <format>
 #include <iostream>
+#include <net/line_reader.hpp>
 #include <net/listener.hpp>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
-#include <net/tcp_iostream.hpp>
 #include <print>
 #include <random>
 #include <span>
@@ -13,48 +14,56 @@
 #include <thread>
 #include <utility>
 #include <utils/parse.hpp>
+#include <vector>
 
 namespace {
 
-// Lines are terminated by '\n'; tolerate a single trailing '\r'.
-void strip_cr(std::string &line) {
-  if (!line.empty() && line.back() == '\r') {
-    line.pop_back();
-  }
+void send_line(net::TcpStream &stream, std::string text) {
+  text.push_back('\n');
+  (void)stream.write_all(std::as_bytes(std::span{text}));
 }
 
-void send_error(net::TcpIostream &io) { io << "ERROR\n" << std::flush; }
+// Lines are terminated by '\n'; tolerate a single trailing '\r'.
+std::string_view strip_cr(std::string_view line) {
+  if (!line.empty() && line.back() == '\r') {
+    line.remove_suffix(1);
+  }
+  return line;
+}
+
+void send_error(net::TcpStream &stream) { send_line(stream, "ERROR"); }
 
 void handle_client(net::TcpStream stream, net::SocketAddr address) {
   std::println("Accepted connection from {}", address);
 
-  net::TcpIostream io{stream};
-  std::string line;
+  net::LineReader reader{stream};
+  auto line = reader.read_line();
 
-  if (!std::getline(io, line)) {
+  if (!line) {
     std::println("Client {} disconnected before HELLO", address);
     return;
   }
-  strip_cr(line);
-  if (line != "HELLO") {
-    std::println("Client {}: expected HELLO, got \"{}\"", address, line);
-    send_error(io);
+  const auto hello = strip_cr(*line);
+  if (hello != "HELLO") {
+    std::println("Client {}: expected HELLO, got \"{}\"", address, hello);
+    send_error(stream);
     return;
   }
 
   thread_local std::mt19937 rng{std::random_device{}()};
   const auto number = std::uniform_int_distribution<unsigned>(1, 100)(rng);
-  io << "NUM:" << number << '\n' << std::flush;
+  send_line(stream, std::format("NUM:{}", number));
 
-  if (!std::getline(io, line)) {
+  line = reader.read_line();
+  if (!line) {
     std::println("Client {} disconnected before answer", address);
     return;
   }
-  strip_cr(line);
-  const auto answer = utils::parse_number<unsigned>(line);
+  const auto answer_text = strip_cr(*line);
+  const auto answer = utils::parse_number<unsigned>(answer_text);
   if (!answer) {
-    std::println("Client {}: expected a number, got \"{}\"", address, line);
-    send_error(io);
+    std::println("Client {}: expected a number, got \"{}\"", address, answer_text);
+    send_error(stream);
     return;
   }
 
@@ -66,7 +75,7 @@ void handle_client(net::TcpStream stream, net::SocketAddr address) {
     2 * number,
     correct ? "OK" : "WRONG"
   );
-  io << (correct ? "OK\n" : "WRONG\n") << std::flush;
+  send_line(stream, correct ? "OK" : "WRONG");
 }
 
 } // namespace
