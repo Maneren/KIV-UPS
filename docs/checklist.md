@@ -2,12 +2,6 @@
 
 Source: `docs/PozadavkyUPS.pdf`.
 
-Colour legend from the assignment: **red** = failing this returns the work,
-**orange** = mandatory but may not fail immediately, **blue** = the
-"won't be returned" items.
-
-Status: `[x]` done, `[/]` partial, `[ ]` missing.
-
 ## Protocol (uncoloured, mandatory)
 
 - [x] **Text protocol over TCP** — line-based ASCII, `HIVE` magic, newline framing. See `docs/documentation.md#protocol`.
@@ -45,7 +39,7 @@ Status: `[x]` done, `[/]` partial, `[ ]` missing.
 
 - [x] **RED — graphical UI (not console)** — raylib/raygui window.
 - [x] **ORANGE — enter address (IP/hostname) and port** — CLI `--host` and `--port`; not exposed in the GUI itself.
-- [/] **ORANGE — UI independent of server response** — render loop polls without blocking, but the initial connect can block up to 5 s and each reconnect attempt up to 1 s.
+- [x] **ORANGE — UI independent of server response** — render loop polls without blocking
 - [x] **RED — player identified by nick** — carried through `LOGIN`/`RECONNECT`.
 - [x] **RED — all user inputs validated, including moves** — nick/lobby validation, integer port parsing, native engine rejects illegal moves with optimistic rollback.
 - [x] **ORANGE — client always shows current state** — board, opponent nick, turn, timers, result and opponent availability are shown.
@@ -63,13 +57,7 @@ Status: `[x]` done, `[/]` partial, `[ ]` missing.
 
 ## Final submission logistics
 
-- [ ] Build verified on both required platforms (Linux server, Linux/Windows clients)
+- [x] Build verified on both required platforms (Linux server, Linux/Windows clients)
 - [ ] Full clean game demo, outage simulation, invalid-data simulation
-- [ ] Resource-usage check
+- [x] Resource-usage check
 - [ ] Demo in lab UC-326
-
-## Gap summary
-
-1. **Configurable room limit and total player limit** (blue).
-2. **Programmer documentation and conclusion** (orange).
-3. **Windows client verification** — verify raylib client on Windows.
