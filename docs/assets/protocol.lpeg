@@ -1,0 +1,166 @@
+digit     ::= [0-9]
+-- Printable ASCII; interior names may contain a space.
+name_char ::= [\x20-\x7E]
+-- Printable ASCII excluding space for the first and last character.
+edge_char ::= [\x21-\x7E]
+sep       ::= " "
+
+magic     ::= "HIVE" sep
+
+nick_len  ::= digit digit -- 03-16
+lobby_len ::= digit digit -- 03-32
+uint      ::= digit+      -- variable-width unsigned: turns, counts, positions
+queue_pos ::= uint        -- 1-based
+nick      ::= SEQUENCE { nick_len, edge_char, name_char+, edge_char }
+lobby     ::= SEQUENCE { lobby_len, edge_char, name_char+, edge_char }
+
+coord     ::= SEQUENCE { ["-"], digit+ }   -- int32 range, variable width
+-- tile position (p, q)
+pos ::= SEQUENCE {
+    coord,
+    sep,
+    coord
+}
+-- lobby entry: name + occupant count
+lobby_entry ::= SEQUENCE {
+    lobby,
+    sep,
+    uint
+}
+piece ::= "Q" -- queen
+        / "S" -- spider
+        / "B" -- beetle
+        / "G" -- grasshopper
+        / "A" -- ant
+color ::= "W" / "B" -- white / black
+rej_code ::= "BAD_SYNTAX"    -- malformed message, including invalid names
+           / "NOT_YOUR_TURN" -- not your turn
+           / "ILLEGAL_MOVE"  -- illegal place/move per rules
+           / "BAD_STATE"     -- message illegal in this state
+end_reason ::= "SURROUND"   -- queen surrounded
+             / "FORFEIT"    -- voluntary forfeit, both players present
+             / "DISCONNECT" -- opponent left / reconnect grace expired
+result ::= "ONGOING" -- game still running
+         / "WHITE"   -- white wins
+         / "BLACK"   -- black wins
+lobby_state ::= "WAITING"       -- host waiting for guest
+              / "QUEUED"        -- queued, must carry `queue_pos`
+              / "PROMOTED"      -- promoted queue -> active seat
+              / "REMATCH_WAIT"  -- REMATCH vote recorded, wait opp.
+opponent_state ::= "AWAY"       -- opponent disconnected or idle
+                 / "BACK"       -- opponent reconnected
+
+-- create/join lobby
+login ::= SEQUENCE {
+    "LOGIN",
+    sep,
+    nick,
+    sep,
+    lobby
+}
+-- resume a session whose TCP connection was lost
+reconnect ::= SEQUENCE {
+    "RECONNECT",
+    sep,
+    nick,
+    sep,
+    lobby
+}
+-- place at (p,q)
+place ::= SEQUENCE {
+    "PLACE",
+    sep,
+    pos,
+    sep,
+    piece
+}
+-- move (fp,fq)->(tp,tq); piece disambiguates stacks
+move ::= SEQUENCE {
+    "MOVE",
+    sep,
+    pos,
+    sep,
+    pos,
+    sep,
+    piece
+}
+rematch ::= "REMATCH"  -- vote play-again
+leave ::= "LEAVE"      -- leave lobby / cancel wait
+forfeit ::= "FORFEIT"  -- voluntary in-game forfeit
+list_req ::= "LIST"    -- lobby-listing request
+
+ack ::= "ACK"   -- generic accept
+ping ::= "PING" -- server heartbeat; client must answer with ACK
+-- reject, sender only
+reject ::= SEQUENCE {
+    "REJECT",
+    sep,
+    rej_code
+}
+-- game start: your color + opp nick
+start ::= SEQUENCE {
+    "START",
+    sep,
+    color,
+    sep,
+    nick
+}
+-- game end, expect REMATCH/LEAVE
+over ::= SEQUENCE {
+    "OVER",
+    sep,
+    color,
+    sep,
+    end_reason
+}
+-- full game state sent after RECONNECT; stacks are bottom-to-top
+resume ::= SEQUENCE {
+    "RESUME",
+    sep,
+    color,              -- reconnecting player's colour
+    sep,
+    nick,               -- opponent
+    sep,
+    color,              -- player to move
+    sep,
+    result,
+    sep,
+    uint,               -- turns taken by white
+    sep,
+    uint,               -- turns taken by black
+    sep,
+    uint,               -- number of stacks
+    ( sep, pos, sep, uint, ( sep, piece, sep, color )* )*
+}
+-- status: QUEUED must carry a position; other states must not.
+lobby_status ::= SEQUENCE {
+    "LOBBY",
+    sep,
+    (
+        "QUEUED", sep, queue_pos
+      / "WAITING"
+      / "PROMOTED"
+      / "REMATCH_WAIT"
+    )
+}
+-- opponent availability during an active game
+opponent ::= SEQUENCE {
+    "OPPONENT",
+    sep,
+    opponent_state
+}
+-- entries: lobby-name + nplayers each;
+-- outer count = number of entries;
+list_resp ::= SEQUENCE {
+    "LOBBIES",
+    sep,
+    uint,
+    ( sep, lobby_entry ) *
+}
+
+command ::= alternative {
+  login, reconnect, place, move, rematch, leave, forfeit, list_req,
+  ack, ping, reject, start, over, resume, lobby_status, opponent, list_resp
+}
+
+message ::= SEQUENCE { magic, command, "\n" }

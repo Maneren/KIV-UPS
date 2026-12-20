@@ -1,28 +1,34 @@
 # Hive client
 
-Python GUI client for the Hive game. Uses the
-[raylib](https://github.com/raysan5/raylib) and [raygui](https://github.com/raysan5/raygui)
-libraries via [their Python bindings](https://pypi.org/project/raylib/).
+Python GUI client for the Hive game, using the
+[raylib](https://github.com/raysan5/raylib) and
+[raygui](https://github.com/raysan5/raygui) libraries through their
+[Python bindings](https://pypi.org/project/raylib/).
 
-```bash
-just build Debug hive_client
-just run Debug hive_client [args...]
-```
+## Runtime requirements
 
-On Windows use the generated `build\bin\Debug\hive_client.cmd`. The client is
-built with CMake and runs with the system Python matching the build Python; see
-[root README](../../README.md) for commands without `just` and Windows/MSYS
-notes.
+- Python 3.12 or newer, matching the Python version and ABI used by the build
+- `raylib~=6.2`
+- The built `hive_native` extension and generated launcher
+- A display with OpenGL support for the GUI
 
-```txt
-usage: hive_client [-h] [--host HOST] [--port PORT] [--nick NICK] [--lobby LOBBY]
+Use the generated `./build/bin/<BUILD_TYPE>/hive_client` script. See the [root
+README](../../README.md) for build instructions.
 
-Hive game client (Python)
+## Arguments
+
+```text
+usage: hive_client [-h] [--host HOST] [--port PORT] [--nick NICK]
+                   [--lobby LOBBY] [--log-level LEVEL]
 
 options:
-  -h, --help     show this help message and exit
-  --host HOST    Server host (default: 127.0.0.1)
-  --port PORT    Server port (default: 8080)
-  --nick NICK    Player nick (default: $USER)
-  --lobby LOBBY  Lobby name to prefill (default: choose from a list)
+  -h, --help            show this help message and exit
+  --host HOST           server host (default: 127.0.0.1)
+  --port PORT           server port (default: 8080)
+  --nick NICK           player nick (default: $USER)
+  --lobby LOBBY         lobby name to prefill (default: choose from list)
+  --log-level LEVEL     DEBUG, INFO, WARNING, ERROR or CRITICAL (default: INFO)
 ```
+
+Nick and lobby names must be valid printable ASCII names without leading or
+trailing spaces.
