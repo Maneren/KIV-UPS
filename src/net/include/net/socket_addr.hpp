@@ -95,12 +95,10 @@ struct SocketAddrV6 {
   [[nodiscard]] constexpr uint32_t flowinfo() const noexcept {
     return flowinfo_;
   }
-  void set_flowinfo(uint32_t flowinfo) noexcept { flowinfo_ = flowinfo; }
 
   [[nodiscard]] constexpr uint32_t scope_id() const noexcept {
     return scope_id_;
   }
-  void set_scope_id(uint32_t scope_id) noexcept { scope_id_ = scope_id; }
 
   constexpr bool operator==(const SocketAddrV6 &other) const noexcept = default;
 
@@ -109,8 +107,7 @@ struct SocketAddrV6 {
   static error::result<SocketAddrV6>
   from_sockaddr(const sockaddr_union &sockaddr, socklen_t len);
 
-  // Parses "[::1]:80" (also "[fe80::1%1]:80" with a numeric scope id);
-  // the port is required.
+  // Parses "[::1]:80"; the port is required.
   static error::result<SocketAddrV6> from_string(std::string_view str);
 
 private:
@@ -192,11 +189,6 @@ template <> struct std::formatter<net::SocketAddrV4> : utils::formatter_base {
 
 template <> struct std::formatter<net::SocketAddrV6> : utils::formatter_base {
   static auto format(const net::SocketAddrV6 &obj, auto &ctx) {
-    if (obj.scope_id() != 0) {
-      return std::format_to(
-        ctx.out(), "[{}%{}]:{}", obj.ip(), obj.scope_id(), obj.port()
-      );
-    }
     return std::format_to(ctx.out(), "[{}]:{}", obj.ip(), obj.port());
   }
 };

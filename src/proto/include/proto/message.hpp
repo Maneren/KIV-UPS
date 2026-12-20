@@ -341,6 +341,58 @@ inline std::optional<hive::TilePointer> read_pos(auto &ctx) {
   return hive::TilePointer{.p = *p, .q = *q};
 }
 
+// Shared serde implementations for messages that differ only in their keyword
+// or an enum table.
+
+template <typename Msg> struct BareMessageSerde {
+  static auto serialize_to(const Msg & /*unused*/, auto &ctx) {
+    return std::format_to(ctx.out(), "{}", Msg::KEYWORD);
+  }
+
+  static std::optional<Msg> deserialize(auto &ctx) {
+    if (!ctx.assert_prefix(Msg::KEYWORD)) {
+      return std::nullopt;
+    }
+    return Msg{};
+  }
+};
+
+template <typename Msg> struct NamePairSerde {
+  static auto serialize_to(const Msg &msg, auto &ctx) {
+    auto it = std::format_to(ctx.out(), "{} ", Msg::KEYWORD);
+    it = write_name(msg.nick, it);
+    it = write_sep(it);
+    return write_name(msg.lobby, it);
+  }
+
+  static std::optional<Msg> deserialize(auto &ctx) {
+    serde::DeserializationTransaction tx(ctx);
+    if (!ctx.assert_prefix(Msg::KEYWORD) || !read_sep(ctx)) {
+      return std::nullopt;
+    }
+    auto nick = read_name(ctx);
+    if (!nick.has_value() || !read_sep(ctx)) {
+      return std::nullopt;
+    }
+    auto lobby = read_name(ctx, proto::MAX_LOBBY_LEN);
+    if (!lobby.has_value()) {
+      return std::nullopt;
+    }
+    tx.commit();
+    return Msg{.nick = *nick, .lobby = *lobby};
+  }
+};
+
+template <typename Enum, const auto &Table> struct Keyword {
+  static auto serialize_to(Enum value, auto &ctx) {
+    return serde::write_keyword(value, ctx.out(), Table);
+  }
+
+  static std::optional<Enum> deserialize(auto &ctx) {
+    return serde::read_keyword<Enum>(ctx, Table);
+  }
+};
+
 } // namespace wire
 
 // Keyword spelling tables shared by the enum serializers/deserializers.
@@ -359,14 +411,14 @@ inline constexpr std::pair<std::string_view, hive::PieceKind> PIECE[] = {
   {"A", hive::PieceKind::Ant},
 };
 
-inline constexpr std::pair<std::string_view, RejectCode> REJECT_CODE[] = {
+inline constexpr std::pair<std::string_view, RejectCode> REJECT[] = {
   {"BAD_SYNTAX", RejectCode::BadSyntax},
   {"NOT_YOUR_TURN", RejectCode::NotYourTurn},
   {"ILLEGAL_MOVE", RejectCode::IllegalMove},
   {"BAD_STATE", RejectCode::BadState},
 };
 
-inline constexpr std::pair<std::string_view, EndReason> END_REASON[] = {
+inline constexpr std::pair<std::string_view, EndReason> END[] = {
   {"SURROUND", EndReason::Surround},
   {"FORFEIT", EndReason::Forfeit},
   {"DISCONNECT", EndReason::Disconnect},
@@ -378,14 +430,14 @@ inline constexpr std::pair<std::string_view, hive::GameResult> RESULT[] = {
   {"BLACK", hive::GameResult::BlackWins},
 };
 
-inline constexpr std::pair<std::string_view, LobbyState> LOBBY_STATE[] = {
+inline constexpr std::pair<std::string_view, LobbyState> LOBBY[] = {
   {"WAITING", LobbyState::Waiting},
   {"QUEUED", LobbyState::Queued},
   {"PROMOTED", LobbyState::Promoted},
   {"REMATCH_WAIT", LobbyState::RematchWait},
 };
 
-inline constexpr std::pair<std::string_view, OpponentState> OPPONENT_STATE[] = {
+inline constexpr std::pair<std::string_view, OpponentState> OPPONENT[] = {
   {"AWAY", OpponentState::Away},
   {"BACK", OpponentState::Back},
 };
@@ -394,29 +446,21 @@ inline constexpr std::pair<std::string_view, OpponentState> OPPONENT_STATE[] = {
 
 } // namespace proto
 
-template <typename O> struct serde::serializer<hive::Player, O> {
-  static auto serialize_to(hive::Player msg, auto &ctx) {
-    return serde::write_keyword(msg, ctx.out(), proto::keywords::PLAYER);
-  }
-};
+template <typename O>
+struct serde::serializer<hive::Player, O>
+    : proto::wire::Keyword<hive::Player, proto::keywords::PLAYER> {};
 
-template <> struct serde::deserializer<hive::Player> {
-  static std::optional<hive::Player> deserialize(auto &ctx) {
-    return serde::read_keyword<hive::Player>(ctx, proto::keywords::PLAYER);
-  }
-};
+template <>
+struct serde::deserializer<hive::Player>
+    : proto::wire::Keyword<hive::Player, proto::keywords::PLAYER> {};
 
-template <typename O> struct serde::serializer<hive::PieceKind, O> {
-  static auto serialize_to(hive::PieceKind msg, auto &ctx) {
-    return serde::write_keyword(msg, ctx.out(), proto::keywords::PIECE);
-  }
-};
+template <typename O>
+struct serde::serializer<hive::PieceKind, O>
+    : proto::wire::Keyword<hive::PieceKind, proto::keywords::PIECE> {};
 
-template <> struct serde::deserializer<hive::PieceKind> {
-  static std::optional<hive::PieceKind> deserialize(auto &ctx) {
-    return serde::read_keyword<hive::PieceKind>(ctx, proto::keywords::PIECE);
-  }
-};
+template <>
+struct serde::deserializer<hive::PieceKind>
+    : proto::wire::Keyword<hive::PieceKind, proto::keywords::PIECE> {};
 
 template <typename O> struct serde::serializer<hive::Piece, O> {
   static auto serialize_to(const hive::Piece &msg, auto &ctx) {
@@ -454,139 +498,61 @@ template <> struct serde::deserializer<hive::TilePointer> {
   }
 };
 
-template <typename O> struct serde::serializer<proto::RejectCode, O> {
-  static auto serialize_to(proto::RejectCode msg, auto &ctx) {
-    return serde::write_keyword(msg, ctx.out(), proto::keywords::REJECT_CODE);
-  }
-};
+template <typename O>
+struct serde::serializer<proto::RejectCode, O>
+    : proto::wire::Keyword<proto::RejectCode, proto::keywords::REJECT> {};
 
-template <> struct serde::deserializer<proto::RejectCode> {
-  static std::optional<proto::RejectCode> deserialize(auto &ctx) {
-    return serde::read_keyword<proto::RejectCode>(
-      ctx, proto::keywords::REJECT_CODE
-    );
-  }
-};
+template <>
+struct serde::deserializer<proto::RejectCode>
+    : proto::wire::Keyword<proto::RejectCode, proto::keywords::REJECT> {};
 
-template <typename O> struct serde::serializer<proto::EndReason, O> {
-  static auto serialize_to(proto::EndReason msg, auto &ctx) {
-    return serde::write_keyword(msg, ctx.out(), proto::keywords::END_REASON);
-  }
-};
+template <typename O>
+struct serde::serializer<proto::EndReason, O>
+    : proto::wire::Keyword<proto::EndReason, proto::keywords::END> {};
 
-template <> struct serde::deserializer<proto::EndReason> {
-  static std::optional<proto::EndReason> deserialize(auto &ctx) {
-    return serde::read_keyword<proto::EndReason>(
-      ctx, proto::keywords::END_REASON
-    );
-  }
-};
+template <>
+struct serde::deserializer<proto::EndReason>
+    : proto::wire::Keyword<proto::EndReason, proto::keywords::END> {};
 
-template <typename O> struct serde::serializer<hive::GameResult, O> {
-  static auto serialize_to(hive::GameResult msg, auto &ctx) {
-    return serde::write_keyword(msg, ctx.out(), proto::keywords::RESULT);
-  }
-};
+template <typename O>
+struct serde::serializer<hive::GameResult, O>
+    : proto::wire::Keyword<hive::GameResult, proto::keywords::RESULT> {};
 
-template <> struct serde::deserializer<hive::GameResult> {
-  static std::optional<hive::GameResult> deserialize(auto &ctx) {
-    return serde::read_keyword<hive::GameResult>(ctx, proto::keywords::RESULT);
-  }
-};
+template <>
+struct serde::deserializer<hive::GameResult>
+    : proto::wire::Keyword<hive::GameResult, proto::keywords::RESULT> {};
 
-template <typename O> struct serde::serializer<proto::LobbyState, O> {
-  static auto serialize_to(proto::LobbyState msg, auto &ctx) {
-    return serde::write_keyword(msg, ctx.out(), proto::keywords::LOBBY_STATE);
-  }
-};
+template <typename O>
+struct serde::serializer<proto::LobbyState, O>
+    : proto::wire::Keyword<proto::LobbyState, proto::keywords::LOBBY> {};
 
-template <> struct serde::deserializer<proto::LobbyState> {
-  static std::optional<proto::LobbyState> deserialize(auto &ctx) {
-    return serde::read_keyword<proto::LobbyState>(
-      ctx, proto::keywords::LOBBY_STATE
-    );
-  }
-};
+template <>
+struct serde::deserializer<proto::LobbyState>
+    : proto::wire::Keyword<proto::LobbyState, proto::keywords::LOBBY> {};
 
-template <typename O> struct serde::serializer<proto::OpponentState, O> {
-  static auto serialize_to(proto::OpponentState msg, auto &ctx) {
-    return serde::write_keyword(
-      msg, ctx.out(), proto::keywords::OPPONENT_STATE
-    );
-  }
-};
+template <typename O>
+struct serde::serializer<proto::OpponentState, O>
+    : proto::wire::Keyword<proto::OpponentState, proto::keywords::OPPONENT> {};
 
-template <> struct serde::deserializer<proto::OpponentState> {
-  static std::optional<proto::OpponentState> deserialize(auto &ctx) {
-    return serde::read_keyword<proto::OpponentState>(
-      ctx, proto::keywords::OPPONENT_STATE
-    );
-  }
-};
+template <>
+struct serde::deserializer<proto::OpponentState>
+    : proto::wire::Keyword<proto::OpponentState, proto::keywords::OPPONENT> {};
 
-template <typename O> struct serde::serializer<proto::Login, O> {
-  static auto serialize_to(const proto::Login &msg, auto &ctx) {
-    auto it = ctx.out();
-    it = std::format_to(it, "{} ", proto::Login::KEYWORD);
-    it = proto::wire::write_name(msg.nick, it);
-    it = proto::wire::write_sep(it);
-    return proto::wire::write_name(msg.lobby, it);
-  }
-};
+template <typename O>
+struct serde::serializer<proto::Login, O>
+    : proto::wire::NamePairSerde<proto::Login> {};
 
-template <> struct serde::deserializer<proto::Login> {
-  static std::optional<proto::Login> deserialize(auto &ctx) {
-    serde::DeserializationTransaction tx(ctx);
-    if (!ctx.assert_prefix(proto::Login::KEYWORD)) {
-      return std::nullopt;
-    }
-    if (!proto::wire::read_sep(ctx)) {
-      return std::nullopt;
-    }
-    auto nick = proto::wire::read_name(ctx);
-    if (!nick.has_value() || !proto::wire::read_sep(ctx)) {
-      return std::nullopt;
-    }
-    auto lobby = proto::wire::read_name(ctx, proto::MAX_LOBBY_LEN);
-    if (!lobby.has_value()) {
-      return std::nullopt;
-    }
-    tx.commit();
-    return proto::Login{.nick = *nick, .lobby = *lobby};
-  }
-};
+template <>
+struct serde::deserializer<proto::Login>
+    : proto::wire::NamePairSerde<proto::Login> {};
 
-template <typename O> struct serde::serializer<proto::Reconnect, O> {
-  static auto serialize_to(const proto::Reconnect &msg, auto &ctx) {
-    auto it = ctx.out();
-    it = std::format_to(it, "{} ", proto::Reconnect::KEYWORD);
-    it = proto::wire::write_name(msg.nick, it);
-    it = proto::wire::write_sep(it);
-    return proto::wire::write_name(msg.lobby, it);
-  }
-};
+template <typename O>
+struct serde::serializer<proto::Reconnect, O>
+    : proto::wire::NamePairSerde<proto::Reconnect> {};
 
-template <> struct serde::deserializer<proto::Reconnect> {
-  static std::optional<proto::Reconnect> deserialize(auto &ctx) {
-    serde::DeserializationTransaction tx(ctx);
-    if (!ctx.assert_prefix(proto::Reconnect::KEYWORD)) {
-      return std::nullopt;
-    }
-    if (!proto::wire::read_sep(ctx)) {
-      return std::nullopt;
-    }
-    auto nick = proto::wire::read_name(ctx);
-    if (!nick.has_value() || !proto::wire::read_sep(ctx)) {
-      return std::nullopt;
-    }
-    auto lobby = proto::wire::read_name(ctx, proto::MAX_LOBBY_LEN);
-    if (!lobby.has_value()) {
-      return std::nullopt;
-    }
-    tx.commit();
-    return proto::Reconnect{.nick = *nick, .lobby = *lobby};
-  }
-};
+template <>
+struct serde::deserializer<proto::Reconnect>
+    : proto::wire::NamePairSerde<proto::Reconnect> {};
 
 template <typename O> struct serde::serializer<proto::Place, O> {
   static auto serialize_to(const proto::Place &msg, auto &ctx) {
@@ -656,101 +622,59 @@ template <> struct serde::deserializer<proto::Move> {
   }
 };
 
-template <typename O> struct serde::serializer<proto::RematchVote, O> {
-  static auto serialize_to(auto /*unused*/, auto &ctx) {
-    return std::format_to(ctx.out(), "{}", proto::RematchVote::KEYWORD);
-  }
-};
+template <typename O>
+struct serde::serializer<proto::RematchVote, O>
+    : proto::wire::BareMessageSerde<proto::RematchVote> {};
 
-template <> struct serde::deserializer<proto::RematchVote> {
-  static std::optional<proto::RematchVote> deserialize(auto &ctx) {
-    if (!ctx.assert_prefix(proto::RematchVote::KEYWORD)) {
-      return std::nullopt;
-    }
-    return proto::RematchVote{};
-  }
-};
+template <>
+struct serde::deserializer<proto::RematchVote>
+    : proto::wire::BareMessageSerde<proto::RematchVote> {};
 
-template <typename O> struct serde::serializer<proto::Leave, O> {
-  static auto serialize_to(auto /*unused*/, auto &ctx) {
-    return std::format_to(ctx.out(), "{}", proto::Leave::KEYWORD);
-  }
-};
+template <typename O>
+struct serde::serializer<proto::Leave, O>
+    : proto::wire::BareMessageSerde<proto::Leave> {};
 
-template <> struct serde::deserializer<proto::Leave> {
-  static std::optional<proto::Leave> deserialize(auto &ctx) {
-    if (!ctx.assert_prefix(proto::Leave::KEYWORD)) {
-      return std::nullopt;
-    }
-    return proto::Leave{};
-  }
-};
+template <>
+struct serde::deserializer<proto::Leave>
+    : proto::wire::BareMessageSerde<proto::Leave> {};
 
-template <typename O> struct serde::serializer<proto::ListLobbies, O> {
-  static auto serialize_to(auto /*unused*/, auto &ctx) {
-    return std::format_to(ctx.out(), "{}", proto::ListLobbies::KEYWORD);
-  }
-};
+template <typename O>
+struct serde::serializer<proto::ListLobbies, O>
+    : proto::wire::BareMessageSerde<proto::ListLobbies> {};
 
-template <> struct serde::deserializer<proto::ListLobbies> {
-  static std::optional<proto::ListLobbies> deserialize(auto &ctx) {
-    if (!ctx.assert_prefix(proto::ListLobbies::KEYWORD)) {
-      return std::nullopt;
-    }
-    return proto::ListLobbies{};
-  }
-};
+template <>
+struct serde::deserializer<proto::ListLobbies>
+    : proto::wire::BareMessageSerde<proto::ListLobbies> {};
 
-template <typename O> struct serde::serializer<proto::Forfeit, O> {
-  static auto serialize_to(auto /*unused*/, auto &ctx) {
-    return std::format_to(ctx.out(), "{}", proto::Forfeit::KEYWORD);
-  }
-};
+template <typename O>
+struct serde::serializer<proto::Forfeit, O>
+    : proto::wire::BareMessageSerde<proto::Forfeit> {};
 
-template <> struct serde::deserializer<proto::Forfeit> {
-  static std::optional<proto::Forfeit> deserialize(auto &ctx) {
-    if (!ctx.assert_prefix(proto::Forfeit::KEYWORD)) {
-      return std::nullopt;
-    }
-    return proto::Forfeit{};
-  }
-};
+template <>
+struct serde::deserializer<proto::Forfeit>
+    : proto::wire::BareMessageSerde<proto::Forfeit> {};
 
-template <typename O> struct serde::serializer<proto::Ack, O> {
-  static auto serialize_to(auto /*unused*/, auto &ctx) {
-    return std::format_to(ctx.out(), "{}", proto::Ack::KEYWORD);
-  }
-};
+template <typename O>
+struct serde::serializer<proto::Ack, O>
+    : proto::wire::BareMessageSerde<proto::Ack> {};
 
-template <> struct serde::deserializer<proto::Ack> {
-  static std::optional<proto::Ack> deserialize(auto &ctx) {
-    if (!ctx.assert_prefix(proto::Ack::KEYWORD)) {
-      return std::nullopt;
-    }
-    return proto::Ack{};
-  }
-};
+template <>
+struct serde::deserializer<proto::Ack>
+    : proto::wire::BareMessageSerde<proto::Ack> {};
 
-template <typename O> struct serde::serializer<proto::Ping, O> {
-  static auto serialize_to(auto /*unused*/, auto &ctx) {
-    return std::format_to(ctx.out(), "{}", proto::Ping::KEYWORD);
-  }
-};
+template <typename O>
+struct serde::serializer<proto::Ping, O>
+    : proto::wire::BareMessageSerde<proto::Ping> {};
 
-template <> struct serde::deserializer<proto::Ping> {
-  static std::optional<proto::Ping> deserialize(auto &ctx) {
-    if (!ctx.assert_prefix(proto::Ping::KEYWORD)) {
-      return std::nullopt;
-    }
-    return proto::Ping{};
-  }
-};
+template <>
+struct serde::deserializer<proto::Ping>
+    : proto::wire::BareMessageSerde<proto::Ping> {};
 
 template <typename O> struct serde::serializer<proto::Reject, O> {
   static auto serialize_to(const proto::Reject &msg, auto &ctx) {
     auto it = ctx.out();
     it = std::format_to(it, "{} ", proto::Reject::KEYWORD);
-    return serde::write_keyword(msg.code, it, proto::keywords::REJECT_CODE);
+    return serde::write_keyword(msg.code, it, proto::keywords::REJECT);
   }
 };
 
@@ -809,7 +733,7 @@ template <typename O> struct serde::serializer<proto::GameOver, O> {
     it = std::format_to(it, "{} ", proto::GameOver::KEYWORD);
     it = serde::write_keyword(msg.winner, it, proto::keywords::PLAYER);
     it = proto::wire::write_sep(it);
-    return serde::write_keyword(msg.reason, it, proto::keywords::END_REASON);
+    return serde::write_keyword(msg.reason, it, proto::keywords::END);
   }
 };
 
@@ -977,7 +901,7 @@ template <typename O> struct serde::serializer<proto::LobbyStatus, O> {
   static auto serialize_to(const proto::LobbyStatus &msg, auto &ctx) {
     auto it = ctx.out();
     it = std::format_to(it, "{} ", proto::LobbyStatus::KEYWORD);
-    it = serde::write_keyword(msg.state, it, proto::keywords::LOBBY_STATE);
+    it = serde::write_keyword(msg.state, it, proto::keywords::LOBBY);
     if (msg.state == proto::LobbyState::Queued) {
       // QUEUED must always carry a position; value() enforces the precondition.
       it = proto::wire::write_sep(it);
@@ -1019,7 +943,7 @@ template <> struct serde::deserializer<proto::LobbyStatus> {
 template <typename O> struct serde::serializer<proto::OpponentStatus, O> {
   static auto serialize_to(const proto::OpponentStatus &msg, auto &ctx) {
     auto it = std::format_to(ctx.out(), "{} ", proto::OpponentStatus::KEYWORD);
-    return serde::write_keyword(msg.state, it, proto::keywords::OPPONENT_STATE);
+    return serde::write_keyword(msg.state, it, proto::keywords::OPPONENT);
   }
 };
 

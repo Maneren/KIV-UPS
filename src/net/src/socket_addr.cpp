@@ -192,7 +192,7 @@ error::result<SocketAddrV6> SocketAddrV6::from_string(std::string_view str) {
     );
   }
 
-  auto ip_part = str.substr(1, bracket_pos - 1);
+  const auto ip_part = str.substr(1, bracket_pos - 1);
   const auto rest = str.substr(bracket_pos + 1);
   if (!rest.starts_with(':')) {
     return std::unexpected(
@@ -204,20 +204,6 @@ error::result<SocketAddrV6> SocketAddrV6::from_string(std::string_view str) {
     );
   }
   const auto port_part = rest.substr(1);
-
-  uint32_t scope_id = 0;
-  const size_t percent_pos = ip_part.find('%');
-  if (percent_pos != std::string::npos) {
-    const auto scope_part = ip_part.substr(percent_pos + 1);
-    ip_part = ip_part.substr(0, percent_pos);
-    const auto parsed_scope = parse_number_with_error<uint32_t>(
-      scope_part, "scope id"
-    );
-    if (!parsed_scope) {
-      return std::unexpected(std::move(parsed_scope).error());
-    }
-    scope_id = *parsed_scope;
-  }
 
   const auto ip = Ipv6Addr::from_string(ip_part);
   if (!ip) {
@@ -233,7 +219,7 @@ error::result<SocketAddrV6> SocketAddrV6::from_string(std::string_view str) {
     return std::unexpected(std::move(port).error());
   }
 
-  return SocketAddrV6{*ip, *port, 0, scope_id};
+  return SocketAddrV6{*ip, *port};
 }
 
 // SocketAddr

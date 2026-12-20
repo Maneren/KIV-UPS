@@ -81,8 +81,6 @@ public:
   [[nodiscard]] error::result<void> shutdown(Shutdown how) const;
 
   [[nodiscard]] error::result<void> set_reuseaddr(bool reuse) const;
-  [[nodiscard]] error::result<void> set_nodelay(bool nodelay) const;
-  [[nodiscard]] error::result<bool> nodelay() const;
   [[nodiscard]] error::result<void>
   set_write_timeout(std::optional<std::chrono::microseconds> timeout) const;
 };

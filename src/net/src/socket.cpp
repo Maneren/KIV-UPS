@@ -149,17 +149,6 @@ error::result<void> Socket::set_reuseaddr(bool reuse) const {
   return setopt(SOL_SOCKET, SO_REUSEADDR, opt);
 }
 
-error::result<void> Socket::set_nodelay(bool nodelay) const {
-  const int opt = nodelay ? 1 : 0;
-  return setopt(IPPROTO_TCP, TCP_NODELAY, opt);
-}
-
-error::result<bool> Socket::nodelay() const {
-  return getopt<int>(IPPROTO_TCP, TCP_NODELAY).transform([](int opt) {
-    return opt != 0;
-  });
-}
-
 namespace {
 
 error::result<void> set_socket_timeout(

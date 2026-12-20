@@ -125,12 +125,6 @@ error::result<void> TcpStream::shutdown(Shutdown how) const {
   return sock.shutdown(how);
 }
 
-error::result<void> TcpStream::set_nodelay(bool nodelay) const {
-  return sock.set_nodelay(nodelay);
-}
-
-error::result<bool> TcpStream::nodelay() const { return sock.nodelay(); }
-
 error::result<void> TcpStream::set_write_timeout(
   std::optional<std::chrono::microseconds> timeout
 ) const {

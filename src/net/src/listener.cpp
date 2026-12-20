@@ -5,8 +5,6 @@
 #include <net/socket.hpp>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
-#include <optional>
-#include <span>
 #include <sys/socket.h>
 #include <tuple>
 #include <utility>
@@ -20,29 +18,6 @@ TcpListener::TcpListener(Socket &&sock) : sock(std::move(sock)) {}
 error::result<TcpListener> TcpListener::bind(const SocketAddr &addr) {
   return bind_with_backlog(addr, BACKLOG);
 }
-error::result<TcpListener>
-TcpListener::bind(std::span<const SocketAddr> addrs) {
-  std::optional<net::error::IoError> last_error;
-  for (const auto &addr : addrs) {
-    auto result = bind_with_backlog(addr, BACKLOG);
-    if (result) {
-      return std::move(*result);
-    }
-
-    last_error = std::move(result).error();
-  }
-
-  if (last_error) {
-    return std::unexpected(std::move(*last_error));
-  }
-
-  return std::unexpected(
-    error::Simple{
-      error::ErrorKind::InvalidInput, "could not bind to any address"
-    }
-  );
-}
-
 error::result<TcpListener>
 TcpListener::bind_with_backlog(const SocketAddr &addr, int backlog) {
   return Socket::create(addr, SOCK_STREAM)

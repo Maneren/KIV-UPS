@@ -134,6 +134,7 @@ TEST(AddressTest, SocketAddrV6FromStringRequiresBracketsAndPort) {
   EXPECT_FALSE(SocketAddrV6::from_string("[::1]:99999").has_value());
   EXPECT_FALSE(SocketAddrV6::from_string("[::1").has_value());
   EXPECT_FALSE(SocketAddrV6::from_string("[::1]extra").has_value());
+  EXPECT_FALSE(SocketAddrV6::from_string("[fe80::1%1]:80").has_value());
 }
 
 TEST(AddressTest, SocketAddrV6FromSockaddr) {
@@ -152,20 +153,13 @@ TEST(AddressTest, SocketAddrPortAccessors) {
   any.set_port(8080);
   EXPECT_EQ(any.port(), 8080);
 
-  const SocketAddr addr(IpAddr(Ipv4Addr::localhost()), 1234);
+  const Ipv4Addr loopback(127, 0, 0, 1);
+  const SocketAddr addr(IpAddr(loopback), 1234);
   EXPECT_EQ(addr.port(), 1234);
-  EXPECT_EQ(addr.ip(), IpAddr(Ipv4Addr::localhost()));
+  EXPECT_EQ(addr.ip(), IpAddr(loopback));
 }
 
 TEST(AddressTest, AddressHelpers) {
-  EXPECT_TRUE(Ipv4Addr::localhost().is_loopback());
-  EXPECT_TRUE(Ipv4Addr::unspecified().is_unspecified());
-  EXPECT_TRUE(Ipv4Addr::broadcast().is_broadcast());
-  EXPECT_TRUE(Ipv4Addr(224, 0, 0, 1).is_multicast());
-  EXPECT_TRUE(Ipv4Addr(192, 168, 1, 1).is_private());
-  EXPECT_TRUE(Ipv6Addr::localhost().is_loopback());
-  EXPECT_TRUE(Ipv6Addr::unspecified().is_unspecified());
-
   const SocketAddr any = SocketAddr::from_string("127.0.0.1:80").value();
   EXPECT_TRUE(any.is_ipv4());
   EXPECT_FALSE(any.is_ipv6());

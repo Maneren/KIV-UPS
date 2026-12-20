@@ -18,18 +18,6 @@ Ipv4Addr::Ipv4Addr(uint32_t addr) noexcept {
   std::memcpy(octets_.data(), &in_net_endian, BYTES);
 }
 
-uint32_t Ipv4Addr::to_bits() const noexcept {
-  uint32_t net_endian = 0;
-  std::memcpy(&net_endian, octets_.data(), BYTES);
-  return ntohl(net_endian);
-}
-
-Ipv4Addr Ipv4Addr::from_bits(uint32_t bits) noexcept { return Ipv4Addr(bits); }
-
-Ipv4Addr Ipv4Addr::localhost() noexcept { return {127, 0, 0, 1}; }
-Ipv4Addr Ipv4Addr::unspecified() noexcept { return {0, 0, 0, 0}; }
-Ipv4Addr Ipv4Addr::broadcast() noexcept { return {255, 255, 255, 255}; }
-
 error::result<Ipv4Addr> Ipv4Addr::from_string(std::string_view str) {
   static constexpr auto invalid_ipv4 = [](std::string_view str) {
     return std::unexpected(
@@ -60,14 +48,6 @@ Ipv6Addr::Ipv6Addr(const uint8_t octets[BYTES]) noexcept {
   std::memcpy(this->octets.data(), octets, BYTES);
 }
 
-Ipv6Addr Ipv6Addr::localhost() noexcept {
-  octets_t octets{};
-  octets.back() = 1;
-  return Ipv6Addr(octets);
-}
-
-Ipv6Addr Ipv6Addr::unspecified() noexcept { return {}; }
-
 error::result<Ipv6Addr> Ipv6Addr::from_string(std::string_view str) {
   if (str.empty() || str.starts_with('[') || str.size() >= INET6_ADDRSTRLEN) {
     return std::unexpected(
@@ -95,18 +75,6 @@ error::result<Ipv6Addr> Ipv6Addr::from_string(std::string_view str) {
 }
 
 // IpAddr
-
-bool IpAddr::is_loopback() const {
-  return visit([](const auto &a) { return a.is_loopback(); });
-}
-
-bool IpAddr::is_unspecified() const {
-  return visit([](const auto &a) { return a.is_unspecified(); });
-}
-
-bool IpAddr::is_multicast() const {
-  return visit([](const auto &a) { return a.is_multicast(); });
-}
 
 error::result<IpAddr> IpAddr::from_string(std::string_view str) {
   // ':' only appears in IPv6 literals; dispatch on shape so only one

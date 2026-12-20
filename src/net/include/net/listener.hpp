@@ -5,7 +5,6 @@
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
 #include <ranges>
-#include <span>
 #include <tuple>
 
 namespace net {
@@ -16,7 +15,6 @@ class TcpListener {
 public:
   explicit TcpListener(Socket &&sock);
   static error::result<TcpListener> bind(const SocketAddr &addr);
-  static error::result<TcpListener> bind(std::span<const SocketAddr> addrs);
   static error::result<TcpListener>
   bind_with_backlog(const SocketAddr &addr, int backlog);
 

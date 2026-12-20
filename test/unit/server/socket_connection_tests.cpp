@@ -18,7 +18,7 @@ using namespace std::chrono_literals;
 // wait for the peer to read.
 TEST(SocketConnectionTest, SendDoesNotBlockOnStalledPeer) {
   const net::SocketAddr bind_addr = net::SocketAddrV4(
-    net::Ipv4Addr::localhost(), 0
+    net::Ipv4Addr(127, 0, 0, 1), 0
   );
   const auto listener = net::TcpListener::bind(bind_addr).value();
   const auto server_addr = listener.local_addr().value();

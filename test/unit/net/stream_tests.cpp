@@ -33,8 +33,6 @@ void serve_echo(const TcpListener &listener, std::exception_ptr &error) {
 void exchange(const SocketAddr &server_addr) {
   const auto client = TcpStream::connect(server_addr).value();
   client.peer_addr().value();
-  client.set_nodelay(true).value();
-  client.nodelay().value();
 
   client.write_all(out).value();
   std::array<std::byte, out.size()> back{};
@@ -45,7 +43,7 @@ void exchange(const SocketAddr &server_addr) {
 } // namespace
 
 TEST(StreamTest, LocalAddrAndExactTransfer) {
-  const SocketAddr bind_addr = SocketAddrV4(Ipv4Addr::localhost(), 0);
+  const SocketAddr bind_addr = SocketAddrV4(Ipv4Addr(127, 0, 0, 1), 0);
   const auto listener = TcpListener::bind(bind_addr).value();
   const auto server_addr = listener.local_addr().value();
   ASSERT_NE(server_addr.port(), 0);
