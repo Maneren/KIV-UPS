@@ -14,6 +14,5 @@ if(UNIX)
             PROPERTIES LABELS "e2e" TIMEOUT 60 SKIP_RETURN_CODE 77
         )
     endforeach()
-
     add_dependencies(all_tests hive_server)
 endif()

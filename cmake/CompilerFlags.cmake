@@ -1,50 +1,19 @@
 include_guard(GLOBAL)
-
-include(CheckCXXCompilerFlag)
 include(CheckCXXSourceCompiles)
-include(CheckLinkerFlag)
 
-# All flags are probed with CMake's compile/link check to ensure compatibility
-# with wide range of compilers.
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
-# Filter out unsupported compiler flags
-function(cxx_supported_flags OUT)
+# PROBE includes linking so both compile and link flags can be filtered.
+function(cxx_flags OUT PROBE)
     set(supported "")
     foreach(flag IN LISTS ARGN)
-        string(MAKE_C_IDENTIFIER "CXX_COMPILER_SUPPORTS${flag}" cache_var)
-        if(NOT DEFINED ${cache_var})
-            check_cxx_compiler_flag("${flag}" ${cache_var})
-        endif()
-        if(${cache_var})
-            list(APPEND supported "${flag}")
-        endif()
-    endforeach()
-    set(${OUT} "${supported}" PARENT_SCOPE)
-endfunction()
-
-# Filter out unsupported linker flags
-function(cxx_supported_link_flags OUT)
-    set(supported "")
-    foreach(flag IN LISTS ARGN)
-        string(MAKE_C_IDENTIFIER "CXX_LINKER_SUPPORTS${flag}" cache_var)
-        if(NOT DEFINED ${cache_var})
-            check_linker_flag(CXX "${flag}" ${cache_var})
-        endif()
-        if(${cache_var})
-            list(APPEND supported "${flag}")
-        endif()
-    endforeach()
-    set(${OUT} "${supported}" PARENT_SCOPE)
-endfunction()
-
-# Filter out unsupported compiler/linker flags
-function(cxx_supported_combined_flags OUT)
-    set(supported "")
-    foreach(flag IN LISTS ARGN)
-        string(
-            MAKE_C_IDENTIFIER "CXX_COMPILER_AND_LINKER_SUPPORTS${flag}"
-            cache_var
-        )
+        string(MAKE_C_IDENTIFIER "CXX_${PROBE}_SUPPORTS${flag}" cache_var)
         if(NOT DEFINED ${cache_var})
             set(CMAKE_REQUIRED_FLAGS "${flag}")
             set(CMAKE_REQUIRED_LINK_OPTIONS "${flag}")
@@ -59,24 +28,16 @@ function(cxx_supported_combined_flags OUT)
     set(${OUT} "${supported}" PARENT_SCOPE)
 endfunction()
 
-set_property(GLOBAL PROPERTY THIN_ARCHIVE ${THIN_ARCHIVE})
-
-# Flag sets, used by set_compiler_and_linker_flags
 if(MSVC)
-    # `cl.exe` silently ignores unknown options, so no probing is needed
+    # `cl.exe` silently ignores unknown options.
     set(CXX_WARNING_FLAGS /W4)
     set(CXX_WERROR_FLAGS /WX)
-    set(CXX_HARDENING_FLAGS)
     set(CXX_DEBUG_INFO_FLAGS /Zi)
     set(CXX_DEBUG_OPT_FLAGS /Od)
-    set(CXX_SECTION_FLAGS)
-    set(CXX_LINK_HARDENING_FLAGS)
-    set(CXX_LINK_GC_FLAGS)
-    set(CXX_LINK_ICF_FLAGS)
 else()
-    # Enable as many warnings as possible without being too noisy
-    cxx_supported_flags(
+    cxx_flags(
         CXX_WARNING_FLAGS
+        WARN
         -Wall
         -Wextra
         -Wpedantic
@@ -91,116 +52,127 @@ else()
         -Wimplicit-fallthrough
         -Wundef
         -Wnull-dereference
-        -Wduplicated-cond
-        -Wlogical-op
-        -Wuseless-cast
     )
-    # Error on warnings
-    cxx_supported_flags(CXX_WERROR_FLAGS -Werror)
-
-    # Generate more debug information
-    cxx_supported_flags(
-        CXX_DEBUG_INFO_FLAGS
-        -g3
-        -gdwarf-5
-        -fno-omit-frame-pointer
-    )
-    # Optimize at a minimal level required for tooling to work
-    cxx_supported_flags(CXX_DEBUG_OPT_FLAGS -Og)
-    # Reduce binary size
-    cxx_supported_flags(CXX_SECTION_FLAGS -ffunction-sections -fdata-sections)
-    cxx_supported_link_flags(CXX_LINK_GC_FLAGS -Wl,--gc-sections)
-
-    # General hardening
-    cxx_supported_flags(
+    # GCC-only diagnostics; Clang warns that it does not know these.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        list(
+            APPEND CXX_WARNING_FLAGS
+            -Wduplicated-cond
+            -Wlogical-op
+            -Wuseless-cast
+        )
+    endif()
+    cxx_flags(CXX_WERROR_FLAGS WARN -Werror)
+    cxx_flags(CXX_DEBUG_INFO_FLAGS INFO -g3 -gdwarf-5 -fno-omit-frame-pointer)
+    cxx_flags(CXX_DEBUG_OPT_FLAGS OPT -Og)
+    cxx_flags(CXX_SECTION_FLAGS SECTION -ffunction-sections -fdata-sections)
+    cxx_flags(CXX_LINK_GC_FLAGS GC -Wl,--gc-sections)
+    cxx_flags(
         CXX_HARDENING_FLAGS
+        HARDENING
         -fstack-protector-strong
-        -fcf-protection=full # x86 only, dropped elsewhere
-        -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. # reproducible paths
+        -fcf-protection=full
+        -ffile-prefix-map=${CMAKE_SOURCE_DIR}=.
     )
-    # ELF specific hardening
-    cxx_supported_link_flags(CXX_LINK_HARDENING_FLAGS -Wl,-z,relro -Wl,-z,now)
-    # Inter-module optimization
-    cxx_supported_link_flags(CXX_LINK_ICF_FLAGS -Wl,--icf=all)
+    cxx_flags(CXX_LINK_HARDENING_FLAGS RELRO -Wl,-z,relro -Wl,-z,now)
+    cxx_flags(CXX_LINK_ICF_FLAGS ICF -Wl,--icf=all)
+    cxx_flags(FORTIFY_FLAGS FORTIFY -D_FORTIFY_SOURCE=3)
 endif()
 
-# _FORTIFY_SOURCE is not supported by MSVC.
+add_compile_options(${CXX_WARNING_FLAGS})
+if(WERROR)
+    add_compile_options(${CXX_WERROR_FLAGS})
+endif()
+add_compile_options(
+    "$<$<CONFIG:Debug>:${CXX_DEBUG_OPT_FLAGS}>"
+    "$<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:${CXX_DEBUG_INFO_FLAGS}>"
+    ${CXX_HARDENING_FLAGS}
+    "$<$<CONFIG:Release>:${CXX_SECTION_FLAGS}>"
+)
+# _FORTIFY_SOURCE only works with optimisation and fights ASan.
+if(FORTIFY_FLAGS AND NOT SANITIZERS)
+    add_compile_options("$<$<NOT:$<CONFIG:Debug>>:${FORTIFY_FLAGS}>")
+endif()
+add_link_options(
+    ${CXX_LINK_HARDENING_FLAGS}
+    "$<$<CONFIG:Release>:${CXX_LINK_GC_FLAGS}>"
+    "$<$<CONFIG:Release>:${CXX_LINK_ICF_FLAGS}>"
+)
 if(NOT MSVC)
-    cxx_supported_flags(FORTIFY_FLAGS -D_FORTIFY_SOURCE=3)
+    add_link_options(-static-libstdc++ -static-libgcc)
 endif()
 
-# Sanitizers
 if(SANITIZERS)
     if(MSVC)
         add_compile_options(/fsanitize=address)
         add_link_options(/fsanitize=address)
     else()
-        cxx_supported_combined_flags(
+        cxx_flags(
             SANITIZER_FLAGS
+            SANITIZE
             -fsanitize=address
             -fsanitize=undefined
             -fsanitize=leak
-            -fno-sanitize-recover=all # make UB abort instead of continuing
+            -fno-sanitize-recover=all
             -fno-omit-frame-pointer
         )
         if(SANITIZER_FLAGS)
             add_compile_options(${SANITIZER_FLAGS})
             add_link_options(${SANITIZER_FLAGS})
-
-            # Clang does not link the sanitizer runtime into shared libraries or
-            # modules; the symbols are normally provided by the executable. A
-            # Python extension has no such executable, so embed the runtime to
-            # make the module importable.
+            # Clang does not link the sanitizer runtime into shared modules.
             if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
                 foreach(runtime asan asan_cxx)
                     execute_process(
                         COMMAND
                             "${CMAKE_CXX_COMPILER}"
                             -print-file-name=libclang_rt.${runtime}.a
-                        OUTPUT_VARIABLE _sanitizer_runtime
+                        OUTPUT_VARIABLE _runtime
                         OUTPUT_STRIP_TRAILING_WHITESPACE
                     )
-                    if(EXISTS "${_sanitizer_runtime}")
-                        list(
-                            APPEND CXX_SANITIZER_RUNTIME_LIBS
-                            "${_sanitizer_runtime}"
-                        )
+                    if(EXISTS "${_runtime}")
+                        list(APPEND CXX_SANITIZER_RUNTIME_LIBS "${_runtime}")
                     endif()
                 endforeach()
             endif()
         else()
-            message(
-                WARNING
-                "SANITIZERS requested but not supported by"
-                "${CMAKE_CXX_COMPILER}"
-            )
+            message(WARNING "SANITIZERS not supported by ${CMAKE_CXX_COMPILER}")
         endif()
     endif()
 endif()
 
-# Interprocedural optimisation (LTO)
+if(USE_PCH)
+    set(_pch
+        <expected>
+        <format>
+        <functional>
+        <optional>
+        <span>
+        <string>
+        <string_view>
+        <utility>
+        <variant>
+        <vector>
+    )
+    add_library(project_pch INTERFACE)
+    target_precompile_headers(project_pch INTERFACE ${_pch})
+    link_libraries(project_pch)
+endif()
+
 if(USE_IPO)
     include(CheckIPOSupported)
-
-    check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error LANGUAGES CXX)
-    if(ipo_supported)
+    check_ipo_supported(RESULT _ipo_ok OUTPUT _ipo_err LANGUAGES CXX)
+    if(_ipo_ok)
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO ON)
     else()
-        message(WARNING "IPO is not supported, disabling: ${ipo_error}")
+        message(WARNING "IPO is not supported, disabling: ${_ipo_err}")
     endif()
 endif()
 
-# Compiler launcher (ccache/sccache)
 if(USE_CCACHE)
-    find_program(CCACHE ccache)
-    find_program(SCCACHE sccache)
-    if(CCACHE)
-        message(STATUS "Found ccache: ${CCACHE}")
-        set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE})
-    elseif(SCCACHE)
-        message(STATUS "Found sccache: ${SCCACHE}")
-        set(CMAKE_CXX_COMPILER_LAUNCHER ${SCCACHE})
+    find_program(_ccache NAMES ccache sccache)
+    if(_ccache)
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${_ccache}")
     else()
         message(WARNING "ccache not found")
     endif()

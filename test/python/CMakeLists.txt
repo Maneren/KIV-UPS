@@ -3,37 +3,35 @@ if(NOT BUILD_PYTHON)
 endif()
 
 set(_client_dir "${CMAKE_SOURCE_DIR}/apps/hive_client")
+set(_sep ":")
 if(WIN32 AND NOT MSYS)
-    set(_pathsep ";")
-else()
-    set(_pathsep ":")
+    set(_sep ";")
 endif()
 set(_pythonpath
-    "${CMAKE_BINARY_DIR}/python/packages${_pathsep}${CMAKE_BINARY_DIR}/python/$<CONFIG>"
+    "${CMAKE_BINARY_DIR}/python/packages${_sep}${CMAKE_BINARY_DIR}/python/$<CONFIG>"
+)
+set(_run
+    "${CMAKE_COMMAND}"
+    -E
+    env
+    "PYTHONPATH=${_pythonpath}"
+    "${Python_EXECUTABLE}"
 )
 
-set(_env "PYTHONPYCACHEPREFIX=${CMAKE_BINARY_DIR}/pycache")
-
-add_test(
-    NAME hive_client.import
-    COMMAND
-        "${CMAKE_COMMAND}" -E env "PYTHONPATH=${_pythonpath}"
-        "${Python_EXECUTABLE}" -c "import hive_client"
-    WORKING_DIRECTORY "${_client_dir}"
-)
+add_test(NAME hive_client.import COMMAND ${_run} -c "import hive_client")
 add_test(
     NAME hive_client.pytest
     COMMAND
-        "${CMAKE_COMMAND}" -E env "PYTHONPATH=${_pythonpath}"
-        "${Python_EXECUTABLE}" -m pytest -o
-        "cache_dir=${CMAKE_BINARY_DIR}/pytest-cache"
+        ${_run} -m pytest -o "cache_dir=${CMAKE_BINARY_DIR}/pytest-cache"
         "${CMAKE_CURRENT_SOURCE_DIR}/hive_client"
-    WORKING_DIRECTORY "${_client_dir}"
 )
 set_tests_properties(
     hive_client.import
     hive_client.pytest
-    PROPERTIES LABELS "python" ENVIRONMENT "${_env}"
+    PROPERTIES
+        LABELS "python"
+        WORKING_DIRECTORY "${_client_dir}"
+        ENVIRONMENT "PYTHONPYCACHEPREFIX=${CMAKE_BINARY_DIR}/pycache"
 )
 
 add_dependencies(all_tests hive_client)

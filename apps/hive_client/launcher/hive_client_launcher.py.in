@@ -1,0 +1,25 @@
+import os
+import sys
+from pathlib import Path
+
+if sys.version_info[:2] != (@Python_VERSION_MAJOR@, @Python_VERSION_MINOR@):
+    raise SystemExit(
+        "hive_client requires Python @Python_VERSION_MAJOR@.@Python_VERSION_MINOR@"
+    )
+
+build_dir = (Path(__file__).resolve().parent / "@_build_dir_rel@").resolve()
+sys.path[:0] = [
+    str(build_dir / "python" / "$<CONFIG>"),
+    str(build_dir / "python" / "packages"),
+]
+os.environ["PYTHONPYCACHEPREFIX"] = str(build_dir / "pycache")
+os.environ["RUFF_CACHE_DIR"] = str(build_dir / "ruff-cache")
+
+if os.name == "nt":
+    for dll_dir in (r"@_python_dir@", r"@_compiler_dir@"):
+        if dll_dir and os.path.isdir(dll_dir):
+            os.add_dll_directory(dll_dir)
+
+from hive_client.__main__ import main
+
+raise SystemExit(main())

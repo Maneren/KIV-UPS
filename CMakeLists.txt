@@ -3,15 +3,13 @@ cmake_minimum_required(VERSION 4.0...4.4)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-set(PROJECT "kiv-ups")
-project(${PROJECT} LANGUAGES CXX)
+project(kiv-ups LANGUAGES CXX)
 
 set(CMAKE_INSTALL_PREFIX ${PROJECT_SOURCE_DIR})
 set(CMAKE_INSTALL_MESSAGE LAZY)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_OPTIMIZE_DEPENDENCIES ON)
 
-# Feature toggles
 option(SANITIZERS "Enable Address/UB/Leak sanitizers" ON)
 option(WERROR "Treat compiler warnings as errors" OFF)
 option(THIN_ARCHIVE "Create thin static archives" ON)
@@ -25,16 +23,11 @@ if(BUILD_PYTHON)
     find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Module)
 endif()
 
-# Toolchain helpers
-include(cmake/CommonUtils.cmake)
+# External dependencies must not inherit the project's warning/hardening flags.
+add_subdirectory(src/external)
+include(cmake/Targets.cmake)
 
-# Target templates
-include(cmake/ExecutableTemplate.cmake)
-include(cmake/LibraryTemplate.cmake)
-
-# Libraries
 add_subdirectory(src)
-# Apps
 add_subdirectory(apps)
 
 if(BUILD_TESTS)

@@ -1,0 +1,13 @@
+@echo off
+setlocal
+set "SCRIPT_DIR=%~dp0"
+if exist "@_python_exe_native@" (
+    "@_python_exe_native@" "%SCRIPT_DIR%hive_client_launcher.py" %*
+) else (
+    where py >nul 2>nul
+    if not errorlevel 1 (
+        py -@Python_VERSION_MAJOR@.@Python_VERSION_MINOR@ "%SCRIPT_DIR%hive_client_launcher.py" %*
+    ) else (
+        python "%SCRIPT_DIR%hive_client_launcher.py" %*
+    )
+)
