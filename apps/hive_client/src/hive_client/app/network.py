@@ -50,8 +50,8 @@ from hive_client.wire.transport import DEFAULT_CONNECT_TIMEOUT, HiveClient
 #: Keepalive detects a dead link in ~11 s. This window lets a cable replugged
 #: at ~30 s reconnect while staying inside the server's grace period.
 RECONNECT_WINDOW = 22.0
-RECONNECT_INTERVAL = 1.0
-RECONNECT_MAX_INTERVAL = 2.0
+RECONNECT_INTERVAL = 0.25
+RECONNECT_MAX_INTERVAL = 0.5
 
 _log = logging.getLogger(__name__)
 
