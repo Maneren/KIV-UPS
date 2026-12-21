@@ -52,7 +52,6 @@ from hive_client.wire.transport import DEFAULT_CONNECT_TIMEOUT, HiveClient
 RECONNECT_WINDOW = 22.0
 RECONNECT_INTERVAL = 1.0
 RECONNECT_MAX_INTERVAL = 2.0
-RECONNECT_CONNECT_TIMEOUT = 1.0
 
 _log = logging.getLogger(__name__)
 
@@ -83,6 +82,7 @@ class _ReconnectState:
 
     started_at: float | None = None
     next_attempt_at: float = 0.0
+    connecting: bool = False
     awaiting_reply: bool = False
 
 
@@ -237,12 +237,16 @@ class NetworkGame:
 
         _log.debug("submitting local move: %s", move)
         self.session.clear_reject()
-        if not self._send(to_wire_command(move)):
-            # A failed send usually starts a reconnect. Keep the optimistic
-            # move so it can be reissued after RESUME; otherwise roll back.
+        sent = self.session.state is not ConnectionState.RECONNECTING and self._send(
+            to_wire_command(move)
+        )
+        if not sent:
+            # A failed send or an ongoing reconnect holds the optimistic move;
+            # RESUME re-issues it. Roll back only when no reconnect can follow.
             if self.session.state is not ConnectionState.RECONNECTING:
                 self.controller.replace_game(self.moves.rollback(self.game))
-            return False
+                return False
+            _log.debug("holding local move until reconnect: %s", move)
         return True
 
     def vote_rematch(self) -> bool:
@@ -306,7 +310,9 @@ class NetworkGame:
     def _input_open(self) -> bool:
         return (
             not self._closed
-            and self.session.state is ConnectionState.PLAYING
+            and self.session.state
+            in (ConnectionState.PLAYING, ConnectionState.RECONNECTING)
+            and self.game.result is GameResult.ONGOING
             and not self.moves.awaiting_confirmation
         )
 
@@ -526,6 +532,7 @@ class NetworkGame:
             # A send or poll inside the reconnect loop can fail again; keep the
             # window running instead of dropping straight to ERROR.
             self.client.close()
+            self._reconnect.connecting = False
             self._reconnect.awaiting_reply = False
             self._schedule_attempt(message)
             return
@@ -557,41 +564,92 @@ class NetworkGame:
         self._attempt_reconnect()
 
     def _service_reconnect(self, timeout: float) -> None:
-        now = self._clock()
         reconnect = self._reconnect
+        if reconnect.connecting:
+            if not self._finish_connecting(timeout):
+                return
+            timeout = 0.0
         if reconnect.awaiting_reply:
-            try:
-                messages = self.client.poll(timeout)
-            except ValueError as exc:
-                self._invalid(f"protocol error during reconnect: {exc}")
+            messages = self._poll_reconnect(timeout)
+            if messages is None:
                 return
-            except (ConnectionError, OSError, RuntimeError) as exc:
-                self.client.close()
-                reconnect.awaiting_reply = False
-                self._schedule_attempt(str(exc))
-                return
-
             if messages:
                 for message in messages:
                     self._handle(message)
                 # A buffered RESUME at the window boundary still wins.
                 return
-            now = self._clock()
-
-        if (
-            reconnect.started_at is not None
-            and now - reconnect.started_at >= RECONNECT_WINDOW
-        ):
+        if self._reconnect_expired():
             self._reconnect_failed("TIMEOUT")
             return
-
-        if not reconnect.awaiting_reply and now >= reconnect.next_attempt_at:
+        if (
+            not reconnect.connecting
+            and not reconnect.awaiting_reply
+            and self._clock() >= reconnect.next_attempt_at
+        ):
             self._attempt_reconnect()
+
+    def _finish_connecting(self, timeout: float) -> bool:
+        reconnect = self._reconnect
+        try:
+            connected = self.client.finish_connect(timeout)
+        except (OSError, RuntimeError) as exc:
+            self.client.close()
+            reconnect.connecting = False
+            self._schedule_attempt(str(exc))
+            return False
+        if not connected:
+            if self._reconnect_expired():
+                self._reconnect_failed("TIMEOUT")
+            return False
+        reconnect.connecting = False
+        self._send_reconnect()
+        return self.session.state is ConnectionState.RECONNECTING
+
+    def _poll_reconnect(self, timeout: float) -> list[IncomingMessage] | None:
+        reconnect = self._reconnect
+        try:
+            return self.client.poll(timeout)
+        except ValueError as exc:
+            self._invalid(f"protocol error during reconnect: {exc}")
+            return None
+        except (ConnectionError, OSError, RuntimeError) as exc:
+            self.client.close()
+            reconnect.awaiting_reply = False
+            self._schedule_attempt(str(exc))
+            return None
+
+    def _reconnect_expired(self) -> bool:
+        reconnect = self._reconnect
+        return (
+            reconnect.started_at is not None
+            and self._clock() - reconnect.started_at >= RECONNECT_WINDOW
+        )
 
     def _attempt_reconnect(self) -> None:
         assert self.session.lobby is not None
         try:
-            self.client.connect(RECONNECT_CONNECT_TIMEOUT)
+            pending = self.client.begin_connect()
+        except (OSError, RuntimeError) as exc:
+            self.client.close()
+            self._schedule_attempt(str(exc))
+            return
+
+        if pending:
+            self._reconnect.connecting = True
+            try:
+                if not self.client.finish_connect(0.0):
+                    return
+            except (OSError, RuntimeError) as exc:
+                self.client.close()
+                self._reconnect.connecting = False
+                self._schedule_attempt(str(exc))
+                return
+            self._reconnect.connecting = False
+        self._send_reconnect()
+
+    def _send_reconnect(self) -> None:
+        assert self.session.lobby is not None
+        try:
             self.client.send(Reconnect(nick=self.nick, lobby=self.session.lobby))
         except (OSError, RuntimeError) as exc:
             self.client.close()

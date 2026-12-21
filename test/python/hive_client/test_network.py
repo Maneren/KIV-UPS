@@ -474,7 +474,75 @@ def test_reconnect_resubmits_unconfirmed_move(
     assert server.frames.count(serialize(to_wire_command(move))) == 2
 
 
-def test_move_send_failure_is_retried_after_reconnect(
+def test_move_can_be_made_while_reconnecting(
+    server: FakeServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    server.drop_connection()
+    poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
+    server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
+
+    move = Move.place(ORIGIN, PieceKind.Queen)
+    assert network.submit_move(move)
+    assert network.moves.pending is not None
+    assert network.game.top(ORIGIN) == Piece(PieceKind.Queen, Player.White)
+    assert not network.controller.accepts_input()
+    assert serialize(to_wire_command(move)) not in server.frames
+
+    server.send_message("HIVE RESUME W 03bob W ONGOING 0 0 0")
+    poll_until(network, lambda: network.session.state is ConnectionState.PLAYING)
+
+    server.wait_for_command("HIVE ACK")
+    server.wait_for_command(serialize(to_wire_command(move)))
+
+
+def test_reconnect_connect_attempt_stays_nonblocking(
+    server: FakeServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    server.client.delay_connect = True
+    server.drop_connection()
+    poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
+    reconnect = serialize(Reconnect(nick="alice", lobby="demo"))
+    assert reconnect not in server.frames
+
+    move = Move.place(ORIGIN, PieceKind.Queen)
+    assert network.submit_move(move)
+
+    server.client.delay_connect = False
+    poll_until(network, lambda: reconnect in server.frames)
+    server.wait_for_command(reconnect)
+    server.send_message("HIVE RESUME W 03bob W ONGOING 0 0 0")
+    poll_until(network, lambda: network.session.state is ConnectionState.PLAYING)
+
+    server.wait_for_command("HIVE ACK")
+    server.wait_for_command(serialize(to_wire_command(move)))
+
+
+def test_move_made_while_reconnecting_is_dropped_if_server_applied_it(
+    server: FakeServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    server.drop_connection()
+    poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
+    server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
+
+    move = Move.place(ORIGIN, PieceKind.Queen)
+    assert network.submit_move(move)
+
+    server.send_message("HIVE RESUME W 03bob B ONGOING 0 0 1 0 0 1 Q W")
+    poll_until(network, lambda: network.session.state is ConnectionState.PLAYING)
+
+    assert network.moves.pending is None
+    assert network.game.top(ORIGIN) == Piece(PieceKind.Queen, Player.White)
+    server.wait_for_command("HIVE ACK")
+    assert serialize(to_wire_command(move)) not in server.frames
+
+
+def test_move_while_disconnected_is_retried_after_reconnect(
     server: FakeServer,
     network: NetworkGame,
 ) -> None:
@@ -482,7 +550,7 @@ def test_move_send_failure_is_retried_after_reconnect(
     move = Move.place(ORIGIN, PieceKind.Queen)
 
     server.drop_connection()
-    assert not network.submit_move(move)
+    assert network.submit_move(move)
     assert network.session.state is ConnectionState.RECONNECTING
     assert network.moves.pending is not None
 
@@ -614,6 +682,23 @@ def test_resume_after_finished_game_preserves_end_reason(
     poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
 
     assert network.session.end_reason == "DISCONNECT"
+
+
+def test_no_move_while_reconnecting_a_finished_game(
+    server: FakeServer,
+    network: NetworkGame,
+) -> None:
+    start_game(server, network, "W")
+    server.send_message("HIVE OVER B DISCONNECT")
+    poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
+    server.wait_for_command("HIVE ACK")
+
+    server.drop_connection()
+    poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
+    server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
+
+    assert not network.controller.accepts_input()
+    assert not network.submit_move(Move.place(ORIGIN, PieceKind.Queen))
 
 
 def test_reconnect_to_lobby_discards_pending_move(

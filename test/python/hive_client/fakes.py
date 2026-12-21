@@ -20,6 +20,8 @@ class FakeHiveClient(HiveClient):
         self.connect_count = 0
         self.fail_connect = False
         self.fail_send = False
+        self.delay_connect = False
+        self._pending_connect = False
 
     @property
     def connected(self) -> bool:
@@ -33,9 +35,28 @@ class FakeHiveClient(HiveClient):
         self._open = True
         self.connect_count += 1
 
+    def begin_connect(self) -> bool:
+        """Start a fake non-blocking connect, honoring ``delay_connect``."""
+        if self.delay_connect:
+            self._pending_connect = True
+            return True
+        self.connect()
+        return False
+
+    def finish_connect(self, timeout: float = 0.0) -> bool:
+        """Finish a pending fake connect unless ``delay_connect`` still holds."""
+        if not self._pending_connect:
+            return True
+        if self.delay_connect:
+            return False
+        self._pending_connect = False
+        self.connect()
+        return True
+
     def close(self) -> None:
         """Mark the transport disconnected."""
         self._open = False
+        self._pending_connect = False
 
     def send(self, cmd: Command) -> None:
         """Record a command, raising when no connection is open."""

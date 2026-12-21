@@ -78,8 +78,11 @@ screen.
 
 If the connection fails, the client enters `RECONNECTING` and retries
 `RECONNECT` for the same lobby with a short backoff, giving up after about 22
-seconds. `RESUME` restores the board, turn, and result; an unconfirmed local
-move is resent if it is still legal, otherwise the server snapshot is used.
+seconds. Connect attempts are non-blocking, so the render loop stays
+interactive throughout. `RESUME` restores the board, turn, and result; an
+unconfirmed local move is resent if it is still legal, otherwise the server
+snapshot is used. Moves made while reconnecting are applied optimistically and
+held until `RESUME`, so the player can keep playing through a short outage.
 `START` and `RESUME` are answered with `ACK`.
 
 ## Protocol

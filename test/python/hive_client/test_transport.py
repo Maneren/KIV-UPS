@@ -2,6 +2,7 @@
 
 import logging
 import socket
+import time
 from collections.abc import Generator
 
 import pytest
@@ -98,6 +99,45 @@ def test_transport_logs_wire_frames(
     ]
     assert any("HIVE ACK" in message for message in messages)
     assert any("HIVE LEAVE" in message for message in messages)
+
+
+def test_nonblocking_connect_reaches_listener() -> None:
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    host, port = listener.getsockname()
+    client = HiveClient(host, port)
+    try:
+        if client.begin_connect():
+            deadline = time.monotonic() + 2.0
+            while not client.finish_connect(0.05):
+                assert time.monotonic() < deadline
+        accepted, _ = listener.accept()
+        try:
+            assert client.connected
+            client.send(Ack())
+            assert accepted.recv(1024) == b"HIVE ACK\n"
+        finally:
+            accepted.close()
+    finally:
+        client.close()
+        listener.close()
+
+
+def test_nonblocking_connect_reports_refused() -> None:
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.bind(("127.0.0.1", 0))
+    host, port = probe.getsockname()
+    probe.close()
+    client = HiveClient(host, port)
+    try:
+        with pytest.raises(OSError):
+            if client.begin_connect():
+                deadline = time.monotonic() + 2.0
+                while not client.finish_connect(0.05):
+                    assert time.monotonic() < deadline
+    finally:
+        client.close()
 
 
 def test_tcp_socket_gets_aggressive_keepalive() -> None:
