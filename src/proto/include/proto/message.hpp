@@ -1069,9 +1069,11 @@ template <> struct serde::deserializer<proto::Message> {
 
   static std::optional<proto::Message> deserialize(auto &ctx) {
     const serde::DeserializationTransaction tx(ctx);
+    if (ctx.empty() || ctx.back() != '\n') {
+      return std::nullopt;
+    }
     // The size limit covers the whole frame, excluding the trailing newline.
-    const auto frame_size = ctx.ends_with('\n') ? ctx.size() - 1 : ctx.size();
-    if (frame_size > proto::MAX_MESSAGE_SIZE) {
+    if (ctx.size() - 1 > proto::MAX_MESSAGE_SIZE) {
       return std::nullopt;
     }
     if (!ctx.assert_prefix(proto::MAGIC)) {
@@ -1081,11 +1083,9 @@ template <> struct serde::deserializer<proto::Message> {
       return std::nullopt;
     }
     std::string_view raw = ctx;
+    raw.remove_suffix(1);
     if (raw.empty()) {
       return std::nullopt;
-    }
-    if (raw.back() == '\n') {
-      raw.remove_suffix(1);
     }
     const auto word = raw.substr(0, raw.find(' '));
     return try_parse(word, raw);

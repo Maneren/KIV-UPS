@@ -15,8 +15,10 @@ from hive_client.domain import (
     Move as DomainMove,
 )
 from hive_client.wire.codec import (
+    MAX_MESSAGE_SIZE,
     decode_frames,
     parse_command,
+    piece_kind_from_letter,
     serialize,
     to_domain_move,
     to_wire_command,
@@ -78,6 +80,16 @@ def test_parse_login() -> None:
     assert isinstance(cmd, Login)
     assert cmd.nick == "Alice"
     assert cmd.lobby == "lobby"
+
+
+def test_parse_login_with_interior_name_spaces() -> None:
+    cmd = parse_command(["LOGIN", "11alice huang", "08my lobby"])
+    assert cmd == Login(nick="alice huang", lobby="my lobby")
+
+
+def test_piece_letter_is_case_sensitive() -> None:
+    with pytest.raises(ValueError, match="unknown piece letter"):
+        piece_kind_from_letter("q")
 
 
 def test_parse_place() -> None:
@@ -205,7 +217,7 @@ def test_roundtrip_place() -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        Login(nick="A", lobby="B"),
+        Login(nick="Alice", lobby="Lobby"),
         PlaceCommand(p=1, q=2, piece=PieceKind.Queen),
         MoveCommand(from_p=0, from_q=0, to_p=1, to_q=0, piece=PieceKind.Queen),
         Rematch(),
@@ -254,3 +266,24 @@ def test_place_roundtrip_all_pieces(piece_letter: str) -> None:
     cmd = parse_command(["PLACE", "3", "-1", piece_letter])
     assert isinstance(cmd, PlaceCommand)
     assert parse_command(serialize(cmd).split(" ")[1:]) == cmd
+
+
+def test_decode_frame_size_limit_boundary() -> None:
+    """Frames are accepted at MAX_MESSAGE_SIZE and rejected one byte over."""
+    stack_count = 2719
+    first_stack = " 0 0 8" + " Q W" * 8
+    other_stacks = " 0 0 0" * (stack_count - 1)
+    frame = (
+        f"HIVE RESUME W 03bob W ONGOING 0 0 {stack_count}{first_stack}{other_stacks}"
+    )
+    assert len(frame) == MAX_MESSAGE_SIZE
+
+    messages, tail = decode_frames(f"{frame}\n")
+    assert tail == ""
+    assert isinstance(messages[0], Resume)
+    assert len(messages[0].stacks) == stack_count
+
+    oversized = frame.replace("ONGOING 0 0", "ONGOING 10 0", 1)
+    assert len(oversized) == MAX_MESSAGE_SIZE + 1
+    with pytest.raises(ValueError, match="frame too large"):
+        decode_frames(f"{oversized}\n")

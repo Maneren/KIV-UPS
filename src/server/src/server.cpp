@@ -18,6 +18,7 @@
 #include <server/server.hpp>
 #include <server/socket_connection.hpp>
 #include <stop_token>
+#include <string>
 #include <thread>
 #include <utility>
 #include <utils/match.hpp>
@@ -256,7 +257,9 @@ void Server::serve(const std::shared_ptr<Connection> &connection) {
       }
     }
 
-    if (auto message = serde::deserialize<proto::Message>(*frame)) {
+    std::string wire{*frame};
+    wire.push_back('\n');
+    if (auto message = serde::deserialize<proto::Message>(wire)) {
       on_message(*frame, *message);
     } else {
       log::warn("{}: malformed input, rejecting", connection->name());

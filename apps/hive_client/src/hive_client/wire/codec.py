@@ -4,11 +4,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Collection
 
 from hive_client.domain.game import GameResult
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.moves import Move as MoveRecord
+from hive_client.domain.names import (
+    LOBBY_MAX_LENGTH,
+    NICK_MAX_LENGTH,
+    is_valid_name,
+)
 from hive_client.domain.pieces import PIECE_LETTERS, Piece, PieceKind, Player
 from hive_client.wire.messages import (
     MAGIC,
@@ -46,8 +52,21 @@ _KEYWORD_TO_RESULT: dict[str, GameResult] = {
     "BLACK": GameResult.BLACK_WINS,
 }
 
+_REJECT_CODES = frozenset({"BAD_SYNTAX", "NOT_YOUR_TURN", "ILLEGAL_MOVE", "BAD_STATE"})
+_END_REASONS = frozenset({"SURROUND", "FORFEIT", "DISCONNECT"})
+_LOBBY_STATES = frozenset({"WAITING", "QUEUED", "PROMOTED", "REMATCH_WAIT"})
+_OPPONENT_STATES = frozenset({"AWAY", "BACK"})
+
 #: Width of the decimal length prefix on LOGIN nick and lobby fields.
 NAME_LENGTH_WIDTH = 2
+
+#: Largest complete frame, excluding its trailing newline.
+MAX_MESSAGE_SIZE = 16 * 1024
+
+_INT32_MIN = -(1 << 31)
+_INT32_MAX = (1 << 31) - 1
+#: C++ server counts are stored as std::size_t.
+_UINT_MAX = sys.maxsize * 2 + 1
 
 
 def player_from_colour(code: str) -> Player | None:
@@ -58,7 +77,7 @@ def player_from_colour(code: str) -> Player | None:
 def piece_kind_from_letter(letter: str) -> PieceKind:
     """Convert a wire-protocol piece letter to a PieceKind."""
     try:
-        return _LETTER_TO_KIND[letter.upper()]
+        return _LETTER_TO_KIND[letter]
     except KeyError as exc:
         raise ValueError(f"unknown piece letter: {letter!r}") from exc
 
@@ -103,116 +122,243 @@ def to_domain_move(message: PlaceCommand | MoveCommand) -> MoveRecord:
     )
 
 
-def _read_nick_or_lobby(tokens: list[str], index: int) -> tuple[str, int]:
-    """Read a length-prefixed name field."""
-    field = tokens[index]
-    length = int(field[:NAME_LENGTH_WIDTH])
-    name = field[NAME_LENGTH_WIDTH : NAME_LENGTH_WIDTH + length]
-    return name, index + 1
+class _Reader:
+    """A cursor over one command payload without the HIVE magic."""
+
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._pos = 0
+
+    def take(self, count: int) -> str:
+        end = self._pos + count
+        if end > len(self._text):
+            raise ValueError("truncated frame")
+        value = self._text[self._pos : end]
+        self._pos = end
+        return value
+
+    def read_token(self) -> str:
+        end = self._text.find(" ", self._pos)
+        if end == -1:
+            end = len(self._text)
+        token = self._text[self._pos : end]
+        self._pos = end
+        return token
+
+    def expect_sep(self) -> None:
+        if not self._text.startswith(" ", self._pos):
+            raise ValueError(f"expected separator at offset {self._pos}")
+        self._pos += 1
+
+    def expect_end(self) -> None:
+        if self._pos != len(self._text):
+            remaining = self._text[self._pos :]
+            raise ValueError(f"unexpected trailing data: {remaining!r}")
 
 
-def _read_name_pair(rest: list[str]) -> tuple[str, str]:
-    nick, index = _read_nick_or_lobby(rest, 0)
-    lobby, _ = _read_nick_or_lobby(rest, index)
-    return nick, lobby
+def _is_digits(token: str) -> bool:
+    return bool(token) and token.isascii() and token.isdigit()
 
 
-def _parse_login(rest: list[str]) -> Login:
-    nick, lobby = _read_name_pair(rest)
+def _read_uint(reader: _Reader) -> int:
+    token = reader.read_token()
+    if not _is_digits(token):
+        raise ValueError(f"invalid unsigned integer: {token!r}")
+    value = int(token)
+    if value > _UINT_MAX:
+        raise ValueError(f"unsigned integer out of range: {token!r}")
+    return value
+
+
+def _read_coord(reader: _Reader) -> int:
+    token = reader.read_token()
+    if not _is_digits(token.removeprefix("-")):
+        raise ValueError(f"invalid coordinate: {token!r}")
+    value = int(token)
+    if not _INT32_MIN <= value <= _INT32_MAX:
+        raise ValueError(f"coordinate out of range: {token!r}")
+    return value
+
+
+def _read_name(reader: _Reader, max_length: int) -> str:
+    prefix = reader.take(NAME_LENGTH_WIDTH)
+    if not _is_digits(prefix):
+        raise ValueError(f"invalid name length: {prefix!r}")
+    name = reader.take(int(prefix))
+    if not is_valid_name(name, max_length):
+        raise ValueError(f"invalid name: {name!r}")
+    return name
+
+
+def _read_choice(reader: _Reader, choices: Collection[str], what: str) -> str:
+    token = reader.read_token()
+    if token not in choices:
+        raise ValueError(f"unknown {what}: {token!r}")
+    return token
+
+
+def _read_colour(reader: _Reader) -> str:
+    return _read_choice(reader, _COLOUR_TO_PLAYER, "colour")
+
+
+def _read_player(reader: _Reader) -> Player:
+    colour = _read_colour(reader)
+    return _COLOUR_TO_PLAYER[colour]
+
+
+def _read_piece(reader: _Reader) -> PieceKind:
+    return piece_kind_from_letter(reader.read_token())
+
+
+def _read_pos(reader: _Reader) -> TilePointer:
+    p = _read_coord(reader)
+    reader.expect_sep()
+    q = _read_coord(reader)
+    return TilePointer(p, q)
+
+
+def _read_result(reader: _Reader) -> GameResult:
+    token = reader.read_token()
+    try:
+        return _KEYWORD_TO_RESULT[token]
+    except KeyError as exc:
+        raise ValueError(f"unknown result: {token!r}") from exc
+
+
+def _parse_login(reader: _Reader) -> Login:
+    reader.expect_sep()
+    nick = _read_name(reader, NICK_MAX_LENGTH)
+    reader.expect_sep()
+    lobby = _read_name(reader, LOBBY_MAX_LENGTH)
+    reader.expect_end()
     return Login(nick=nick, lobby=lobby)
 
 
-def _parse_reconnect(rest: list[str]) -> Reconnect:
-    nick, lobby = _read_name_pair(rest)
+def _parse_reconnect(reader: _Reader) -> Reconnect:
+    reader.expect_sep()
+    nick = _read_name(reader, NICK_MAX_LENGTH)
+    reader.expect_sep()
+    lobby = _read_name(reader, LOBBY_MAX_LENGTH)
+    reader.expect_end()
     return Reconnect(nick=nick, lobby=lobby)
 
 
-def _parse_place(rest: list[str]) -> PlaceCommand:
-    p, q = int(rest[0]), int(rest[1])
-    return PlaceCommand(p=p, q=q, piece=piece_kind_from_letter(rest[2]))
+def _parse_place(reader: _Reader) -> PlaceCommand:
+    reader.expect_sep()
+    pos = _read_pos(reader)
+    reader.expect_sep()
+    piece = _read_piece(reader)
+    reader.expect_end()
+    return PlaceCommand(p=pos.p, q=pos.q, piece=piece)
 
 
-def _parse_move(rest: list[str]) -> MoveCommand:
+def _parse_move(reader: _Reader) -> MoveCommand:
+    reader.expect_sep()
+    from_ = _read_pos(reader)
+    reader.expect_sep()
+    to = _read_pos(reader)
+    reader.expect_sep()
+    piece = _read_piece(reader)
+    reader.expect_end()
     return MoveCommand(
-        from_p=int(rest[0]),
-        from_q=int(rest[1]),
-        to_p=int(rest[2]),
-        to_q=int(rest[3]),
-        piece=piece_kind_from_letter(rest[4]),
+        from_p=from_.p,
+        from_q=from_.q,
+        to_p=to.p,
+        to_q=to.q,
+        piece=piece,
     )
 
 
-def _parse_reject(rest: list[str]) -> Reject:
-    return Reject(code=rest[0])
+def _parse_reject(reader: _Reader) -> Reject:
+    reader.expect_sep()
+    code = _read_choice(reader, _REJECT_CODES, "reject code")
+    reader.expect_end()
+    return Reject(code=code)
 
 
-def _parse_start(rest: list[str]) -> Start:
-    return Start(color=rest[0], nick=_read_nick_or_lobby(rest, 1)[0])
+def _parse_start(reader: _Reader) -> Start:
+    reader.expect_sep()
+    color = _read_colour(reader)
+    reader.expect_sep()
+    nick = _read_name(reader, NICK_MAX_LENGTH)
+    reader.expect_end()
+    return Start(color=color, nick=nick)
 
 
-def _parse_over(rest: list[str]) -> Over:
-    return Over(color=rest[0], reason=rest[1])
+def _parse_over(reader: _Reader) -> Over:
+    reader.expect_sep()
+    color = _read_colour(reader)
+    reader.expect_sep()
+    reason = _read_choice(reader, _END_REASONS, "end reason")
+    reader.expect_end()
+    return Over(color=color, reason=reason)
 
 
-def _parse_lobby_status(rest: list[str]) -> LobbyStatus:
-    count = int(rest[1]) if len(rest) > 1 else None
-    return LobbyStatus(state=rest[0], count=count)
+def _parse_lobby_status(reader: _Reader) -> LobbyStatus:
+    reader.expect_sep()
+    state = _read_choice(reader, _LOBBY_STATES, "lobby state")
+    count = None
+    if state == "QUEUED":
+        reader.expect_sep()
+        count = _read_uint(reader)
+        if count < 1:
+            raise ValueError("queue position must be at least 1")
+    reader.expect_end()
+    return LobbyStatus(state=state, count=count)
 
 
-def _parse_opponent_status(rest: list[str]) -> OpponentStatus:
-    if len(rest) != 1 or rest[0] not in ("AWAY", "BACK"):
-        raise ValueError(f"invalid opponent state: {' '.join(rest)!r}")
-    return OpponentStatus(state=rest[0])
+def _parse_opponent_status(reader: _Reader) -> OpponentStatus:
+    reader.expect_sep()
+    state = _read_choice(reader, _OPPONENT_STATES, "opponent state")
+    reader.expect_end()
+    return OpponentStatus(state=state)
 
 
-def _parse_lobbies(rest: list[str]) -> Lobbies:
-    count = int(rest[0])
+def _parse_lobbies(reader: _Reader) -> Lobbies:
+    reader.expect_sep()
+    count = _read_uint(reader)
     entries: list[tuple[str, int]] = []
-    i = 1
     for _ in range(count):
-        lobby, i = _read_nick_or_lobby(rest, i)
-        entries.append((lobby, int(rest[i])))
-        i += 1
+        reader.expect_sep()
+        lobby = _read_name(reader, LOBBY_MAX_LENGTH)
+        reader.expect_sep()
+        entries.append((lobby, _read_uint(reader)))
+    reader.expect_end()
     return Lobbies(entries=entries)
 
 
-def _player(code: str) -> Player:
-    player = player_from_colour(code)
-    if player is None:
-        raise ValueError(f"unknown colour: {code!r}")
-    return player
-
-
-def _result(keyword: str) -> GameResult:
-    try:
-        return _KEYWORD_TO_RESULT[keyword]
-    except KeyError as exc:
-        raise ValueError(f"unknown result: {keyword!r}") from exc
-
-
-def _parse_resume(rest: list[str]) -> Resume:
-    i = 0
-    color = _player(rest[i])
-    opponent, i = _read_nick_or_lobby(rest, i + 1)
-    current = _player(rest[i])
-    result = _result(rest[i + 1])
-    white_turns = int(rest[i + 2])
-    black_turns = int(rest[i + 3])
-    stack_count = int(rest[i + 4])
-    i += 5
+def _parse_resume(reader: _Reader) -> Resume:
+    reader.expect_sep()
+    color = _read_player(reader)
+    reader.expect_sep()
+    opponent = _read_name(reader, NICK_MAX_LENGTH)
+    reader.expect_sep()
+    current = _read_player(reader)
+    reader.expect_sep()
+    result = _read_result(reader)
+    reader.expect_sep()
+    white_turns = _read_uint(reader)
+    reader.expect_sep()
+    black_turns = _read_uint(reader)
+    reader.expect_sep()
+    stack_count = _read_uint(reader)
 
     stacks: list[Stack] = []
     for _ in range(stack_count):
-        p, q = int(rest[i]), int(rest[i + 1])
-        piece_count = int(rest[i + 2])
-        i += 3
+        reader.expect_sep()
+        pos = _read_pos(reader)
+        reader.expect_sep()
+        piece_count = _read_uint(reader)
         pieces: list[Piece] = []
         for _ in range(piece_count):
-            kind = piece_kind_from_letter(rest[i])
-            pieces.append(Piece(kind, _player(rest[i + 1])))
-            i += 2
-        stacks.append(Stack(pos=TilePointer(p, q), pieces=tuple(pieces)))
+            reader.expect_sep()
+            kind = _read_piece(reader)
+            reader.expect_sep()
+            owner = _read_player(reader)
+            pieces.append(Piece(kind, owner))
+        stacks.append(Stack(pos=pos, pieces=tuple(pieces)))
 
+    reader.expect_end()
     return Resume(
         color=color,
         opponent=opponent,
@@ -237,7 +383,7 @@ _NO_ARGUMENT_COMMANDS: dict[str, Callable[[], IncomingMessage]] = {
     "PING": Ping,
 }
 
-_PARSERS: dict[str, Callable[[list[str]], IncomingMessage]] = {
+_PARSERS: dict[str, Callable[[_Reader], IncomingMessage]] = {
     "LOGIN": _parse_login,
     "RECONNECT": _parse_reconnect,
     "RESUME": _parse_resume,
@@ -254,14 +400,15 @@ _PARSERS: dict[str, Callable[[list[str]], IncomingMessage]] = {
 
 def parse_command(tokens: list[str]) -> IncomingMessage:
     """Parse a command line without the HIVE magic."""
-    if not tokens:
+    reader = _Reader(" ".join(tokens))
+    name = reader.read_token()
+    if not name:
         raise ValueError("empty command")
-
-    name = tokens[0]
+    if parser := _PARSERS.get(name):
+        return parser(reader)
     if name in _NO_ARGUMENT_COMMANDS:
+        reader.expect_end()
         return _NO_ARGUMENT_COMMANDS[name]()
-    if name in _PARSERS:
-        return _PARSERS[name](tokens[1:])
 
     raise ValueError(f"unknown command: {name}")
 
@@ -273,10 +420,13 @@ def decode_frames(buffer: str) -> tuple[list[IncomingMessage], str]:
 
 
 def _parse_frame(line: str) -> IncomingMessage:
-    magic, *tokens = line.split(" ")
-    if magic != MAGIC:
+    if len(line) > MAX_MESSAGE_SIZE:
+        raise ValueError("frame too large")
+    prefix = f"{MAGIC} "
+    if not line.startswith(prefix):
+        magic = line.split(" ", 1)[0]
         raise ValueError(f"bad magic: {magic!r}")
-    return parse_command(tokens)
+    return parse_command([line.removeprefix(prefix)])
 
 
 def serialize(cmd: Command) -> str:

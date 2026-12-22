@@ -269,6 +269,9 @@ TEST(ProtoTest, InvalidFramesRejected) {
   expect_invalid("HIVE PLACE  0 0 Q\n");
   expect_invalid("HIVE XXXX\n");
   expect_invalid("HIVE ACK \n");
+  // Every message frame ends with exactly one newline.
+  expect_invalid("HIVE ACK");
+  expect_invalid("HIVE ACK\n\n");
   expect_invalid("HIVE REMATCHX\n");
   expect_invalid("HIVE PLACE 0 0 X\n");
   expect_invalid("HIVE PLACE 0 0 q\n");

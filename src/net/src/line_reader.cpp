@@ -54,10 +54,7 @@ std::optional<std::string_view> LineReader::read_line() {
     std::array<char, READ_BUFFER_SIZE> chunk{};
     const auto got = stream_.read(std::span(chunk));
     if (!got || *got == 0) {
-      if (line_.empty()) {
-        return std::nullopt;
-      }
-      return std::string_view{line_};
+      return std::nullopt;
     }
     buffer_.assign(chunk.data(), *got);
   }
