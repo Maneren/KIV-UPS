@@ -65,7 +65,9 @@ std::set<TilePointer> Board::tiles_around_hive() const {
   std::set<TilePointer> tiles;
   for (const auto ptr : data | views::keys) {
     tiles.insert(ptr);
-    tiles.insert_range(around(ptr));
+    for (const auto around_ptr : around(ptr)) {
+      tiles.insert(around_ptr);
+    }
   }
   return tiles;
 }
@@ -155,7 +157,10 @@ Board::moves_for_player(Player player, const PlayerPiecesMap &supply) const {
       continue;
     }
     const auto piece_moves = moves_for_piece(pos, piece);
-    moves.insert_range(moves.end(), piece_moves);
+
+    for (const auto move : piece_moves) {
+      moves.push_back(move);
+    }
   }
 
   return moves;
@@ -371,7 +376,9 @@ std::vector<TilePointer> Board::spider_steps(TilePointer spider) const {
         }
       }
     }
-    visited.insert_range(next);
+    for (const auto next_ptr : next) {
+      visited.insert(next_ptr);
+    }
     frontier = std::move(next);
   }
 
