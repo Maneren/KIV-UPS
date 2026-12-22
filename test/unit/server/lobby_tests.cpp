@@ -803,7 +803,7 @@ TEST(LobbyManagerTest, ListShowsWaitingLobbiesWithOccupants) {
   );
 }
 
-TEST(LobbyManagerTest, ListOmitsStartedLobbies) {
+TEST(LobbyManagerTest, ListIncludesStartedLobbiesSoPlayersCanQueue) {
   Lobbies lobbies;
   const auto alice = make_seat();
   const auto bob = make_seat();
@@ -818,6 +818,7 @@ TEST(LobbyManagerTest, ListOmitsStartedLobbies) {
   EXPECT_EQ(
     lobbies.messages_for(lister),
     std::vector{listing({
+      {.name = "played", .occupants = 2},
       {.name = "waiting", .occupants = 1},
     })}
   );

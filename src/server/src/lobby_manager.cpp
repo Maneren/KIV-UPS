@@ -746,10 +746,8 @@ LobbyManager::handle_list(const std::shared_ptr<Connection> &client) {
     const std::scoped_lock lock(mutex_);
     entries.reserve(lobbies_.size());
 
+    // Full and in-progress lobbies stay listed so clients can queue for them.
     for (const auto &[name, lobby] : lobbies_) {
-      if (lobby.in_game() || lobby.is_full()) {
-        continue;
-      }
       entries.push_back(
         proto::LobbyEntry{
           .name = name,
@@ -760,7 +758,7 @@ LobbyManager::handle_list(const std::shared_ptr<Connection> &client) {
   }
 
   log::debug(
-    "{} requested lobby list: {} open", client->name(), entries.size()
+    "{} requested lobby list: {} listed", client->name(), entries.size()
   );
   std::ranges::sort(entries, {}, &proto::LobbyEntry::name);
   return {

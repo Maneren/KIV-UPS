@@ -52,7 +52,7 @@ from hive_client.ui.theme import (
 MAX_OCCUPANTS = 2
 
 TITLE = "Choose a lobby"
-EMPTY_HINT = "No open lobbies - type a name to create one."
+EMPTY_HINT = "No lobbies yet - type a name to create one."
 SERVER_LABEL = "Server"
 NICK_LABEL = "Nickname"
 LOBBY_LABEL = "Lobby"
