@@ -7,12 +7,10 @@ sep       ::= " "
 
 magic     ::= "HIVE" sep
 
-nick_len  ::= digit digit -- 03-16
-lobby_len ::= digit digit -- 03-32
+name_len  ::= digit digit -- 03-32; shared by nicks and lobbies
 uint      ::= digit+      -- variable-width unsigned: turns, counts, positions
-queue_pos ::= uint        -- 1-based
-nick      ::= SEQUENCE { nick_len, edge_char, name_char+, edge_char }
-lobby     ::= SEQUENCE { lobby_len, edge_char, name_char+, edge_char }
+nick      ::= SEQUENCE { name_len, edge_char, name_char+, edge_char }
+lobby     ::= SEQUENCE { name_len, edge_char, name_char+, edge_char }
 
 coord     ::= SEQUENCE { ["-"], digit+ }   -- int32 range, variable width
 -- tile position (p, q)
@@ -43,10 +41,10 @@ end_reason ::= "SURROUND"   -- queen surrounded
 result ::= "ONGOING" -- game still running
          / "WHITE"   -- white wins
          / "BLACK"   -- black wins
-lobby_state ::= "WAITING"       -- host waiting for guest
-              / "QUEUED"        -- queued, must carry `queue_pos`
-              / "PROMOTED"      -- promoted queue -> active seat
-              / "REMATCH_WAIT"  -- REMATCH vote recorded, wait opp.
+lobby_state ::= "WAITING"       -- host waiting for guest; position 0
+              / "QUEUED"        -- queued with 1-based position
+              / "PROMOTED"      -- promoted queue -> active seat; position 0
+              / "REMATCH_WAIT"  -- REMATCH vote recorded, wait opp.; position 0
 opponent_state ::= "AWAY"       -- opponent disconnected or idle
                  / "BACK"       -- opponent reconnected
 
@@ -132,16 +130,13 @@ resume ::= SEQUENCE {
     uint,               -- number of stacks
     ( sep, pos, sep, uint, ( sep, piece, sep, color )* )*
 }
--- status: QUEUED must carry a position; other states must not.
+-- status: every state carries a position; non-queued states use 0.
 lobby_status ::= SEQUENCE {
     "LOBBY",
     sep,
-    (
-        "QUEUED", sep, queue_pos
-      / "WAITING"
-      / "PROMOTED"
-      / "REMATCH_WAIT"
-    )
+    lobby_state,
+    sep,
+    uint
 }
 -- opponent availability during an active game
 opponent ::= SEQUENCE {

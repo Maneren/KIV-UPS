@@ -10,7 +10,7 @@ stateDiagram-v2
 
     [*] --> Connected : TCP connect
 
-    Connected --> Waiting : LOGIN, new/empty lobby<br/>← LOBBY WAITING
+    Connected --> Waiting : LOGIN, new/empty lobby<br/>← LOBBY WAITING 0
     Connected --> InGame : LOGIN, open lobby<br/>← START
     Connected --> Queued : LOGIN, full/in-progress lobby<br/>← LOBBY QUEUED n
     Connected --> Connected : duplicate LOGIN, server full,<br/>invalid RECONNECT<br/>← REJECT BAD_STATE
@@ -19,7 +19,7 @@ stateDiagram-v2
     Waiting --> Connected : LEAVE<br/>← ACK
     Waiting --> Held : TCP close or missed ACK
 
-    Queued --> InGame : seat opens<br/>← LOBBY PROMOTED, START
+    Queued --> InGame : seat opens<br/>← LOBBY PROMOTED 0, START
     Queued --> Queued : player ahead leaves or is promoted<br/>← LOBBY QUEUED n'
     Queued --> Connected : LEAVE<br/>← ACK
     Queued --> Held : TCP close or missed ACK
@@ -32,18 +32,18 @@ stateDiagram-v2
     InGame --> Connected : LEAVE<br/>opponent ← OVER DISCONNECT
     InGame --> Held : TCP close or missed ACK<br/>opponent ← OPPONENT AWAY
 
-    GameOver --> RematchWait : first REMATCH<br/>← LOBBY REMATCH_WAIT
+    GameOver --> RematchWait : first REMATCH<br/>← LOBBY REMATCH_WAIT 0
     RematchWait --> InGame : second REMATCH<br/>← START to both
-    GameOver --> Waiting : lone survivor REMATCH, or<br/>survivor after other LEAVEs<br/>← LOBBY WAITING
+    GameOver --> Waiting : lone survivor REMATCH, or<br/>survivor after other LEAVEs<br/>← LOBBY WAITING 0
     GameOver --> InGame : same, but a queued player<br/>fills the seat<br/>← START
-    RematchWait --> Waiting : survivor after other LEAVEs<br/>← LOBBY WAITING
+    RematchWait --> Waiting : survivor after other LEAVEs<br/>← LOBBY WAITING 0
     RematchWait --> InGame : same, but a queued player<br/>fills the seat<br/>← START
     GameOver --> Connected : LEAVE as last player<br/>← ACK
     RematchWait --> Connected : LEAVE as last player<br/>← ACK
     GameOver --> Held : TCP close or missed ACK
     RematchWait --> Held : TCP close or missed ACK
 
-    Held --> Waiting : RECONNECT<br/>← LOBBY WAITING
+    Held --> Waiting : RECONNECT<br/>← LOBBY WAITING 0
     Held --> Queued : RECONNECT<br/>← LOBBY QUEUED n
     Held --> InGame : RECONNECT<br/>← RESUME<br/>opponent ← OPPONENT BACK
     Held --> GameOver : RECONNECT<br/>← RESUME

@@ -90,12 +90,15 @@ Grammar: [`assets/protocol.lpeg`](assets/protocol.lpeg).
 
 `MAX_MESSAGE_SIZE` is 16384 bytes (16 KiB) per frame, not counting the final
 newline. Longer frames are rejected; a frame exactly at the limit is accepted.
+Nicks and lobby names share one limit: 3 to 32 printable ASCII characters, with
+no leading or trailing space and interior spaces allowed.
 
 ### Game flow
 
 - `LOGIN` creates or joins a lobby. If it is full or already has a game, the
-  player is queued and gets `LOBBY QUEUED` with a one-based position. When a seat
-  opens, the first queued player gets `LOBBY PROMOTED` and then `START`; others
+  player is queued and gets `LOBBY QUEUED <position>` with a one-based position.
+  Every `LOBBY` frame carries a position; non-queued states use `0`. When a seat
+  opens, the first queued player gets `LOBBY PROMOTED 0` and then `START`; others
   get new queue positions. Leaving or expiry also renumbers the queue.
 - `START` sends each player their colour and opponent nick; White starts. A
   valid `PLACE` or `MOVE` gets `ACK` and is echoed to the opponent. Messages

@@ -8,12 +8,12 @@ stateDiagram-v2
 
     [*] --> Connected : TCP connect
 
-    Connected --> Waiting : LOGIN, new/empty lobby<br/>← LOBBY WAITING
+    Connected --> Waiting : LOGIN, new/empty lobby<br/>← LOBBY WAITING 0
     Connected --> InGame : LOGIN, open lobby<br/>← START
     Connected --> Queued : LOGIN, full/in-progress lobby<br/>← LOBBY QUEUED n
 
     Waiting --> InGame : opponent LOGINs<br/>← START
-    Queued --> InGame : seat opens<br/>← LOBBY PROMOTED, START
+    Queued --> InGame : seat opens<br/>← LOBBY PROMOTED 0, START
 
     InGame --> InGame : PLACE / MOVE<br/>← ACK<br/>opponent ← echo
     InGame --> GameOver : queen surrounded<br/>← OVER SURROUND to both
