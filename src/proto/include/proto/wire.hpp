@@ -19,8 +19,7 @@ namespace proto {
 constexpr std::string_view MAGIC = "HIVE";
 constexpr char SEPARATOR = ' ';
 constexpr std::size_t MIN_NAME_LEN = 3;
-constexpr std::size_t MAX_NICK_LEN = 16;
-constexpr std::size_t MAX_LOBBY_LEN = 32;
+constexpr std::size_t MAX_NAME_LEN = 32;
 // Largest complete message frame, excluding the trailing newline.
 constexpr std::size_t MAX_MESSAGE_SIZE = 16UZ * 1024UZ;
 
@@ -74,11 +73,10 @@ inline auto write_name(std::string_view name, auto it) {
   return std::format_to(it, "{:02}{}", name.size(), name);
 }
 
-inline std::optional<std::string>
-read_name(auto &ctx, std::size_t max_len = MAX_NICK_LEN) {
+inline std::optional<std::string> read_name(auto &ctx) {
   serde::DeserializationTransaction tx(ctx);
   const auto len = read_fixed2(ctx);
-  if (!len.has_value() || *len < MIN_NAME_LEN || *len > max_len) {
+  if (!len.has_value() || *len < MIN_NAME_LEN || *len > MAX_NAME_LEN) {
     return std::nullopt;
   }
   if (ctx.size() < *len) {
@@ -136,8 +134,6 @@ template <typename T, typename A> struct vector_element<std::vector<T, A>> {
 
 template <typename T> struct always_false : std::false_type {};
 
-template <typename F> struct is_name_field : std::false_type {};
-
 } // namespace detail
 
 template <auto Member> struct MemberField {
@@ -147,37 +143,17 @@ template <auto Member> struct MemberField {
   static constexpr auto member_ptr = Member;
 };
 
-template <auto Member, std::size_t MaxLen> struct NameField {
-  using member = detail::member_pointer<decltype(Member)>;
-  using class_type = typename member::class_type;
-  using value_type = std::string;
-  static constexpr auto member_ptr = Member;
-  static constexpr std::size_t max_len = MaxLen;
-};
-
-template <auto Member, std::size_t MaxLen>
-struct detail::is_name_field<NameField<Member, MaxLen>> : std::true_type {};
-
 template <typename T, typename It> It write_value(const T &value, It it);
 
 template <typename T> std::optional<T> read_value(auto &ctx);
 
 template <typename Field> auto write_member(const auto &obj, auto it) {
-  const auto &value = obj.*(Field::member_ptr);
-  if constexpr (detail::is_name_field<Field>::value) {
-    return write_name(value, it);
-  } else {
-    return write_value(value, it);
-  }
+  return write_value(obj.*(Field::member_ptr), it);
 }
 
 template <typename Field>
 std::optional<typename Field::value_type> read_member(auto &ctx) {
-  if constexpr (detail::is_name_field<Field>::value) {
-    return read_name(ctx, Field::max_len);
-  } else {
-    return read_value<typename Field::value_type>(ctx);
-  }
+  return read_value<typename Field::value_type>(ctx);
 }
 
 template <typename T, typename It, std::size_t... I>
@@ -218,6 +194,19 @@ std::optional<T> read_fields(auto &ctx, std::index_sequence<I...>) {
   return out;
 }
 
+template <typename T> std::optional<T> read_schema(auto &ctx) {
+  auto result = read_fields<T>(
+    ctx,
+    std::make_index_sequence<std::tuple_size_v<typename Schema<T>::fields>>{}
+  );
+  if constexpr (requires(const T &value) { Schema<T>::validate(value); }) {
+    if (result.has_value() && !Schema<T>::validate(*result)) {
+      return std::nullopt;
+    }
+  }
+  return result;
+}
+
 template <typename T, typename It> It write_value(const T &value, It it) {
   if constexpr (HasKeyword<T>) {
     it = std::format_to(it, "{}", T::KEYWORD);
@@ -232,6 +221,8 @@ template <typename T, typename It> It write_value(const T &value, It it) {
     // Keyword-only message.
   } else if constexpr (std::integral<T>) {
     it = write_number(value, it);
+  } else if constexpr (std::same_as<T, std::string>) {
+    it = write_name(value, it);
   } else if constexpr (HasKeywordTable<T>) {
     it = serde::write_keyword(value, it, KeywordTable<T>::value);
   } else if constexpr (detail::is_vector_v<T>) {
@@ -258,14 +249,13 @@ template <typename T> std::optional<T> read_value(auto &ctx) {
   }
 
   if constexpr (HasSchema<T>) {
-    result = read_fields<T>(
-      ctx,
-      std::make_index_sequence<std::tuple_size_v<typename Schema<T>::fields>>{}
-    );
+    result = read_schema<T>(ctx);
   } else if constexpr (HasKeyword<T>) {
     result = T{};
   } else if constexpr (std::integral<T>) {
     result = read_number<T>(ctx);
+  } else if constexpr (std::same_as<T, std::string>) {
+    result = read_name(ctx);
   } else if constexpr (HasKeywordTable<T>) {
     result = serde::read_keyword<T>(ctx, KeywordTable<T>::value);
   } else if constexpr (detail::is_vector_v<T>) {

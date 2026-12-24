@@ -187,8 +187,8 @@ struct LobbyStatus {
   static constexpr bool ACK_REQUIRED = false;
 
   LobbyState state;
-  // Queue position, 1-based. Set iff state == Queued.
-  std::optional<std::size_t> position;
+  // Queue position: 1-based for Queued, 0 sentinel otherwise.
+  std::size_t position;
 
   bool operator==(const LobbyStatus &) const = default;
 };
@@ -331,15 +331,14 @@ template <> struct Schema<hive::TilePointer> {
 };
 
 template <> struct Schema<proto::Login> {
-  using fields = std::tuple<
-    NameField<&proto::Login::nick, MAX_NICK_LEN>,
-    NameField<&proto::Login::lobby, MAX_LOBBY_LEN>>;
+  using fields = std::
+    tuple<MemberField<&proto::Login::nick>, MemberField<&proto::Login::lobby>>;
 };
 
 template <> struct Schema<proto::Reconnect> {
   using fields = std::tuple<
-    NameField<&proto::Reconnect::nick, MAX_NICK_LEN>,
-    NameField<&proto::Reconnect::lobby, MAX_LOBBY_LEN>>;
+    MemberField<&proto::Reconnect::nick>,
+    MemberField<&proto::Reconnect::lobby>>;
 };
 
 template <> struct Schema<proto::Place> {
@@ -361,7 +360,7 @@ template <> struct Schema<proto::Reject> {
 template <> struct Schema<proto::GameStart> {
   using fields = std::tuple<
     MemberField<&proto::GameStart::color>,
-    NameField<&proto::GameStart::opponent, MAX_NICK_LEN>>;
+    MemberField<&proto::GameStart::opponent>>;
 };
 
 template <> struct Schema<proto::GameOver> {
@@ -378,7 +377,7 @@ template <> struct Schema<proto::Stack> {
 template <> struct Schema<proto::Resume> {
   using fields = std::tuple<
     MemberField<&proto::Resume::color>,
-    NameField<&proto::Resume::opponent, MAX_NICK_LEN>,
+    MemberField<&proto::Resume::opponent>,
     MemberField<&proto::Resume::current>,
     MemberField<&proto::Resume::result>,
     MemberField<&proto::Resume::white_turns>,
@@ -390,9 +389,20 @@ template <> struct Schema<proto::OpponentStatus> {
   using fields = std::tuple<MemberField<&proto::OpponentStatus::state>>;
 };
 
+template <> struct Schema<proto::LobbyStatus> {
+  using fields = std::tuple<
+    MemberField<&proto::LobbyStatus::state>,
+    MemberField<&proto::LobbyStatus::position>>;
+
+  static bool validate(const proto::LobbyStatus &msg) {
+    return msg.state == proto::LobbyState::Queued ? msg.position >= 1
+                                                  : msg.position == 0;
+  }
+};
+
 template <> struct Schema<proto::LobbyEntry> {
   using fields = std::tuple<
-    NameField<&proto::LobbyEntry::name, MAX_LOBBY_LEN>,
+    MemberField<&proto::LobbyEntry::name>,
     MemberField<&proto::LobbyEntry::occupants>>;
 };
 
@@ -434,54 +444,12 @@ PROTO_SERDE(proto::GameStart);
 PROTO_SERDE(proto::GameOver);
 PROTO_SERDE(proto::Stack);
 PROTO_SERDE(proto::Resume);
+PROTO_SERDE(proto::LobbyStatus);
 PROTO_SERDE(proto::OpponentStatus);
 PROTO_SERDE(proto::LobbyEntry);
 PROTO_SERDE(proto::LobbyList);
 
 #undef PROTO_SERDE
-
-template <typename O> struct serde::serializer<proto::LobbyStatus, O> {
-  static auto serialize_to(const proto::LobbyStatus &msg, auto &ctx) {
-    auto it = ctx.out();
-    it = std::format_to(it, "{} ", proto::LobbyStatus::KEYWORD);
-    it = serde::write_keyword(msg.state, it, proto::keywords::LOBBY);
-    if (msg.state == proto::LobbyState::Queued) {
-      // QUEUED must always carry a position; value() enforces the precondition.
-      it = proto::wire::write_sep(it);
-      it = proto::wire::write_number(msg.position.value(), it);
-    }
-    return it;
-  }
-};
-
-template <> struct serde::deserializer<proto::LobbyStatus> {
-  static std::optional<proto::LobbyStatus> deserialize(auto &ctx) {
-    serde::DeserializationTransaction tx(ctx);
-    if (
-      !ctx.assert_prefix(proto::LobbyStatus::KEYWORD) ||
-      !proto::wire::read_sep(ctx)
-    ) {
-      return std::nullopt;
-    }
-    auto state = serde::deserialize<proto::LobbyState>(ctx);
-    if (!state.has_value()) {
-      return std::nullopt;
-    }
-    if (*state == proto::LobbyState::Queued) {
-      if (!proto::wire::read_sep(ctx)) {
-        return std::nullopt;
-      }
-      auto pos = proto::wire::read_number<std::size_t>(ctx);
-      if (!pos.has_value() || *pos < 1) {
-        return std::nullopt;
-      }
-      tx.commit();
-      return proto::LobbyStatus{.state = *state, .position = pos};
-    }
-    tx.commit();
-    return proto::LobbyStatus{.state = *state, .position = std::nullopt};
-  }
-};
 
 template <typename O> struct serde::serializer<proto::Message, O> {
   static auto serialize_to(const proto::Message &msg, auto &ctx) {

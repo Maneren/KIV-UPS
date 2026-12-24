@@ -137,6 +137,14 @@ TEST(ProtoTest, LobbyQueuedWireFormat) {
   expect_round_trip(msg);
 }
 
+TEST(ProtoTest, LobbyWaitingWireFormat) {
+  const proto::Message msg{
+    proto::LobbyStatus{.state = proto::LobbyState::Waiting, .position = 0}
+  };
+  EXPECT_EQ(serde::serialize(msg), "HIVE LOBBY WAITING 0\n");
+  expect_round_trip(msg);
+}
+
 TEST(ProtoTest, OpponentStatusWireFormat) {
   const proto::Message away{
     proto::OpponentStatus{.state = proto::OpponentState::Away}
@@ -216,7 +224,7 @@ TEST(ProtoTest, AllLobbyStatesRoundTrip) {
   expect_round_trip(
     proto::LobbyStatus{
       .state = proto::LobbyState::Waiting,
-      .position = std::nullopt,
+      .position = 0,
     }
   );
   expect_round_trip(
@@ -228,13 +236,13 @@ TEST(ProtoTest, AllLobbyStatesRoundTrip) {
   expect_round_trip(
     proto::LobbyStatus{
       .state = proto::LobbyState::Promoted,
-      .position = std::nullopt,
+      .position = 0,
     }
   );
   expect_round_trip(
     proto::LobbyStatus{
       .state = proto::LobbyState::RematchWait,
-      .position = std::nullopt,
+      .position = 0,
     }
   );
 }
@@ -286,9 +294,13 @@ TEST(ProtoTest, InvalidFramesRejected) {
   expect_invalid("HIVE START X 03bob\n");
   expect_invalid("HIVE OVER W DRAW\n");
   expect_invalid("HIVE OVER W ABRT\n");
+  expect_invalid("HIVE LOBBY WAITING\n");
+  expect_invalid("HIVE LOBBY WAITING 1\n");
   expect_invalid("HIVE LOBBY QUEUED\n");
-  expect_invalid("HIVE LOBBY PROMOTED 01\n");
+  expect_invalid("HIVE LOBBY QUEUED 0\n");
   expect_invalid("HIVE LOBBY QUEUED 00\n");
+  expect_invalid("HIVE LOBBY PROMOTED\n");
+  expect_invalid("HIVE LOBBY PROMOTED 01\n");
   expect_invalid("HIVE OPPONENT\n");
   expect_invalid("HIVE OPPONENT MAYBE\n");
   expect_invalid("HIVE OPPONENT AWAY EXTRA\n");
@@ -381,6 +393,10 @@ TEST(ProtoTest, DirectValueWireFormat) {
     "RESUME W 03bob B ONGOING 1 0 0"
   );
   check(
+    proto::LobbyStatus{.state = proto::LobbyState::Waiting, .position = 0},
+    "LOBBY WAITING 0"
+  );
+  check(
     proto::LobbyStatus{.state = proto::LobbyState::Queued, .position = 2},
     "LOBBY QUEUED 2"
   );
@@ -436,7 +452,7 @@ TEST(ProtoTest, ValidNamesRoundTrip) {
   expect_round_trip(proto::Login{.nick = "abc", .lobby = "xyz"});
   expect_round_trip(
     proto::Login{
-      .nick = "abcdefghijklmnop",
+      .nick = "abcdefghijklmnopqrstuvwxyz123456",
       .lobby = "abcdefghijklmnopqrstuvwxyz123456",
     }
   );
@@ -451,7 +467,7 @@ TEST(ProtoTest, InvalidNamesRejected) {
   // Length prefix must match limits from docs/documentation.md#protocol.
   expect_invalid("HIVE LOGIN 01a 01l\n");
   expect_invalid("HIVE LOGIN 02ab 03abc\n");
-  expect_invalid("HIVE LOGIN 17abcdefghijklmnopq 03abc\n");
+  expect_invalid("HIVE LOGIN 33abcdefghijklmnopqrstuvwxyz1234567 03abc\n");
   expect_invalid("HIVE LOGIN 05alice 33abcdefghijklmnopqrstuvwxyz1234567\n");
   // Control characters and DEL are rejected.
   expect_invalid("HIVE LOGIN 05al\tce 08my-lobby\n");
@@ -469,7 +485,7 @@ TEST(ProtoTest, InvalidNamesRejected) {
 TEST(ProtoTest, InvalidWireRoundTrip) {
   // Serializing out-of-range values still produces wire the peer rejects.
   const proto::Message bad_nick{
-    proto::Login{.nick = "this-nick-is-way-too-long", .lobby = "l"}
+    proto::Login{.nick = "this-nick-is-way-too-long-for-wire", .lobby = "l"}
   };
   EXPECT_FALSE(
     serde::deserialize<proto::Message>(serde::serialize(bad_nick)).has_value()

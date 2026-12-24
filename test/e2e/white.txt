@@ -1,7 +1,7 @@
 # Alice (White) -- moves first.
 # '>' sends a command, '<' expects an exact reply.
 > HIVE LOGIN 05alice 04demo
-< HIVE LOBBY WAITING
+< HIVE LOBBY WAITING 0
 < HIVE START W 03bob
 > HIVE ACK
 > HIVE PLACE 0 0 Q

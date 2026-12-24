@@ -129,7 +129,7 @@ Deliveries LobbyManager::open_lobby(
       .recipient = client,
       .message = proto::LobbyStatus{
         .state = proto::LobbyState::Waiting,
-        .position = std::nullopt,
+        .position = 0,
       },
     },
   };
@@ -202,7 +202,7 @@ Deliveries LobbyManager::fill_seats(Lobby &lobby, std::string_view name) {
       *promoted,
       proto::LobbyStatus{
         .state = proto::LobbyState::Promoted,
-        .position = std::nullopt,
+        .position = 0,
       }
     );
   }
@@ -227,7 +227,7 @@ Deliveries LobbyManager::fill_seats(Lobby &lobby, std::string_view name) {
       *lobby.members().front(),
       proto::LobbyStatus{
         .state = proto::LobbyState::Waiting,
-        .position = std::nullopt,
+        .position = 0,
       }
     );
   }
@@ -310,7 +310,7 @@ ReconnectOutcome LobbyManager::handle_reconnect(
             .message =
               proto::LobbyStatus{
                 .state = proto::LobbyState::Queued,
-                .position = position,
+                .position = *position,
               },
           },
         },
@@ -330,7 +330,7 @@ ReconnectOutcome LobbyManager::handle_reconnect(
             .message =
               proto::LobbyStatus{
                 .state = proto::LobbyState::Waiting,
-                .position = std::nullopt,
+                .position = 0,
               },
           },
         },
@@ -509,7 +509,7 @@ LobbyManager::handle_rematch(const std::shared_ptr<Connection> &client) {
         .recipient = client,
         .message = proto::LobbyStatus{
           .state = proto::LobbyState::RematchWait,
-          .position = std::nullopt,
+          .position = 0,
         },
       },
     };

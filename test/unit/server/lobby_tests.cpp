@@ -151,7 +151,7 @@ reconnect(const std::string &nick, const std::string &lobby = "demo") {
 proto::Message waiting() {
   return proto::LobbyStatus{
     .state = proto::LobbyState::Waiting,
-    .position = std::nullopt,
+    .position = 0,
   };
 }
 
@@ -165,7 +165,7 @@ proto::Message queued(unsigned position) {
 proto::Message promoted() {
   return proto::LobbyStatus{
     .state = proto::LobbyState::Promoted,
-    .position = std::nullopt,
+    .position = 0,
   };
 }
 
@@ -870,7 +870,7 @@ proto::Message game_over(hive::Player winner, proto::EndReason reason) {
 proto::Message rematch_wait() {
   return proto::LobbyStatus{
     .state = proto::LobbyState::RematchWait,
-    .position = std::nullopt,
+    .position = 0,
   };
 }
 

@@ -106,8 +106,8 @@ def check_player_limit(binary: str) -> None:
         second = Client(port)
         third = Client(port)
         try:
-            expect(first.login("alice", "one"), "HIVE LOBBY WAITING", "first login")
-            expect(second.login("bob", "two"), "HIVE LOBBY WAITING", "second login")
+            expect(first.login("alice", "one"), "HIVE LOBBY WAITING 0", "first login")
+            expect(second.login("bob", "two"), "HIVE LOBBY WAITING 0", "second login")
             expect(
                 third.login("carol", "three"),
                 "HIVE REJECT BAD_STATE",
@@ -117,7 +117,7 @@ def check_player_limit(binary: str) -> None:
             expect(first.leave(), "HIVE ACK", "first leave")
             expect(
                 third.login("carol", "three"),
-                "HIVE LOBBY WAITING",
+                "HIVE LOBBY WAITING 0",
                 "player limit released",
             )
         finally:
@@ -130,7 +130,7 @@ def check_lobby_limit(binary: str) -> None:
         first = Client(port)
         second = Client(port)
         try:
-            expect(first.login("alice", "one"), "HIVE LOBBY WAITING", "first lobby")
+            expect(first.login("alice", "one"), "HIVE LOBBY WAITING 0", "first lobby")
             expect(
                 second.login("bob", "two"),
                 "HIVE REJECT BAD_STATE",
@@ -140,7 +140,7 @@ def check_lobby_limit(binary: str) -> None:
             expect(first.leave(), "HIVE ACK", "first leave")
             expect(
                 second.login("bob", "two"),
-                "HIVE LOBBY WAITING",
+                "HIVE LOBBY WAITING 0",
                 "lobby limit released",
             )
         finally:
