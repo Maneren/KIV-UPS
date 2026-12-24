@@ -1,12 +1,11 @@
-#include <chrono>
 #include <memory>
 #include <mutex>
 #include <proto/message.hpp>
 #include <server/clock.hpp>
 #include <server/connection.hpp>
 #include <server/connection_registry.hpp>
-#include <server/log.hpp>
 #include <server/session.hpp>
+#include <spdlog/spdlog.h>
 #include <utility>
 #include <vector>
 
@@ -62,7 +61,7 @@ Deliveries ConnectionRegistry::due_pings(TimePoint now) {
   for (auto &[key, connection] : connections_) {
     if (!connection.pinged && now - connection.last_received >= IDLE_LIMIT) {
       connection.pinged = true;
-      log::debug("{} idle, sending PING", connection.client->name());
+      spdlog::debug("{} idle, sending PING", connection.client->name());
       out.push_back({.recipient = connection.client, .message = proto::Ping{}});
     }
   }
@@ -92,7 +91,7 @@ void ConnectionRegistry::acknowledge(const Connection &client) {
   state.ack_deadlines.pop_front();
   if (state.afk) {
     state.afk = false;
-    log::info("{} is no longer AFK", client.name());
+    spdlog::info("{} is no longer AFK", client.name());
   }
 }
 
@@ -117,7 +116,7 @@ ConnectionRegistry::check_and_mark_afk(TimePoint now) {
       connection.ack_deadlines.front() <= now && !connection.afk
     ) {
       connection.afk = true;
-      log::info(
+      spdlog::info(
         "{} is AFK: no ACK within {}s",
         connection.client->name(),
         ACK_TIMEOUT.count()
@@ -147,7 +146,7 @@ bool ConnectionRegistry::record_error(
   }
 
   const bool over_limit = errors.size() > MAX_ERRORS;
-  log::debug(
+  spdlog::debug(
     "{}: {} error(s) within {}s{}",
     client->name(),
     errors.size(),
@@ -161,7 +160,7 @@ void ConnectionRegistry::attach_session(
   const std::shared_ptr<Connection> &client, std::shared_ptr<Session> session
 ) {
   const std::scoped_lock lock(mutex_);
-  log::debug("{} attached to session '{}'", client->name(), session->nick);
+  spdlog::debug("{} attached to session '{}'", client->name(), session->nick);
   entry(client).session = std::move(session);
 }
 
@@ -182,7 +181,9 @@ void ConnectionRegistry::detach_session(const Connection &client) {
   const auto session = connection->second.session;
   connection->second.session.reset();
   if (session) {
-    log::debug("{} detached from session '{}'", client.name(), session->nick);
+    spdlog::debug(
+      "{} detached from session '{}'", client.name(), session->nick
+    );
   }
 }
 

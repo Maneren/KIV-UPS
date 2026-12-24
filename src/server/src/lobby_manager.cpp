@@ -8,12 +8,11 @@
 #include <mutex>
 #include <optional>
 #include <proto/message.hpp>
-#include <ranges>
 #include <server/clock.hpp>
 #include <server/connection.hpp>
 #include <server/lobby.hpp>
-#include <server/log.hpp>
 #include <server/session.hpp>
+#include <spdlog/spdlog.h>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -56,7 +55,7 @@ hive::Player opposite(hive::Player player) {
 ReconnectOutcome bad_reconnect(
   const std::shared_ptr<Connection> &client, std::string_view reason
 ) {
-  log::warn("{}: reconnect rejected: {}", client->name(), reason);
+  spdlog::warn("{}: reconnect rejected: {}", client->name(), reason);
   return {
     .deliveries = reject(client, proto::RejectCode::BadState),
     .superseded = {},
@@ -74,7 +73,7 @@ Deliveries LobbyManager::handle_login(
   const std::scoped_lock lock(mutex_);
 
   if (registry_.session_of(*client) || find_session(login.nick) != nullptr) {
-    log::warn(
+    spdlog::warn(
       "{}: login rejected for '{}': already joined", client->name(), login.nick
     );
     return reject(client, proto::RejectCode::BadState);
@@ -89,7 +88,7 @@ Deliveries LobbyManager::handle_login(
     session_count() >= player_count_limit_ ||
     (existing == lobbies_.end() && lobbies_.size() >= lobby_count_limit_)
   ) {
-    log::warn(
+    spdlog::warn(
       "{}: login to '{}' rejected: server full ({} players, {} lobbies)",
       client->name(),
       login.lobby,
@@ -124,7 +123,7 @@ Deliveries LobbyManager::open_lobby(
   session->color = hive::Player::White;
   lobby.add(session);
 
-  log::info("{} opened lobby '{}'", session->nick, name);
+  spdlog::info("{} opened lobby '{}'", session->nick, name);
   return {
     {
       .recipient = client,
@@ -145,7 +144,7 @@ Deliveries LobbyManager::join_lobby(
 
   const auto &host = *lobby.members().front();
   const auto &guest = *lobby.members().back();
-  log::info(
+  spdlog::info(
     "Game started in lobby '{}': {} vs {}",
     session->lobby,
     host.nick,
@@ -168,7 +167,7 @@ Deliveries LobbyManager::enqueue_lobby(
 ) {
   lobby.enqueue(session);
   const auto position = lobby.queue_size();
-  log::info(
+  spdlog::info(
     "{} queued in lobby '{}' at position {}",
     session->nick,
     session->lobby,
@@ -195,7 +194,9 @@ Deliveries LobbyManager::fill_seats(Lobby &lobby, std::string_view name) {
     promoted->color = lobby.empty() ? hive::Player::White
                                     : opposite(lobby.members().front()->color);
     lobby.add(promoted);
-    log::info("{} promoted from the queue in lobby '{}'", promoted->nick, name);
+    spdlog::info(
+      "{} promoted from the queue in lobby '{}'", promoted->nick, name
+    );
     deliver_to(
       out,
       *promoted,
@@ -208,7 +209,7 @@ Deliveries LobbyManager::fill_seats(Lobby &lobby, std::string_view name) {
 
   if (!lobby.in_game() && lobby.is_full()) {
     lobby.start(make_game_());
-    log::info("Game started in lobby '{}' from the queue", name);
+    spdlog::info("Game started in lobby '{}' from the queue", name);
     for (const auto &member : lobby.members()) {
       const auto *opponent = lobby.find_opponent(member.get());
       deliver_to(
@@ -283,7 +284,7 @@ ReconnectOutcome LobbyManager::handle_reconnect(
     }
     superseded = session->client;
     registry_.detach_session(*superseded);
-    log::warn(
+    spdlog::warn(
       "Connection for '{}' taken over by {}", session->nick, client->name()
     );
   }
@@ -295,7 +296,7 @@ ReconnectOutcome LobbyManager::handle_reconnect(
 
   const auto &lobby = lobby_it->second;
   if (const auto position = lobby.queue_position(session.get())) {
-    log::info(
+    spdlog::info(
       "{} reconnected to the queue in lobby '{}' at position {}",
       session->nick,
       lobby_it->first,
@@ -318,7 +319,7 @@ ReconnectOutcome LobbyManager::handle_reconnect(
   }
 
   if (!lobby.in_game()) {
-    log::info(
+    spdlog::info(
       "{} reconnected to waiting lobby '{}'", session->nick, lobby_it->first
     );
     return {
@@ -337,12 +338,12 @@ ReconnectOutcome LobbyManager::handle_reconnect(
     };
   }
 
-  log::info("{} reconnected to lobby '{}'", session->nick, lobby_it->first);
+  spdlog::info("{} reconnected to lobby '{}'", session->nick, lobby_it->first);
 
   Deliveries out;
   if (was_disconnected && !lobby.game().is_over()) {
     if (const auto *opponent = lobby.find_opponent(session.get())) {
-      log::info(
+      spdlog::info(
         "Notifying {} that {} is back in lobby '{}'",
         opponent->nick,
         session->nick,
@@ -386,13 +387,13 @@ Deliveries LobbyManager::play(
 
   const auto session = registry_.session_of(*client);
   if (!session) {
-    log::warn("{}: move rejected: no session", client->name());
+    spdlog::warn("{}: move rejected: no session", client->name());
     return reject(client, proto::RejectCode::BadState);
   }
 
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end() || !lobby_it->second.in_game()) {
-    log::warn(
+    spdlog::warn(
       "{}: move rejected in lobby '{}': no active game",
       session->nick,
       session->lobby
@@ -403,7 +404,7 @@ Deliveries LobbyManager::play(
   auto &lobby = lobby_it->second;
   const auto *sender = lobby.find(session.get());
   if (sender == nullptr || lobby.game().is_over()) {
-    log::warn(
+    spdlog::warn(
       "{}: move rejected in lobby '{}': game is not running",
       session->nick,
       lobby_it->first
@@ -412,7 +413,7 @@ Deliveries LobbyManager::play(
   }
 
   if (sender->color != lobby.game().current_player()) {
-    log::warn(
+    spdlog::warn(
       "{}: move rejected in lobby '{}': not their turn",
       session->nick,
       lobby_it->first
@@ -421,7 +422,7 @@ Deliveries LobbyManager::play(
   }
 
   if (!lobby.game().submit(move)) {
-    log::warn(
+    spdlog::warn(
       "{}: illegal move rejected in lobby '{}'", session->nick, lobby_it->first
     );
     return reject(client, proto::RejectCode::IllegalMove);
@@ -438,7 +439,7 @@ Deliveries LobbyManager::play(
   }
 
   if (const auto winner = lobby.game().winner()) {
-    log::info(
+    spdlog::info(
       "Game in lobby '{}' over: {} wins by surround", lobby_it->first, *winner
     );
     append(
@@ -460,13 +461,13 @@ LobbyManager::handle_rematch(const std::shared_ptr<Connection> &client) {
 
   const auto session = registry_.session_of(*client);
   if (!session) {
-    log::warn("{}: rematch rejected: no session", client->name());
+    spdlog::warn("{}: rematch rejected: no session", client->name());
     return reject(client, proto::RejectCode::BadState);
   }
 
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end()) {
-    log::warn(
+    spdlog::warn(
       "{}: rematch rejected: lobby '{}' does not exist",
       session->nick,
       session->lobby
@@ -479,7 +480,7 @@ LobbyManager::handle_rematch(const std::shared_ptr<Connection> &client) {
     lobby.find(session.get()) == nullptr || !lobby.in_game() ||
     !lobby.game().is_over()
   ) {
-    log::warn(
+    spdlog::warn(
       "{}: rematch rejected in lobby '{}': no finished game",
       session->nick,
       lobby_it->first
@@ -493,14 +494,14 @@ LobbyManager::handle_rematch(const std::shared_ptr<Connection> &client) {
   }
 
   if (!lobby.vote_rematch(session.get())) {
-    log::warn(
+    spdlog::warn(
       "{}: rematch vote failed in lobby '{}'", session->nick, lobby_it->first
     );
     return reject(client, proto::RejectCode::BadState);
   }
 
   if (!lobby.all_voted_rematch()) {
-    log::info(
+    spdlog::info(
       "{} voted for a rematch in lobby '{}'", session->nick, lobby_it->first
     );
     return {
@@ -515,7 +516,7 @@ LobbyManager::handle_rematch(const std::shared_ptr<Connection> &client) {
   }
 
   lobby.start(make_game_());
-  log::info("Rematch started in lobby '{}'", lobby_it->first);
+  spdlog::info("Rematch started in lobby '{}'", lobby_it->first);
 
   Deliveries out;
   out.reserve(lobby.size());
@@ -539,13 +540,13 @@ LobbyManager::handle_forfeit(const std::shared_ptr<Connection> &client) {
 
   const auto session = registry_.session_of(*client);
   if (!session) {
-    log::warn("{}: forfeit rejected: no session", client->name());
+    spdlog::warn("{}: forfeit rejected: no session", client->name());
     return reject(client, proto::RejectCode::BadState);
   }
 
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end()) {
-    log::warn(
+    spdlog::warn(
       "{}: forfeit rejected: lobby '{}' does not exist",
       session->nick,
       session->lobby
@@ -558,7 +559,7 @@ LobbyManager::handle_forfeit(const std::shared_ptr<Connection> &client) {
     lobby.find(session.get()) == nullptr || !lobby.in_game() ||
     lobby.game().is_over()
   ) {
-    log::warn(
+    spdlog::warn(
       "{}: forfeit rejected in lobby '{}': no active game",
       session->nick,
       lobby_it->first
@@ -568,7 +569,7 @@ LobbyManager::handle_forfeit(const std::shared_ptr<Connection> &client) {
 
   const auto *opponent = lobby.find_opponent(session.get());
   if (opponent == nullptr) {
-    log::warn(
+    spdlog::warn(
       "{}: forfeit rejected in lobby '{}': no opponent",
       session->nick,
       lobby_it->first
@@ -577,7 +578,7 @@ LobbyManager::handle_forfeit(const std::shared_ptr<Connection> &client) {
   }
 
   lobby.game().set_result(win_result(opponent->color));
-  log::info(
+  spdlog::info(
     "Game in lobby '{}' forfeited: {} wins", lobby_it->first, opponent->nick
   );
 
@@ -606,14 +607,14 @@ Deliveries LobbyManager::handle_disconnect(
 
   const auto session = registry_.session_of(*client);
   if (!session) {
-    log::debug("{}: disconnected without a session", client->name());
+    spdlog::debug("{}: disconnected without a session", client->name());
     return {};
   }
 
   registry_.detach_session(*client);
 
   if (!session->client || session->client.get() != client.get()) {
-    log::debug(
+    spdlog::debug(
       "{}: stale connection for '{}' disconnected",
       client->name(),
       session->nick
@@ -623,7 +624,7 @@ Deliveries LobbyManager::handle_disconnect(
 
   session->client.reset();
   session->disconnected_since = now;
-  log::info(
+  spdlog::info(
     "{} disconnected; holding session for {}s",
     session->nick,
     RECONNECT_GRACE.count()
@@ -631,7 +632,7 @@ Deliveries LobbyManager::handle_disconnect(
 
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end()) {
-    log::debug(
+    spdlog::debug(
       "{}: lobby '{}' vanished during disconnect", session->nick, session->lobby
     );
     return {};
@@ -639,7 +640,7 @@ Deliveries LobbyManager::handle_disconnect(
 
   auto &lobby = lobby_it->second;
   if (!lobby.in_game() || lobby.game().is_over()) {
-    log::debug(
+    spdlog::debug(
       "{}: disconnected outside an active game in lobby '{}'",
       session->nick,
       lobby_it->first
@@ -649,7 +650,7 @@ Deliveries LobbyManager::handle_disconnect(
 
   const auto *opponent = lobby.find_opponent(session.get());
   if (opponent == nullptr) {
-    log::debug(
+    spdlog::debug(
       "{}: disconnected with no opponent in lobby '{}'",
       session->nick,
       lobby_it->first
@@ -657,7 +658,7 @@ Deliveries LobbyManager::handle_disconnect(
     return {};
   }
 
-  log::info(
+  spdlog::info(
     "Notifying {} that {} is away in lobby '{}'",
     opponent->nick,
     session->nick,
@@ -695,7 +696,7 @@ Deliveries LobbyManager::expire_disconnected(TimePoint now) {
   for (const auto &session : expired) {
     const auto lobby_it = lobbies_.find(session->lobby);
     if (lobby_it == lobbies_.end()) {
-      log::debug(
+      spdlog::debug(
         "Expired session '{}' has no lobby '{}'", session->nick, session->lobby
       );
       continue;
@@ -703,7 +704,7 @@ Deliveries LobbyManager::expire_disconnected(TimePoint now) {
 
     auto &lobby = lobby_it->second;
     if (lobby.find_queued(session.get()) != nullptr) {
-      log::info(
+      spdlog::info(
         "Session for '{}' expired in the queue of lobby '{}'",
         session->nick,
         lobby_it->first
@@ -714,7 +715,7 @@ Deliveries LobbyManager::expire_disconnected(TimePoint now) {
     }
 
     if (lobby.find(session.get()) == nullptr) {
-      log::debug(
+      spdlog::debug(
         "Expired session '{}' is no longer in lobby '{}'",
         session->nick,
         lobby_it->first
@@ -723,7 +724,7 @@ Deliveries LobbyManager::expire_disconnected(TimePoint now) {
     }
 
     if (!lobby.in_game()) {
-      log::info(
+      spdlog::info(
         "Session for '{}' expired in waiting lobby '{}'",
         session->nick,
         lobby_it->first
@@ -732,7 +733,7 @@ Deliveries LobbyManager::expire_disconnected(TimePoint now) {
       continue;
     }
 
-    log::info("Session for '{}' expired; forfeiting", session->nick);
+    spdlog::info("Session for '{}' expired; forfeiting", session->nick);
     append(out, abandon(*session, lobby_it));
   }
   return out;
@@ -757,7 +758,7 @@ LobbyManager::handle_list(const std::shared_ptr<Connection> &client) {
     }
   }
 
-  log::debug(
+  spdlog::debug(
     "{} requested lobby list: {} listed", client->name(), entries.size()
   );
   std::ranges::sort(entries, {}, &proto::LobbyEntry::name);
@@ -772,7 +773,7 @@ LobbyManager::handle_list(const std::shared_ptr<Connection> &client) {
 Deliveries LobbyManager::leave(const Connection &client) {
   const auto session = registry_.session_of(client);
   if (!session) {
-    log::debug("{}: leave ignored without a session", client.name());
+    spdlog::debug("{}: leave ignored without a session", client.name());
     return {};
   }
 
@@ -780,7 +781,7 @@ Deliveries LobbyManager::leave(const Connection &client) {
 
   const auto lobby_it = lobbies_.find(session->lobby);
   if (lobby_it == lobbies_.end()) {
-    log::warn(
+    spdlog::warn(
       "{}: leave from missing lobby '{}'", session->nick, session->lobby
     );
     return {};
@@ -788,7 +789,7 @@ Deliveries LobbyManager::leave(const Connection &client) {
 
   auto &lobby = lobby_it->second;
   if (lobby.find_queued(session.get()) != nullptr) {
-    log::info(
+    spdlog::info(
       "{} left the queue in lobby '{}'", session->nick, lobby_it->first
     );
     lobby.dequeue(session.get());
@@ -800,7 +801,7 @@ Deliveries LobbyManager::leave(const Connection &client) {
   }
 
   if (!lobby.in_game()) {
-    log::info("{} left lobby '{}'", session->nick, lobby_it->first);
+    spdlog::info("{} left lobby '{}'", session->nick, lobby_it->first);
     return remove_waiting(*session, lobby_it);
   }
 
@@ -809,7 +810,7 @@ Deliveries LobbyManager::leave(const Connection &client) {
   }
 
   // Leaving a finished game: the survivor returns to waiting for a new player.
-  log::info("{} left finished lobby '{}'", session->nick, lobby_it->first);
+  spdlog::info("{} left finished lobby '{}'", session->nick, lobby_it->first);
   lobby.remove(session.get());
   if (lobby.empty()) {
     return close_lobby(lobby_it);
@@ -835,7 +836,7 @@ LobbyManager::abandon(const Session &session, LobbyMap::iterator lobby_it) {
   }
 
   lobby.game().set_result(win_result(opponent->color));
-  log::info(
+  spdlog::info(
     "Game in lobby '{}' abandoned: {} wins by disconnect",
     lobby_it->first,
     opponent->nick
@@ -863,7 +864,7 @@ Deliveries LobbyManager::enter_waiting_or_queue(const Session &session) {
   }
 
   lobby.reopen_for_waiting();
-  log::info(
+  spdlog::info(
     "{} is waiting for an opponent in '{}'", session.nick, lobby_it->first
   );
   return fill_seats(lobby, lobby_it->first);
@@ -876,7 +877,7 @@ Deliveries LobbyManager::remove_waiting(
   lobby.remove(&session);
 
   if (!lobby.empty()) {
-    log::debug(
+    spdlog::debug(
       "Removed '{}' from waiting lobby '{}' with {} member(s) left",
       session.nick,
       lobby_it->first,
@@ -889,7 +890,7 @@ Deliveries LobbyManager::remove_waiting(
     return fill_seats(lobby, lobby_it->first);
   }
 
-  log::debug("Lobby '{}' is empty, removing it", lobby_it->first);
+  spdlog::debug("Lobby '{}' is empty, removing it", lobby_it->first);
   lobbies_.erase(lobby_it);
   return {};
 }
@@ -897,7 +898,7 @@ Deliveries LobbyManager::remove_waiting(
 Deliveries LobbyManager::close_lobby(LobbyMap::iterator lobby_it) {
   auto &lobby = lobby_it->second;
   if (!lobby.queue_empty()) {
-    log::info("Lobby '{}' is empty; promoting the queue", lobby_it->first);
+    spdlog::info("Lobby '{}' is empty; promoting the queue", lobby_it->first);
     lobby.reopen_for_waiting();
     return fill_seats(lobby, lobby_it->first);
   }
@@ -907,7 +908,7 @@ Deliveries LobbyManager::close_lobby(LobbyMap::iterator lobby_it) {
       registry_.detach_session(*member->client);
     }
   }
-  log::info("Closing empty lobby '{}'", lobby_it->first);
+  spdlog::info("Closing empty lobby '{}'", lobby_it->first);
   lobbies_.erase(lobby_it);
   return {};
 }

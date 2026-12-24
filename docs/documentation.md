@@ -141,7 +141,8 @@ Source: [`assets/hive_session_error_handling.mmd`](assets/hive_session_error_han
 | -------------------------------------------------- | ------- | ------------------------------ |
 | C++ standard library                               | C++23   | All modules                    |
 | POSIX sockets                                      | system  | `net`                          |
-| [spdlog](https://github.com/gabime/spdlog)         | v1.17.0 | Server logging                 |
+| [spdlog](https://github.com/gabime/spdlog)         | v1.17.0 | Server logging (std::format)   |
+| [CLI11](https://github.com/CLIUtils/CLI11)         | v2.7.2  | Command-line parsing           |
 | [GoogleTest](https://github.com/google/googletest) | v1.18.0 | C++ unit tests                 |
 | [nanobind](https://github.com/wjakob/nanobind)     | v3.1.0  | `hive_native` Python extension |
 

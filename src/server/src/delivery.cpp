@@ -4,6 +4,7 @@
 #include <server/connection_registry.hpp>
 #include <server/delivery.hpp>
 #include <server/log.hpp>
+#include <spdlog/spdlog.h>
 #include <utils/serde.hpp>
 
 namespace server {
@@ -14,16 +15,14 @@ void deliver(
   const auto now = Clock::now();
   for (const auto &[recipient, message] : deliveries) {
     const auto frame = serde::serialize(message);
-    log::debug(
-      "-> {}: {}", recipient->name(), log::printable(log::wire_line(frame))
-    );
+    spdlog::debug("-> {}: {}", recipient->name(), log::printable(frame));
 
     if (proto::requires_ack(message)) {
       connections.expect(recipient, now);
     }
 
     if (const auto sent = recipient->send(frame); !sent) {
-      log::warn("Failed to send to {}: {}", recipient->name(), sent.error());
+      spdlog::warn("Failed to send to {}: {}", recipient->name(), sent.error());
       connections.forget_acks(*recipient);
       recipient->close();
     }

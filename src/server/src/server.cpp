@@ -17,6 +17,7 @@
 #include <server/log.hpp>
 #include <server/server.hpp>
 #include <server/socket_connection.hpp>
+#include <spdlog/spdlog.h>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -69,7 +70,7 @@ Deliveries dispatch(
       return lobbies.handle_list(client);
     },
     [&](const auto &) -> Deliveries {
-      log::warn("{}: unsupported client message rejected", client->name());
+      spdlog::warn("{}: unsupported client message rejected", client->name());
       return {
         {
           .recipient = client,
@@ -86,7 +87,7 @@ Server::Server(net::TcpListener listener) : listener_(std::move(listener)) {}
 
 Server::~Server() {
   try {
-    log::info("Shutting down server");
+    spdlog::info("Shutting down server");
     for (const auto &client : lobbies_.registry().clients()) {
       client->close();
     }
@@ -112,7 +113,7 @@ void Server::reap_workers() {
     return true;
   });
   if (counter > 0) {
-    log::debug("Reaped {} workers", counter);
+    spdlog::debug("Reaped {} workers", counter);
   }
 }
 
@@ -127,11 +128,11 @@ void Server::watchdog(const std::stop_token &stop) {
     }
 
     for (const auto &client : connections.check_and_mark_afk(now)) {
-      log::warn("Disconnecting {}: missing ACK", client->name());
+      spdlog::warn("Disconnecting {}: missing ACK", client->name());
       try {
         client->close();
       } catch (const std::exception &e) {
-        log::warn("Failed to close {}: {}", client->name(), e.what());
+        spdlog::warn("Failed to close {}: {}", client->name(), e.what());
       }
     }
 
@@ -142,7 +143,7 @@ void Server::watchdog(const std::stop_token &stop) {
 }
 
 void Server::accept_loop() {
-  log::info("Accepting connections");
+  spdlog::info("Accepting connections");
   for (auto connection : listener_.incoming()) {
     if (!connection) {
       const auto &error = connection.error();
@@ -151,10 +152,10 @@ void Server::accept_loop() {
         error.kind() == net::error::ErrorKind::ConnectionAborted ||
         error.kind() == net::error::ErrorKind::WouldBlock
       ) {
-        log::warn("Transient accept failure: {}", error);
+        spdlog::warn("Transient accept failure: {}", error);
         continue;
       }
-      log::error("Failed to accept connection: {}", error);
+      spdlog::error("Failed to accept connection: {}", error);
       break;
     }
 
@@ -165,9 +166,9 @@ void Server::accept_loop() {
         try {
           handle_client(std::move(stream), address);
         } catch (const std::exception &e) {
-          log::error("Error handling client {}: {}", address, e.what());
+          spdlog::error("Error handling client {}: {}", address, e.what());
         } catch (...) {
-          log::error("Unknown error handling client {}", address);
+          spdlog::error("Unknown error handling client {}", address);
         }
         done->store(true);
       }
@@ -192,28 +193,28 @@ void Server::handle_client(
     std::move(stream), address
   );
 
-  log::info("Accepted connection from {}", address);
+  spdlog::info("Accepted connection from {}", address);
   lobbies_.registry().connect(connection);
 
   try {
     serve(connection);
   } catch (const std::exception &e) {
-    log::error("Error while handling {}: {}", connection->name(), e.what());
+    spdlog::error("Error while handling {}: {}", connection->name(), e.what());
   } catch (...) {
-    log::error("Unknown error while handling {}", connection->name());
+    spdlog::error("Unknown error while handling {}", connection->name());
   }
 
-  log::debug("EOF from {}", address);
+  spdlog::debug("EOF from {}", address);
   deliver(lobbies_.registry(), lobbies_.handle_disconnect(connection));
   lobbies_.registry().remove(*connection);
-  log::info("Connection closed from {}", address);
+  spdlog::info("Connection closed from {}", address);
 }
 
 void Server::serve(const std::shared_ptr<Connection> &connection) {
   const auto on_message =
     [&](std::string_view raw, const proto::Message &message) {
       lobbies_.registry().touch(*connection);
-      log::debug("<- {}: {}", connection->name(), log::printable(raw));
+      spdlog::debug("<- {}: {}", connection->name(), log::printable(raw));
       deliver(
         lobbies_.registry(),
         dispatch(lobbies_, lobbies_.registry(), connection, message)
@@ -233,7 +234,7 @@ void Server::serve(const std::shared_ptr<Connection> &connection) {
       }
     );
     if (lobbies_.registry().record_error(connection)) {
-      log::warn(
+      spdlog::warn(
         "{}: too many erroneous messages, disconnecting", connection->name()
       );
       connection->close();
@@ -245,7 +246,7 @@ void Server::serve(const std::shared_ptr<Connection> &connection) {
   for (const auto frame : connection->frames(proto::MAX_MESSAGE_SIZE)) {
     if (!frame) {
       if (frame.error() == InvalidFrame::TooLong) {
-        log::warn("{}: too long line, rejecting", connection->name());
+        spdlog::warn("{}: too long line, rejecting", connection->name());
         if (on_error()) {
           break;
         }
@@ -262,7 +263,7 @@ void Server::serve(const std::shared_ptr<Connection> &connection) {
     if (auto message = serde::deserialize<proto::Message>(wire)) {
       on_message(*frame, *message);
     } else {
-      log::warn("{}: malformed input, rejecting", connection->name());
+      spdlog::warn("{}: malformed input, rejecting", connection->name());
       if (on_error()) {
         break;
       }

@@ -5,7 +5,6 @@
 #include <net/listener.hpp>
 #include <net/socket_addr.hpp>
 #include <optional>
-#include <server/log.hpp>
 #include <server/server.hpp>
 #include <spdlog/spdlog.h>
 #include <string>
@@ -30,25 +29,25 @@ int run(const int argc, const char *const *argv) {
     app.exit(e);
     return EXIT_SUCCESS;
   } catch (const CLI::ParseError &e) {
-    server::log::error("Invalid arguments: {}", e.what());
+    spdlog::error("Invalid arguments: {}", e.what());
     return EXIT_FAILURE;
   }
 
   const auto address = net::SocketAddr::from_string(addr_str);
 
   if (!address) {
-    server::log::error("Invalid address: {}", addr_str);
+    spdlog::error("Invalid address: {}", addr_str);
     return EXIT_FAILURE;
   }
 
   auto listener = net::TcpListener::bind(*address);
 
   if (!listener) {
-    server::log::error("Failed to bind to {}: {}", addr_str, listener.error());
+    spdlog::error("Failed to bind to {}: {}", addr_str, listener.error());
     return EXIT_FAILURE;
   }
 
-  server::log::info("Listening on {}", *address);
+  spdlog::info("Listening on {}", *address);
 
   server::Server server{std::move(*listener)};
 
@@ -56,12 +55,12 @@ int run(const int argc, const char *const *argv) {
 
   if (max_players) {
     lobbies.set_player_count_limit(*max_players);
-    server::log::info("Max players: {}", *max_players);
+    spdlog::info("Max players: {}", *max_players);
   }
 
   if (max_lobbies) {
     lobbies.set_lobby_count_limit(*max_lobbies);
-    server::log::info("Max lobbies: {}", *max_lobbies);
+    spdlog::info("Max lobbies: {}", *max_lobbies);
   }
 
   server.run();
@@ -82,7 +81,7 @@ int main(const int argc, const char *const *argv) {
   try {
     return run(argc, argv);
   } catch (const std::exception &e) {
-    server::log::critical("Unexpected error: {}", e.what());
+    spdlog::critical("Unexpected error: {}", e.what());
     return EXIT_FAILURE;
   }
 }

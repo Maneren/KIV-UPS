@@ -11,9 +11,9 @@
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
 #include <server/connection.hpp>
-#include <server/log.hpp>
 #include <server/socket_connection.hpp>
 #include <span>
+#include <spdlog/spdlog.h>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -37,7 +37,7 @@ SocketConnection::SocketConnection(
 )
     : stream_(std::move(stream)), name_(std::format("{}", address)) {
   if (const auto set = stream_.set_write_timeout(WRITE_TIMEOUT); !set) {
-    log::warn("Failed to set write timeout for {}: {}", name_, set.error());
+    spdlog::warn("Failed to set write timeout for {}: {}", name_, set.error());
   }
   writer_ = std::jthread([this](const std::stop_token &stop) {
     writer_loop(stop);
@@ -106,7 +106,7 @@ void SocketConnection::close() {
 
   const auto result = stream_.shutdown(net::Shutdown::Both);
   if (!result) {
-    log::debug("Failed to close {}: {}", name_, result.error());
+    spdlog::debug("Failed to close {}: {}", name_, result.error());
   }
 }
 
@@ -133,7 +133,7 @@ void SocketConnection::writer_loop(const std::stop_token &stop) {
     const auto sent = stream_.send_all(std::as_bytes(chars), MSG_NOSIGNAL);
 
     if (!sent) {
-      log::warn("Failed to send to {}: {}", name_, sent.error());
+      spdlog::warn("Failed to send to {}: {}", name_, sent.error());
       close();
       return;
     }
