@@ -21,6 +21,13 @@ void expect_invalid(std::string_view frame) {
   EXPECT_FALSE(serde::deserialize<proto::Message>(frame).has_value()) << frame;
 }
 
+template <typename T> void expect_value_round_trip(const T &value) {
+  const auto wire = serde::serialize(value);
+  const auto decoded = serde::deserialize_full<T>(std::string_view{wire});
+  ASSERT_TRUE(decoded.has_value()) << wire;
+  EXPECT_EQ(*decoded, value);
+}
+
 } // namespace
 
 TEST(ProtoTest, LoginWireFormat) {
@@ -296,6 +303,120 @@ TEST(ProtoTest, InvalidFramesRejected) {
   expect_invalid("HIVEACK\n");
   expect_invalid("\n");
   expect_invalid("HIVE ACK\r\n");
+}
+
+TEST(ProtoTest, InvalidNestedSeparatorsRejected) {
+  expect_invalid("HIVE START  W 03bob\n");
+  expect_invalid("HIVE LOBBIES 1  08my-lobby 3\n");
+  expect_invalid("HIVE LOBBIES 1 08my-lobby  3\n");
+  expect_invalid("HIVE PLACE 0  0 Q\n");
+  expect_invalid("HIVE RESUME W 03bob B ONGOING 0 0 1 0 0 1 Q  W\n");
+  expect_invalid("HIVE LOGIN 11alice huang  08my-lobby\n");
+}
+
+TEST(ProtoTest, DirectValueWireFormat) {
+  const auto check = [](const auto &value, std::string_view wire) {
+    EXPECT_EQ(serde::serialize(value), wire);
+    expect_value_round_trip(value);
+  };
+
+  check(hive::TilePointer{.p = 0, .q = 1}, "0 1");
+  check(
+    hive::Piece{.kind = hive::PieceKind::Queen, .owner = hive::Player::White},
+    "Q W"
+  );
+  check(
+    proto::Login{.nick = "alice huang", .lobby = "my-lobby"},
+    "LOGIN 11alice huang 08my-lobby"
+  );
+  check(
+    proto::Reconnect{.nick = "alice huang", .lobby = "my-lobby"},
+    "RECONNECT 11alice huang 08my-lobby"
+  );
+  check(
+    proto::Place{.pos = {.p = 0, .q = 0}, .piece = hive::PieceKind::Queen},
+    "PLACE 0 0 Q"
+  );
+  check(
+    proto::Move{
+      .from = {.p = 0, .q = 1},
+      .to = {.p = 1, .q = 0},
+      .piece = hive::PieceKind::Grasshopper,
+    },
+    "MOVE 0 1 1 0 G"
+  );
+  check(
+    proto::Reject{.code = proto::RejectCode::NotYourTurn},
+    "REJECT NOT_YOUR_TURN"
+  );
+  check(
+    proto::GameStart{.color = hive::Player::White, .opponent = "bob"},
+    "START W 03bob"
+  );
+  check(
+    proto::GameOver{
+      .winner = hive::Player::White, .reason = proto::EndReason::Surround
+    },
+    "OVER W SURROUND"
+  );
+  check(
+    proto::Stack{
+      .pos = {.p = 0, .q = 0},
+      .pieces = {hive::Piece{
+        .kind = hive::PieceKind::Queen, .owner = hive::Player::White
+      }},
+    },
+    "0 0 1 Q W"
+  );
+  check(
+    proto::Resume{
+      .color = hive::Player::White,
+      .opponent = "bob",
+      .current = hive::Player::Black,
+      .result = hive::GameResult::Ongoing,
+      .white_turns = 1,
+      .black_turns = 0,
+      .stacks = {},
+    },
+    "RESUME W 03bob B ONGOING 1 0 0"
+  );
+  check(
+    proto::LobbyStatus{.state = proto::LobbyState::Queued, .position = 2},
+    "LOBBY QUEUED 2"
+  );
+  check(
+    proto::OpponentStatus{.state = proto::OpponentState::Away}, "OPPONENT AWAY"
+  );
+  check(proto::LobbyEntry{.name = "my-lobby", .occupants = 3}, "08my-lobby 3");
+  check(
+    proto::LobbyList{
+      .entries = {proto::LobbyEntry{.name = "my-lobby", .occupants = 3}},
+    },
+    "LOBBIES 1 08my-lobby 3"
+  );
+  check(proto::RematchVote{}, "REMATCH");
+  check(proto::Leave{}, "LEAVE");
+  check(proto::ListLobbies{}, "LIST");
+  check(proto::Forfeit{}, "FORFEIT");
+  check(proto::Ack{}, "ACK");
+  check(proto::Ping{}, "PING");
+}
+
+TEST(ProtoTest, DirectValueRejectsTrailingGarbage) {
+  EXPECT_FALSE(
+    serde::deserialize_full<proto::Login>(
+      std::string_view{"LOGIN 11alice huang 08my-lobby extra"}
+    )
+      .has_value()
+  );
+  EXPECT_FALSE(
+    serde::deserialize_full<proto::Stack>(std::string_view{"0 0 0 extra"})
+      .has_value()
+  );
+  EXPECT_FALSE(
+    serde::deserialize_full<proto::Ack>(std::string_view{"ACK extra"})
+      .has_value()
+  );
 }
 
 TEST(ProtoTest, InvalidCoordinatesRejected) {
