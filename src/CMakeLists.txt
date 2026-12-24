@@ -1,6 +1,6 @@
 set(_libs hive utils)
 if(NOT (WIN32 OR MSYS))
-    list(APPEND _libs cli net proto server)
+    list(APPEND _libs net proto server)
 endif()
 foreach(_lib IN LISTS _libs)
     add_subdirectory(${_lib})

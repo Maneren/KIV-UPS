@@ -1,16 +1,18 @@
+#include <CLI/CLI.hpp>
 #include <algorithm>
-#include <cli/cli.hpp>
 #include <cstddef>
 #include <exception>
 #include <format>
 #include <iostream>
 #include <net/line_reader.hpp>
 #include <net/stream.hpp>
+#include <optional>
 #include <print>
 #include <ranges>
 #include <span>
 #include <string>
 #include <utils/parse.hpp>
+#include <vector>
 
 constexpr auto ECHO_PORT = 2001;
 constexpr auto REVERSE_PORT = 2002;
@@ -26,29 +28,27 @@ void send_line(const net::TcpStream &stream, std::string text) {
 int test_calculate(
   const std::string &address, int argc, const char *const *argv
 ) {
-  const auto args = cli::Parser().option("o", "operation").parse(argc, argv);
-  if (!args) {
-    std::println("Failed to parse arguments: {}", args.error().what());
+  CLI::App app;
+  std::optional<std::string> operation;
+  std::vector<std::string> numbers;
+
+  app.add_option("-o,--operation", operation);
+  app.add_option("numbers", numbers)->expected(2);
+
+  try {
+    app.parse(argc, argv);
+  } catch (const CLI::ParseError &e) {
+    std::println("Failed to parse arguments: {}", e.what());
     return 1;
   }
 
-  const auto operation = args->get_value("operation");
   if (!operation) {
     std::println("Missing operation");
     return 1;
   }
 
-  if (args->positional().size() != 2) {
-    std::println(
-      std::cerr,
-      "Expected 2 positional arguments, got {}",
-      args->positional().size()
-    );
-    return 1;
-  }
-
-  const auto a = utils::parse_number<long>(args->positional()[0]);
-  const auto b = utils::parse_number<long>(args->positional()[1]);
+  const auto a = utils::parse_number<long>(numbers[0]);
+  const auto b = utils::parse_number<long>(numbers[1]);
 
   if (!a.has_value() || !b.has_value()) {
     std::println("Invalid number");

@@ -12,7 +12,6 @@ with the raylib graphics library.
 | `src/net`                            | TCP sockets and streams              |
 | `src/proto`                          | message types and serialization      |
 | `src/server`                         | server, connections, and lobbies     |
-| `src/cli`                            | CLI option parser                    |
 | `src/utils`                          | small helpers                        |
 | `apps/hive_server`                   | server executable                    |
 | `apps/hive_client`                   | Python GUI client                    |

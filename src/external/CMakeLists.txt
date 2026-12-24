@@ -19,13 +19,20 @@ FetchContent_Declare(
     FIND_PACKAGE_ARGS GLOBAL
 )
 FetchContent_Declare(
+    CLI11
+    GIT_REPOSITORY https://github.com/CLIUtils/CLI11
+    GIT_TAG v2.7.2
+    GIT_SHALLOW ON
+    FIND_PACKAGE_ARGS GLOBAL
+)
+FetchContent_Declare(
     nanobind
     GIT_REPOSITORY https://github.com/wjakob/nanobind
     GIT_TAG v3.1.0
     GIT_SHALLOW ON
     FIND_PACKAGE_ARGS GLOBAL
 )
-FetchContent_MakeAvailable(GTest spdlog)
+FetchContent_MakeAvailable(GTest spdlog CLI11)
 if(BUILD_PYTHON)
     FetchContent_MakeAvailable(nanobind)
 endif()

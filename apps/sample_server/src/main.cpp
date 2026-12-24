@@ -62,7 +62,9 @@ void handle_client(net::TcpStream stream, net::SocketAddr address) {
   const auto answer_text = strip_cr(*line);
   const auto answer = utils::parse_number<unsigned>(answer_text);
   if (!answer) {
-    std::println("Client {}: expected a number, got \"{}\"", address, answer_text);
+    std::println(
+      "Client {}: expected a number, got \"{}\"", address, answer_text
+    );
     send_error(stream);
     return;
   }
