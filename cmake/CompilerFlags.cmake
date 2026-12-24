@@ -79,33 +79,42 @@ else()
     cxx_flags(FORTIFY_FLAGS FORTIFY -D_FORTIFY_SOURCE=3)
 endif()
 
-add_compile_options(${CXX_WARNING_FLAGS})
-if(WERROR)
-    add_compile_options(${CXX_WERROR_FLAGS})
-endif()
-add_compile_options(
-    "$<$<CONFIG:Debug>:${CXX_DEBUG_OPT_FLAGS}>"
-    "$<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:${CXX_DEBUG_INFO_FLAGS}>"
-    ${CXX_HARDENING_FLAGS}
-    "$<$<CONFIG:Release>:${CXX_SECTION_FLAGS}>"
+add_library(project_options INTERFACE)
+target_compile_options(
+    project_options
+    INTERFACE
+        ${CXX_WARNING_FLAGS}
+        $<$<BOOL:${WERROR}>:${CXX_WERROR_FLAGS}>
+        "$<$<CONFIG:Debug>:${CXX_DEBUG_OPT_FLAGS}>"
+        "$<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:${CXX_DEBUG_INFO_FLAGS}>"
+        ${CXX_HARDENING_FLAGS}
+        "$<$<CONFIG:Release>:${CXX_SECTION_FLAGS}>"
 )
 # _FORTIFY_SOURCE only works with optimisation and fights ASan.
 if(FORTIFY_FLAGS AND NOT SANITIZERS)
-    add_compile_options("$<$<NOT:$<CONFIG:Debug>>:${FORTIFY_FLAGS}>")
+    target_compile_options(
+        project_options
+        INTERFACE "$<$<NOT:$<CONFIG:Debug>>:${FORTIFY_FLAGS}>"
+    )
 endif()
-add_link_options(
-    ${CXX_LINK_HARDENING_FLAGS}
-    "$<$<CONFIG:Release>:${CXX_LINK_GC_FLAGS}>"
-    "$<$<CONFIG:Release>:${CXX_LINK_ICF_FLAGS}>"
+target_link_options(
+    project_options
+    INTERFACE
+        ${CXX_LINK_HARDENING_FLAGS}
+        "$<$<CONFIG:Release>:${CXX_LINK_GC_FLAGS}>"
+        "$<$<CONFIG:Release>:${CXX_LINK_ICF_FLAGS}>"
 )
 if(NOT MSVC)
-    add_link_options(-static-libstdc++ -static-libgcc)
+    target_link_options(
+        project_options
+        INTERFACE -static-libstdc++ -static-libgcc
+    )
 endif()
 
 if(SANITIZERS)
     if(MSVC)
-        add_compile_options(/fsanitize=address)
-        add_link_options(/fsanitize=address)
+        target_compile_options(project_options INTERFACE /fsanitize=address)
+        target_link_options(project_options INTERFACE /fsanitize=address)
     else()
         cxx_flags(
             SANITIZER_FLAGS
@@ -117,8 +126,8 @@ if(SANITIZERS)
             -fno-omit-frame-pointer
         )
         if(SANITIZER_FLAGS)
-            add_compile_options(${SANITIZER_FLAGS})
-            add_link_options(${SANITIZER_FLAGS})
+            target_compile_options(project_options INTERFACE ${SANITIZER_FLAGS})
+            target_link_options(project_options INTERFACE ${SANITIZER_FLAGS})
             # Clang does not link the sanitizer runtime into shared modules.
             if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
                 foreach(runtime asan asan_cxx)
@@ -155,7 +164,7 @@ if(USE_PCH)
     )
     add_library(project_pch INTERFACE)
     target_precompile_headers(project_pch INTERFACE ${_pch})
-    link_libraries(project_pch)
+    target_link_libraries(project_options INTERFACE project_pch)
 endif()
 
 if(USE_IPO)
