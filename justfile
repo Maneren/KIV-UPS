@@ -21,6 +21,8 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 export PYTHONPYCACHEPREFIX := env_var_or_default("PYTHONPYCACHEPREFIX", builddir / "pycache")
 export RUFF_CACHE_DIR := env_var_or_default("RUFF_CACHE_DIR", builddir / "ruff-cache")
 
+lint_jobs := env_var_or_default("LINT_JOBS", num_cpus())
+
 [private]
 default:
     @just --list
@@ -42,7 +44,7 @@ lint: lint-cpp lint-py
 cpp_files := shell('find src apps test -type f \( -name "*.cpp" -or -name "*.h" -or -name "*.hpp" \) -not -path "**/external/*" -not -path "**/.*/*" | tr "\n" " "')
 
 lint-cpp:
-    clang-tidy -p {{ builddir }} --quiet {{ cpp_files }}
+    printf '%s\n' {{ cpp_files }} | xargs -P {{ lint_jobs }} -n 1 clang-tidy -p {{ builddir }} --quiet
 
 lint-py: (build "Debug" "hive_client")
     PYTHONPATH="{{ pythonpath }}" {{ python }} -m ruff check apps test/python
