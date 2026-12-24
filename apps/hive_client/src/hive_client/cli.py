@@ -8,9 +8,8 @@ import os
 from collections.abc import Sequence
 
 from hive_client.domain.names import (
-    LOBBY_MAX_LENGTH,
+    NAME_MAX_LENGTH,
     NAME_MIN_LENGTH,
-    NICK_MAX_LENGTH,
     is_valid_name,
 )
 from hive_client.logging import DEFAULT_LOG_LEVEL, configure
@@ -19,10 +18,10 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8080
 
 
-def _name(value: str, label: str, max_length: int) -> str:
-    if not is_valid_name(value, max_length):
+def _name(value: str, label: str) -> str:
+    if not is_valid_name(value, NAME_MAX_LENGTH):
         msg = (
-            f"{label} must be {NAME_MIN_LENGTH}-{max_length} printable ASCII "
+            f"{label} must be {NAME_MIN_LENGTH}-{NAME_MAX_LENGTH} printable ASCII "
             "characters with no leading or trailing space"
         )
         raise argparse.ArgumentTypeError(msg)
@@ -30,16 +29,16 @@ def _name(value: str, label: str, max_length: int) -> str:
 
 
 def _nick(value: str) -> str:
-    return _name(value, "nick", NICK_MAX_LENGTH)
+    return _name(value, "nick")
 
 
 def _lobby(value: str) -> str:
-    return _name(value, "lobby", LOBBY_MAX_LENGTH)
+    return _name(value, "lobby")
 
 
 def _default_nick() -> str:
     candidate = os.environ.get("USER") or os.environ.get("USERNAME") or "player"
-    if is_valid_name(candidate, NICK_MAX_LENGTH):
+    if is_valid_name(candidate, NAME_MAX_LENGTH):
         return candidate
     return "player"
 

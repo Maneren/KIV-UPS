@@ -15,7 +15,7 @@ from pyray import (
 
 from hive_client.app.session import LobbyEntry
 from hive_client.domain.endpoint import MAX_ENDPOINT_LENGTH, parse_endpoint
-from hive_client.domain.names import LOBBY_MAX_LENGTH, NICK_MAX_LENGTH
+from hive_client.domain.names import NAME_MAX_LENGTH
 from hive_client.ui.draw import draw_modal_panel
 from hive_client.ui.geometry import Rect, Vec2
 from hive_client.ui.layout import (
@@ -177,8 +177,8 @@ class LobbyPicker:
         self._editing: _Field | None = _Field.LOBBY
         self._buffers = {
             _Field.SERVER: _EditBuffer(address, MAX_ENDPOINT_LENGTH),
-            _Field.NICK: _EditBuffer(nick, NICK_MAX_LENGTH),
-            _Field.LOBBY: _EditBuffer(lobby, LOBBY_MAX_LENGTH),
+            _Field.NICK: _EditBuffer(nick, NAME_MAX_LENGTH),
+            _Field.LOBBY: _EditBuffer(lobby, NAME_MAX_LENGTH),
         }
 
     @property

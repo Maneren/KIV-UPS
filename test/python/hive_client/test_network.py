@@ -282,7 +282,7 @@ def test_waiting_status_after_finish_returns_to_lobby(
     server.send_message("HIVE OVER B DISCONNECT")
     poll_until(network, lambda: network.session.state is ConnectionState.FINISHED)
 
-    server.send_message("HIVE LOBBY WAITING")
+    server.send_message("HIVE LOBBY WAITING 0")
     poll_until(network, lambda: network.session.state is ConnectionState.LOBBY)
 
     assert network.session.end_reason is None
@@ -305,7 +305,7 @@ def test_rematch_vote_waits_for_opponent(
     assert network.session.rematch_voted
     assert status_line(network.view().status) == ("Waiting for opponent's rematch vote")
 
-    server.send_message("HIVE LOBBY REMATCH_WAIT")
+    server.send_message("HIVE LOBBY REMATCH_WAIT 0")
     poll_until(network, lambda: network.session.lobby_status == "REMATCH_WAIT")
     assert network.session.state is ConnectionState.FINISHED
     assert network.session.rematch_voted
@@ -425,7 +425,7 @@ def test_disconnect_in_lobby_reconnects_to_lobby(
     poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
 
     server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
-    server.send_message("HIVE LOBBY WAITING")
+    server.send_message("HIVE LOBBY WAITING 0")
     poll_until(network, lambda: network.session.state is ConnectionState.LOBBY)
 
     assert status_line(network.view().status) == ("Lobby demo: waiting for opponent")
@@ -713,7 +713,7 @@ def test_reconnect_to_lobby_discards_pending_move(
     server.drop_connection()
     poll_until(network, lambda: network.session.state is ConnectionState.RECONNECTING)
     server.wait_for_command(serialize(Reconnect(nick="alice", lobby="demo")))
-    server.send_message("HIVE LOBBY WAITING")
+    server.send_message("HIVE LOBBY WAITING 0")
     poll_until(network, lambda: network.session.state is ConnectionState.LOBBY)
 
     assert network.moves.pending is None
@@ -941,7 +941,7 @@ def test_select_lobby_joins_and_enters_lobby(server: FakeServer) -> None:
         assert network.session.state is ConnectionState.CONNECTING
         server.wait_for_command(server.login_frame("alice", "alpha"))
 
-        server.send_message("HIVE LOBBY WAITING")
+        server.send_message("HIVE LOBBY WAITING 0")
         poll_until(network, lambda: network.session.state is ConnectionState.LOBBY)
 
         assert status_line(network.view().status) == "Lobby alpha: waiting for opponent"

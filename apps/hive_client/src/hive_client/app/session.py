@@ -111,10 +111,10 @@ class Session:
         self.opponent_away = False
         self.rematch_voted = False
 
-    def apply_lobby_status(self, status: str, count: int | None) -> None:
+    def apply_lobby_status(self, status: str, position: int) -> None:
         """Apply a LOBBY status message to the lobby and game state."""
         self.lobby_status = status
-        self.lobby_count = count
+        self.lobby_count = position if status == "QUEUED" else None
         self.awaiting_join = False
         if status == "REMATCH_WAIT" and self.state is ConnectionState.FINISHED:
             self.rematch_voted = True

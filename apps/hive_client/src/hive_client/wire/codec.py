@@ -5,39 +5,36 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable, Collection
+from collections.abc import Collection
+from dataclasses import fields, is_dataclass
+from enum import Enum, StrEnum
+from functools import cache
+from typing import (
+    Annotated,
+    Any,
+    NamedTuple,
+    cast,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 from hive_client.domain.game import GameResult
 from hive_client.domain.geometry import TilePointer
 from hive_client.domain.moves import Move as MoveRecord
-from hive_client.domain.names import (
-    LOBBY_MAX_LENGTH,
-    NICK_MAX_LENGTH,
-    is_valid_name,
-)
-from hive_client.domain.pieces import PIECE_LETTERS, Piece, PieceKind, Player
+from hive_client.domain.names import NAME_MAX_LENGTH, is_valid_name
+from hive_client.domain.pieces import PIECE_LETTERS, PieceKind, Player
 from hive_client.wire.messages import (
     MAGIC,
-    Ack,
     Command,
-    Forfeit,
+    EndReason,
     IncomingMessage,
-    Leave,
-    ListRequest,
-    Lobbies,
-    LobbyStatus,
-    Login,
+    LobbyState,
     MoveCommand,
-    OpponentStatus,
-    Over,
-    Ping,
+    OpponentState,
     PlaceCommand,
-    Reconnect,
-    Reject,
-    Rematch,
-    Resume,
-    Stack,
-    Start,
+    RejectCode,
+    ServerMessage,
 )
 
 _LETTER_TO_KIND: dict[str, PieceKind] = {
@@ -45,19 +42,20 @@ _LETTER_TO_KIND: dict[str, PieceKind] = {
 }
 
 _COLOUR_TO_PLAYER: dict[str, Player] = {"W": Player.White, "B": Player.Black}
+_PLAYER_TO_COLOUR: dict[Player, str] = {
+    player: colour for colour, player in _COLOUR_TO_PLAYER.items()
+}
 
 _KEYWORD_TO_RESULT: dict[str, GameResult] = {
     "ONGOING": GameResult.ONGOING,
     "WHITE": GameResult.WHITE_WINS,
     "BLACK": GameResult.BLACK_WINS,
 }
+_RESULT_TO_KEYWORD: dict[GameResult, str] = {
+    result: keyword for keyword, result in _KEYWORD_TO_RESULT.items()
+}
 
-_REJECT_CODES = frozenset({"BAD_SYNTAX", "NOT_YOUR_TURN", "ILLEGAL_MOVE", "BAD_STATE"})
-_END_REASONS = frozenset({"SURROUND", "FORFEIT", "DISCONNECT"})
-_LOBBY_STATES = frozenset({"WAITING", "QUEUED", "PROMOTED", "REMATCH_WAIT"})
-_OPPONENT_STATES = frozenset({"AWAY", "BACK"})
-
-#: Width of the decimal length prefix on LOGIN nick and lobby fields.
+#: Width of the decimal length prefix on name fields.
 NAME_LENGTH_WIDTH = 2
 
 #: Largest complete frame, excluding its trailing newline.
@@ -67,6 +65,45 @@ _INT32_MIN = -(1 << 31)
 _INT32_MAX = (1 << 31) - 1
 #: C++ server counts are stored as std::size_t.
 _UINT_MAX = sys.maxsize * 2 + 1
+
+
+class _EnumSpec(NamedTuple):
+    """Bidirectional spelling table for one enum wire type."""
+
+    label: str
+    to_wire: dict[object, str]
+    from_wire: dict[str, object]
+
+
+def _strenum_spec(enum_type: type[StrEnum], label: str) -> _EnumSpec:
+    return _EnumSpec(
+        label,
+        {member: member.value for member in enum_type},
+        {member.value: member for member in enum_type},
+    )
+
+
+_ENUM_SPECS: dict[type[Enum], _EnumSpec] = {
+    Player: _EnumSpec(
+        "colour",
+        cast(dict[object, str], _PLAYER_TO_COLOUR),
+        cast(dict[str, object], _COLOUR_TO_PLAYER),
+    ),
+    PieceKind: _EnumSpec(
+        "piece letter",
+        cast(dict[object, str], PIECE_LETTERS),
+        cast(dict[str, object], _LETTER_TO_KIND),
+    ),
+    GameResult: _EnumSpec(
+        "result",
+        cast(dict[object, str], _RESULT_TO_KEYWORD),
+        cast(dict[str, object], _KEYWORD_TO_RESULT),
+    ),
+    RejectCode: _strenum_spec(RejectCode, "reject code"),
+    EndReason: _strenum_spec(EndReason, "end reason"),
+    LobbyState: _strenum_spec(LobbyState, "lobby state"),
+    OpponentState: _strenum_spec(OpponentState, "opponent state"),
+}
 
 
 def player_from_colour(code: str) -> Player | None:
@@ -180,237 +217,190 @@ def _read_coord(reader: _Reader) -> int:
     return value
 
 
-def _read_name(reader: _Reader, max_length: int) -> str:
+def _read_name(reader: _Reader) -> str:
     prefix = reader.take(NAME_LENGTH_WIDTH)
     if not _is_digits(prefix):
         raise ValueError(f"invalid name length: {prefix!r}")
     name = reader.take(int(prefix))
-    if not is_valid_name(name, max_length):
+    if not is_valid_name(name, NAME_MAX_LENGTH):
         raise ValueError(f"invalid name: {name!r}")
     return name
 
 
-def _read_choice(reader: _Reader, choices: Collection[str], what: str) -> str:
+def _write_name(name: str) -> str:
+    return f"{len(name):0{NAME_LENGTH_WIDTH}d}{name}"
+
+
+def _read_enum(reader: _Reader, enum_type: type[Enum]) -> object:
     token = reader.read_token()
-    if token not in choices:
-        raise ValueError(f"unknown {what}: {token!r}")
-    return token
-
-
-def _read_colour(reader: _Reader) -> str:
-    return _read_choice(reader, _COLOUR_TO_PLAYER, "colour")
-
-
-def _read_player(reader: _Reader) -> Player:
-    colour = _read_colour(reader)
-    return _COLOUR_TO_PLAYER[colour]
-
-
-def _read_piece(reader: _Reader) -> PieceKind:
-    return piece_kind_from_letter(reader.read_token())
-
-
-def _read_pos(reader: _Reader) -> TilePointer:
-    p = _read_coord(reader)
-    reader.expect_sep()
-    q = _read_coord(reader)
-    return TilePointer(p, q)
-
-
-def _read_result(reader: _Reader) -> GameResult:
-    token = reader.read_token()
+    spec = _ENUM_SPECS[enum_type]
     try:
-        return _KEYWORD_TO_RESULT[token]
+        return spec.from_wire[token]
     except KeyError as exc:
-        raise ValueError(f"unknown result: {token!r}") from exc
+        raise ValueError(f"unknown {spec.label}: {token!r}") from exc
 
 
-def _parse_login(reader: _Reader) -> Login:
-    reader.expect_sep()
-    nick = _read_name(reader, NICK_MAX_LENGTH)
-    reader.expect_sep()
-    lobby = _read_name(reader, LOBBY_MAX_LENGTH)
-    reader.expect_end()
-    return Login(nick=nick, lobby=lobby)
+def _write_enum(enum_type: type[Enum], value: object) -> str:
+    spec = _ENUM_SPECS[enum_type]
+    if value in spec.to_wire:
+        return spec.to_wire[value]
+    if isinstance(value, str) and value in spec.from_wire:
+        return value
+    raise ValueError(f"unknown {spec.label}: {value!r}")
 
 
-def _parse_reconnect(reader: _Reader) -> Reconnect:
-    reader.expect_sep()
-    nick = _read_name(reader, NICK_MAX_LENGTH)
-    reader.expect_sep()
-    lobby = _read_name(reader, LOBBY_MAX_LENGTH)
-    reader.expect_end()
-    return Reconnect(nick=nick, lobby=lobby)
+def _split_annotated(hint: object) -> tuple[object, frozenset[object]]:
+    metadata: list[object] = []
+    while get_origin(hint) is Annotated:
+        args = get_args(hint)
+        hint = args[0]
+        metadata.extend(args[1:])
+    return hint, frozenset(metadata)
 
 
-def _parse_place(reader: _Reader) -> PlaceCommand:
-    reader.expect_sep()
-    pos = _read_pos(reader)
-    reader.expect_sep()
-    piece = _read_piece(reader)
-    reader.expect_end()
-    return PlaceCommand(p=pos.p, q=pos.q, piece=piece)
+@cache
+def _type_hints(cls: type) -> dict[str, object]:
+    return cast(dict[str, object], get_type_hints(cls, include_extras=True))
 
 
-def _parse_move(reader: _Reader) -> MoveCommand:
-    reader.expect_sep()
-    from_ = _read_pos(reader)
-    reader.expect_sep()
-    to = _read_pos(reader)
-    reader.expect_sep()
-    piece = _read_piece(reader)
-    reader.expect_end()
-    return MoveCommand(
-        from_p=from_.p,
-        from_q=from_.q,
-        to_p=to.p,
-        to_q=to.q,
-        piece=piece,
+@cache
+def _field_specs(cls: type) -> tuple[tuple[str, object], ...]:
+    hints = _type_hints(cls)
+    if is_dataclass(cls):
+        names = tuple(field.name for field in fields(cast(Any, cls)))
+    else:
+        names = tuple(cast(Any, cls)._fields)
+    return tuple((name, hints[name]) for name in names)
+
+
+def _is_namedtuple_type(tp: object) -> bool:
+    return isinstance(tp, type) and issubclass(tp, tuple) and hasattr(tp, "_fields")
+
+
+def _is_struct_type(tp: object) -> bool:
+    return (isinstance(tp, type) and is_dataclass(tp)) or _is_namedtuple_type(tp)
+
+
+def _write_fields(values: tuple[object, ...], hints: tuple[object, ...]) -> str:
+    return " ".join(
+        _write_value(value, hint) for value, hint in zip(values, hints, strict=True)
     )
 
 
-def _parse_reject(reader: _Reader) -> Reject:
-    reader.expect_sep()
-    code = _read_choice(reader, _REJECT_CODES, "reject code")
-    reader.expect_end()
-    return Reject(code=code)
+def _write_struct(value: object, cls: type) -> str:
+    specs = _field_specs(cls)
+    return " ".join(_write_value(getattr(value, name), hint) for name, hint in specs)
 
 
-def _parse_start(reader: _Reader) -> Start:
-    reader.expect_sep()
-    color = _read_colour(reader)
-    reader.expect_sep()
-    nick = _read_name(reader, NICK_MAX_LENGTH)
-    reader.expect_end()
-    return Start(color=color, nick=nick)
+def _write_sequence(values: Collection[object], element_hint: object) -> str:
+    items = list(values)
+    if not items:
+        return "0"
+    encoded = " ".join(_write_value(item, element_hint) for item in items)
+    return f"{len(items)} {encoded}"
 
 
-def _parse_over(reader: _Reader) -> Over:
-    reader.expect_sep()
-    color = _read_colour(reader)
-    reader.expect_sep()
-    reason = _read_choice(reader, _END_REASONS, "end reason")
-    reader.expect_end()
-    return Over(color=color, reason=reason)
+def _write_compound(value: object, base: object, hint: object) -> str:
+    origin = get_origin(base)
+    if origin is list:
+        return _write_sequence(cast(Collection[object], value), get_args(base)[0])
+    if origin is tuple:
+        args = get_args(base)
+        match args:
+            case (element, _) if args[1] is Ellipsis:
+                return _write_sequence(cast(Collection[object], value), element)
+            case _:
+                return _write_fields(tuple(cast(Collection[object], value)), args)
+    if _is_struct_type(base):
+        return _write_struct(value, cast(type, base))
+    raise TypeError(f"unsupported wire type: {hint!r}")
 
 
-def _parse_lobby_status(reader: _Reader) -> LobbyStatus:
-    reader.expect_sep()
-    state = _read_choice(reader, _LOBBY_STATES, "lobby state")
-    count = None
-    if state == "QUEUED":
-        reader.expect_sep()
-        count = _read_uint(reader)
-        if count < 1:
-            raise ValueError("queue position must be at least 1")
-    reader.expect_end()
-    return LobbyStatus(state=state, count=count)
+def _write_value(value: object, hint: object) -> str:
+    base, _metadata = _split_annotated(hint)
+    if base is str:
+        return _write_name(cast(str, value))
+    if base is int:
+        return str(cast(int, value))
+    if isinstance(base, type) and issubclass(base, Enum):
+        return _write_enum(base, value)
+    return _write_compound(value, base, hint)
 
 
-def _parse_opponent_status(reader: _Reader) -> OpponentStatus:
-    reader.expect_sep()
-    state = _read_choice(reader, _OPPONENT_STATES, "opponent state")
-    reader.expect_end()
-    return OpponentStatus(state=state)
-
-
-def _parse_lobbies(reader: _Reader) -> Lobbies:
-    reader.expect_sep()
+def _read_sequence(reader: _Reader, element_hint: object, *, as_tuple: bool) -> object:
     count = _read_uint(reader)
-    entries: list[tuple[str, int]] = []
+    values: list[object] = []
     for _ in range(count):
         reader.expect_sep()
-        lobby = _read_name(reader, LOBBY_MAX_LENGTH)
-        reader.expect_sep()
-        entries.append((lobby, _read_uint(reader)))
-    reader.expect_end()
-    return Lobbies(entries=entries)
+        values.append(_read_value(reader, element_hint))
+    return tuple(values) if as_tuple else values
 
 
-def _parse_resume(reader: _Reader) -> Resume:
-    reader.expect_sep()
-    color = _read_player(reader)
-    reader.expect_sep()
-    opponent = _read_name(reader, NICK_MAX_LENGTH)
-    reader.expect_sep()
-    current = _read_player(reader)
-    reader.expect_sep()
-    result = _read_result(reader)
-    reader.expect_sep()
-    white_turns = _read_uint(reader)
-    reader.expect_sep()
-    black_turns = _read_uint(reader)
-    reader.expect_sep()
-    stack_count = _read_uint(reader)
-
-    stacks: list[Stack] = []
-    for _ in range(stack_count):
-        reader.expect_sep()
-        pos = _read_pos(reader)
-        reader.expect_sep()
-        piece_count = _read_uint(reader)
-        pieces: list[Piece] = []
-        for _ in range(piece_count):
+def _read_struct(cls: type, reader: _Reader) -> object:
+    values: list[object] = []
+    for index, (_, hint) in enumerate(_field_specs(cls)):
+        if index:
             reader.expect_sep()
-            kind = _read_piece(reader)
-            reader.expect_sep()
-            owner = _read_player(reader)
-            pieces.append(Piece(kind, owner))
-        stacks.append(Stack(pos=pos, pieces=tuple(pieces)))
-
-    reader.expect_end()
-    return Resume(
-        color=color,
-        opponent=opponent,
-        current=current,
-        result=result,
-        white_turns=white_turns,
-        black_turns=black_turns,
-        stacks=tuple(stacks),
-    )
+        values.append(_read_value(reader, hint))
+    return cls(*values)
 
 
-_BARE_KEYWORDS: dict[type, str] = {
-    Rematch: "REMATCH",
-    Leave: "LEAVE",
-    Forfeit: "FORFEIT",
-    ListRequest: "LIST",
-    Ack: "ACK",
-}
+def _read_compound(reader: _Reader, base: object, hint: object) -> object:
+    origin = get_origin(base)
+    if origin is list:
+        return _read_sequence(reader, get_args(base)[0], as_tuple=False)
+    if origin is tuple:
+        args = get_args(base)
+        match args:
+            case (element, _) if args[1] is Ellipsis:
+                return _read_sequence(reader, element, as_tuple=True)
+            case _:
+                values: list[object] = []
+                for index, arg in enumerate(args):
+                    if index:
+                        reader.expect_sep()
+                    values.append(_read_value(reader, arg))
+                return tuple(values)
+    if _is_struct_type(base):
+        return _read_struct(cast(type, base), reader)
+    raise ValueError(f"unsupported wire type: {hint!r}")
 
-_NO_ARGUMENT_COMMANDS: dict[str, Callable[[], IncomingMessage]] = {
-    **{name: cls for cls, name in _BARE_KEYWORDS.items()},
-    "PING": Ping,
-}
 
-_PARSERS: dict[str, Callable[[_Reader], IncomingMessage]] = {
-    "LOGIN": _parse_login,
-    "RECONNECT": _parse_reconnect,
-    "RESUME": _parse_resume,
-    "PLACE": _parse_place,
-    "MOVE": _parse_move,
-    "REJECT": _parse_reject,
-    "START": _parse_start,
-    "OVER": _parse_over,
-    "LOBBY": _parse_lobby_status,
-    "OPPONENT": _parse_opponent_status,
-    "LOBBIES": _parse_lobbies,
+def _read_value(reader: _Reader, hint: object) -> object:
+    base, metadata = _split_annotated(hint)
+    if base is str:
+        return _read_name(reader)
+    if base is int:
+        if "uint" in metadata:
+            return _read_uint(reader)
+        return _read_coord(reader)
+    if isinstance(base, type) and issubclass(base, Enum):
+        return _read_enum(reader, base)
+    return _read_compound(reader, base, hint)
+
+
+_MESSAGE_TYPES: dict[str, type] = {
+    cls.KEYWORD: cls for cls in (*get_args(Command), *get_args(ServerMessage))
 }
 
 
 def parse_command(tokens: list[str]) -> IncomingMessage:
     """Parse a command line without the HIVE magic."""
-    reader = _Reader(" ".join(tokens))
+    payload = " ".join(tokens)
+    reader = _Reader(payload)
     name = reader.read_token()
     if not name:
         raise ValueError("empty command")
-    if parser := _PARSERS.get(name):
-        return parser(reader)
-    if name in _NO_ARGUMENT_COMMANDS:
-        reader.expect_end()
-        return _NO_ARGUMENT_COMMANDS[name]()
-
-    raise ValueError(f"unknown command: {name}")
+    cls = _MESSAGE_TYPES.get(name)
+    if cls is None:
+        raise ValueError(f"unknown command: {name}")
+    if _field_specs(cls):
+        reader.expect_sep()
+        message = _read_struct(cls, reader)
+    else:
+        message = cls()
+    reader.expect_end()
+    return cast(IncomingMessage, message)
 
 
 def decode_frames(buffer: str) -> tuple[list[IncomingMessage], str]:
@@ -429,32 +419,11 @@ def _parse_frame(line: str) -> IncomingMessage:
     return parse_command([line.removeprefix(prefix)])
 
 
-def serialize(cmd: Command) -> str:
-    """Serialize a command dataclass into its wire representation."""
-    match cmd:
-        case Login() | Reconnect():
-            keyword = "LOGIN" if isinstance(cmd, Login) else "RECONNECT"
-            nick = _name_field(cmd.nick)
-            return f"{MAGIC} {keyword} {nick} {_name_field(cmd.lobby)}"
-        case PlaceCommand():
-            return _serialize_place(cmd)
-        case MoveCommand():
-            return _serialize_move(cmd)
-    keyword = _BARE_KEYWORDS.get(type(cmd))
-    if keyword is None:
+def serialize(cmd: IncomingMessage) -> str:
+    """Serialize a message dataclass into its wire representation."""
+    cls = type(cmd)
+    if not _is_struct_type(cls):
         raise TypeError(f"cannot serialize {cmd!r}")
-    return f"{MAGIC} {keyword}"
-
-
-def _name_field(name: str) -> str:
-    return f"{len(name):0{NAME_LENGTH_WIDTH}d}{name}"
-
-
-def _serialize_place(cmd: PlaceCommand) -> str:
-    letter = piece_letter_from_kind(cmd.piece)
-    return f"{MAGIC} PLACE {cmd.p} {cmd.q} {letter}"
-
-
-def _serialize_move(cmd: MoveCommand) -> str:
-    letter = piece_letter_from_kind(cmd.piece)
-    return f"{MAGIC} MOVE {cmd.from_p} {cmd.from_q} {cmd.to_p} {cmd.to_q} {letter}"
+    keyword = cast(Any, cmd).KEYWORD
+    body = _write_struct(cmd, cls)
+    return f"{MAGIC} {keyword}" if not body else f"{MAGIC} {keyword} {body}"

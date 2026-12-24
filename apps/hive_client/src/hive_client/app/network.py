@@ -21,9 +21,9 @@ from hive_client.app.session import (
 from hive_client.app.view import ClientView
 from hive_client.domain.game import GameResult
 from hive_client.domain.moves import Move
-from hive_client.domain.names import LOBBY_MAX_LENGTH, NICK_MAX_LENGTH, is_valid_name
+from hive_client.domain.names import NAME_MAX_LENGTH, is_valid_name
 from hive_client.domain.pieces import Player
-from hive_client.wire.codec import player_from_colour, to_domain_move, to_wire_command
+from hive_client.wire.codec import to_domain_move, to_wire_command
 from hive_client.wire.messages import (
     Ack,
     Command,
@@ -178,9 +178,8 @@ class NetworkGame:
 
         name = lobby.strip()
         nickname = self.nick if nick is None else nick.strip()
-        if not is_valid_name(name, LOBBY_MAX_LENGTH) or not is_valid_name(
-            nickname,
-            NICK_MAX_LENGTH,
+        if not is_valid_name(name, NAME_MAX_LENGTH) or not is_valid_name(
+            nickname, NAME_MAX_LENGTH
         ):
             _log.warning("rejected invalid lobby %r or nick %r", name, nickname)
             self.session.set_reject("BAD_SYNTAX")
@@ -425,13 +424,8 @@ class NetworkGame:
                 )
 
     def _start(self, message: Start) -> None:
-        local_player = player_from_colour(message.color)
-        if local_player is None:
-            self._invalid(f"invalid start colour: {message.color}")
-            return
-
         _log.info("game started vs %s as %s", message.nick, message.color)
-        self.controller.set_local_player(local_player)
+        self.controller.set_local_player(message.color)
         self.session.start_game(message.nick)
         self.game.reset()
         self.moves.reset()
@@ -490,11 +484,7 @@ class NetworkGame:
         self.controller.replace_game(self.moves.reject(self.game))
 
     def _finish(self, message: Over) -> None:
-        winner = player_from_colour(message.color)
-        if winner is None:
-            self._invalid(f"invalid over colour: {message.color}")
-            return
-
+        winner = message.color
         _log.info(
             "game over: %s wins (%s)",
             "white" if winner is Player.White else "black",
@@ -509,10 +499,10 @@ class NetworkGame:
             _log.info(
                 "lobby status: %s%s",
                 message.state,
-                "" if message.count is None else f" ({message.count})",
+                "" if message.position == 0 else f" ({message.position})",
             )
         previous = self.session.state
-        self.session.apply_lobby_status(message.state, message.count)
+        self.session.apply_lobby_status(message.state, message.position)
         if (
             previous is ConnectionState.FINISHED
             and self.session.state is ConnectionState.LOBBY

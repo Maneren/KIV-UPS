@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 NAME_MIN_LENGTH = 3
-NICK_MAX_LENGTH = 16
-LOBBY_MAX_LENGTH = 32
+NAME_MAX_LENGTH = 32
 #: Printable ASCII, including the interior space allowed in names.
 NAME_CHARS = frozenset(chr(code) for code in range(0x20, 0x7F))
 
 
-def is_valid_name(value: str, max_length: int) -> bool:
+def is_valid_name(value: str, max_length: int = NAME_MAX_LENGTH) -> bool:
     """Return whether ``value`` is a valid name."""
     # 3..max_length printable ASCII, no leading or trailing space.
     if not NAME_MIN_LENGTH <= len(value) <= max_length:

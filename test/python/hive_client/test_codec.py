@@ -25,15 +25,22 @@ from hive_client.wire.codec import (
 )
 from hive_client.wire.messages import (
     Command,
+    EndReason,
     Forfeit,
     Leave,
     ListRequest,
+    Lobbies,
+    LobbyState,
+    LobbyStatus,
     Login,
     MoveCommand,
+    OpponentState,
+    OpponentStatus,
     Over,
     PlaceCommand,
     Reconnect,
     Reject,
+    RejectCode,
     Rematch,
     Resume,
     Stack,
@@ -62,10 +69,11 @@ def test_shared_wire_corpus_roundtrip(frame: str) -> None:
 
 @pytest.mark.parametrize("frame", shared_frames("server_frames.txt"))
 def test_shared_server_corpus_decodes(frame: str) -> None:
-    """The Python codec accepts every shared server-to-client frame."""
+    """The Python codec accepts and round-trips every shared server frame."""
     messages, tail = decode_frames(f"{frame}\n")
     assert tail == ""
     assert len(messages) == 1
+    assert serialize(cast(Command, messages[0])) == frame
 
 
 @pytest.mark.parametrize("frame", shared_frames("malformed_frames.txt"))
@@ -114,21 +122,40 @@ def test_parse_move() -> None:
 def test_parse_reject() -> None:
     cmd = parse_command(["REJECT", "BAD_SYNTAX"])
     assert isinstance(cmd, Reject)
-    assert cmd.code == "BAD_SYNTAX"
+    assert cmd.code is RejectCode.BAD_SYNTAX
 
 
 def test_parse_start() -> None:
     cmd = parse_command(["START", "W", "03Bob"])
     assert isinstance(cmd, Start)
-    assert cmd.color == "W"
+    assert cmd.color is Player.White
     assert cmd.nick == "Bob"
 
 
 def test_parse_over() -> None:
     cmd = parse_command(["OVER", "B", "SURROUND"])
     assert isinstance(cmd, Over)
-    assert cmd.color == "B"
-    assert cmd.reason == "SURROUND"
+    assert cmd.color is Player.Black
+    assert cmd.reason is EndReason.SURROUND
+
+
+def test_parse_lobby_status() -> None:
+    waiting = parse_command(["LOBBY", "WAITING", "0"])
+    assert waiting == LobbyStatus(state=LobbyState.WAITING, position=0)
+    queued = parse_command(["LOBBY", "QUEUED", "3"])
+    assert queued == LobbyStatus(state=LobbyState.QUEUED, position=3)
+
+
+def test_parse_opponent_status() -> None:
+    assert parse_command(["OPPONENT", "AWAY"]) == OpponentStatus(
+        state=OpponentState.AWAY
+    )
+
+
+def test_parse_lobbies() -> None:
+    assert parse_command(["LOBBIES", "2", "08my-lobby", "3", "08my lobby", "0"]) == (
+        Lobbies(entries=[("my-lobby", 3), ("my lobby", 0)])
+    )
 
 
 def test_serialize_place() -> None:
