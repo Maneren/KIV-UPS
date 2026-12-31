@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <utils/parse.hpp>
@@ -92,14 +94,19 @@ inline std::optional<std::string> read_name(auto &ctx) {
   return out;
 }
 
+// Composite codec declaration: `fields` is a tuple of member pointers in wire
+// order; optional `validate(const T &)` rejects invalid values.
 template <typename T> struct Schema;
 
 template <typename T>
-concept HasSchema = requires { typename Schema<T>::fields; };
+concept HasSchema = requires { Schema<T>::fields; };
 
+// Keyword-only message marker (messages with fields use a Schema).
 template <typename T>
 concept HasKeyword = requires { T::KEYWORD; };
 
+// Enum spelling table declaration: `value` is an array of `{text, value}`
+// pairs.
 template <typename E> struct KeywordTable;
 
 template <typename E>
@@ -114,75 +121,59 @@ template <typename C, typename T> struct member_pointer<T C::*> {
   using value_type = T;
 };
 
-template <typename T> struct is_vector : std::false_type {};
-
-template <typename T, typename A>
-struct is_vector<std::vector<T, A>> : std::true_type {
-  using element_type = T;
-};
-
-template <typename T> constexpr bool is_vector_v = is_vector<T>::value;
-
 template <typename T> struct vector_element;
 
 template <typename T, typename A> struct vector_element<std::vector<T, A>> {
   using type = T;
 };
 
+template <typename T>
+concept IsVector = requires { typename vector_element<T>::type; };
+
 template <typename T> struct always_false : std::false_type {};
 
-} // namespace detail
+template <typename T>
+using schema_fields = std::remove_cvref_t<decltype(Schema<T>::fields)>;
 
-template <auto Member> struct MemberField {
-  using member = detail::member_pointer<decltype(Member)>;
-  using class_type = typename member::class_type;
-  using value_type = typename member::value_type;
-  static constexpr auto member_ptr = Member;
-};
+template <typename T, std::size_t I>
+using schema_field = std::tuple_element_t<I, schema_fields<T>>;
+
+} // namespace detail
 
 template <typename T, typename It> It write_value(const T &value, It it);
 
 template <typename T> std::optional<T> read_value(auto &ctx);
 
-template <typename Field> auto write_member(const auto &obj, auto it) {
-  return write_value(obj.*(Field::member_ptr), it);
-}
-
-template <typename Field>
-std::optional<typename Field::value_type> read_member(auto &ctx) {
-  return read_value<typename Field::value_type>(ctx);
-}
-
 template <typename T, typename It, std::size_t... I>
-It write_fields(const T &obj, It it, std::index_sequence<I...>) {
-  using Fields = typename Schema<T>::fields;
-  auto write_one = [&]<std::size_t Index>() {
+It write_fields(const T &obj, It it, std::index_sequence<I...> /*unused*/) {
+  auto write_one = [&]<std::size_t Index> {
     if constexpr (HasKeyword<T> || Index > 0) {
       it = write_sep(it);
     }
-    using Field = std::tuple_element_t<Index, Fields>;
-    it = write_member<Field>(obj, it);
+    constexpr auto member = std::get<Index>(Schema<T>::fields);
+    it = write_value(obj.*member, it);
   };
   (write_one.template operator()<I>(), ...);
   return it;
 }
 
 template <typename T, std::size_t... I>
-std::optional<T> read_fields(auto &ctx, std::index_sequence<I...>) {
+std::optional<T> read_fields(auto &ctx, std::index_sequence<I...> /*unused*/) {
   static_assert(std::default_initializable<T>);
   T out{};
-  auto read_one = [&]<std::size_t Index>() -> bool {
+  auto read_one = [&]<std::size_t Index> -> bool {
     if constexpr (HasKeyword<T> || Index > 0) {
       if (!read_sep(ctx)) {
         return false;
       }
     }
-    using Field = std::tuple_element_t<Index, typename Schema<T>::fields>;
-    auto value = read_member<Field>(ctx);
+    using Field = detail::schema_field<T, Index>;
+    using Value = detail::member_pointer<Field>::value_type;
+    auto value = read_value<Value>(ctx);
     if (!value.has_value()) {
       return false;
     }
-    out.*(Field::member_ptr) = std::move(*value);
+    out.*std::get<Index>(Schema<T>::fields) = std::move(*value);
     return true;
   };
   if (!(read_one.template operator()<I>() && ...)) {
@@ -193,8 +184,7 @@ std::optional<T> read_fields(auto &ctx, std::index_sequence<I...>) {
 
 template <typename T> std::optional<T> read_schema(auto &ctx) {
   auto result = read_fields<T>(
-    ctx,
-    std::make_index_sequence<std::tuple_size_v<typename Schema<T>::fields>>{}
+    ctx, std::make_index_sequence<std::tuple_size_v<detail::schema_fields<T>>>{}
   );
   if constexpr (requires(const T &value) { Schema<T>::validate(value); }) {
     if (result.has_value() && !Schema<T>::validate(*result)) {
@@ -212,7 +202,7 @@ template <typename T, typename It> It write_value(const T &value, It it) {
     it = write_fields(
       value,
       it,
-      std::make_index_sequence<std::tuple_size_v<typename Schema<T>::fields>>{}
+      std::make_index_sequence<std::tuple_size_v<detail::schema_fields<T>>>{}
     );
   } else if constexpr (HasKeyword<T>) {
     // Keyword-only message.
@@ -222,8 +212,8 @@ template <typename T, typename It> It write_value(const T &value, It it) {
     it = write_name(value, it);
   } else if constexpr (HasKeywordTable<T>) {
     it = serde::write_keyword(value, it, KeywordTable<T>::value);
-  } else if constexpr (detail::is_vector_v<T>) {
-    using Element = typename detail::vector_element<T>::type;
+  } else if constexpr (detail::IsVector<T>) {
+    using Element = detail::vector_element<T>::type;
     it = write_number(value.size(), it);
     for (const auto &element : value) {
       it = write_sep(it);
@@ -255,8 +245,8 @@ template <typename T> std::optional<T> read_value(auto &ctx) {
     result = read_name(ctx);
   } else if constexpr (HasKeywordTable<T>) {
     result = serde::read_keyword<T>(ctx, KeywordTable<T>::value);
-  } else if constexpr (detail::is_vector_v<T>) {
-    using Element = typename detail::vector_element<T>::type;
+  } else if constexpr (detail::IsVector<T>) {
+    using Element = detail::vector_element<T>::type;
     auto count = read_number<std::size_t>(ctx);
     if (!count.has_value()) {
       return std::nullopt;
@@ -285,13 +275,33 @@ template <typename T> std::optional<T> read_value(auto &ctx) {
   return result;
 }
 
-template <typename T> struct SchemaSerde {
-  static auto serialize_to(const T &value, auto &ctx) {
-    return write_value(value, ctx.out());
-  }
-
-  static std::optional<T> deserialize(auto &ctx) { return read_value<T>(ctx); }
-};
-
 } // namespace wire
 } // namespace proto
+
+namespace serde {
+
+// Wire types opt into serde through a schema, keyword table, or message
+// keyword.
+template <typename T, typename O, typename C>
+  requires(
+    proto::wire::HasSchema<T> || proto::wire::HasKeyword<T> ||
+    proto::wire::HasKeywordTable<T>
+  )
+struct serializer<T, O, C> {
+  static auto serialize_to(const T &value, auto &ctx) {
+    return proto::wire::write_value(value, ctx.out());
+  }
+};
+
+template <typename T, typename C>
+  requires(
+    proto::wire::HasSchema<T> || proto::wire::HasKeyword<T> ||
+    proto::wire::HasKeywordTable<T>
+  )
+struct deserializer<T, C> {
+  static std::optional<T> deserialize(auto &ctx) {
+    return proto::wire::read_value<T>(ctx);
+  }
+};
+
+} // namespace serde

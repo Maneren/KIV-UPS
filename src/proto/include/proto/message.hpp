@@ -238,159 +238,144 @@ using Message = std::variant<
 // Whether the client must answer this message with an ACK.
 bool requires_ack(const Message &message);
 
-// Keyword spelling tables shared by the enum serializers/deserializers.
-namespace keywords {
-
-inline constexpr std::pair<std::string_view, hive::Player> PLAYER[] = {
-  {"W", hive::Player::White},
-  {"B", hive::Player::Black},
-};
-
-inline constexpr std::pair<std::string_view, hive::PieceKind> PIECE[] = {
-  {"Q", hive::PieceKind::Queen},
-  {"S", hive::PieceKind::Spider},
-  {"B", hive::PieceKind::Beetle},
-  {"G", hive::PieceKind::Grasshopper},
-  {"A", hive::PieceKind::Ant},
-};
-
-inline constexpr std::pair<std::string_view, RejectCode> REJECT[] = {
-  {"BAD_SYNTAX", RejectCode::BadSyntax},
-  {"NOT_YOUR_TURN", RejectCode::NotYourTurn},
-  {"ILLEGAL_MOVE", RejectCode::IllegalMove},
-  {"BAD_STATE", RejectCode::BadState},
-};
-
-inline constexpr std::pair<std::string_view, EndReason> END[] = {
-  {"SURROUND", EndReason::Surround},
-  {"FORFEIT", EndReason::Forfeit},
-  {"DISCONNECT", EndReason::Disconnect},
-};
-
-inline constexpr std::pair<std::string_view, hive::GameResult> RESULT[] = {
-  {"ONGOING", hive::GameResult::Ongoing},
-  {"WHITE", hive::GameResult::WhiteWins},
-  {"BLACK", hive::GameResult::BlackWins},
-};
-
-inline constexpr std::pair<std::string_view, LobbyState> LOBBY[] = {
-  {"WAITING", LobbyState::Waiting},
-  {"QUEUED", LobbyState::Queued},
-  {"PROMOTED", LobbyState::Promoted},
-  {"REMATCH_WAIT", LobbyState::RematchWait},
-};
-
-inline constexpr std::pair<std::string_view, OpponentState> OPPONENT[] = {
-  {"AWAY", OpponentState::Away},
-  {"BACK", OpponentState::Back},
-};
-
-} // namespace keywords
-
 namespace wire {
 
 template <> struct KeywordTable<hive::Player> {
-  static constexpr const auto &value = keywords::PLAYER;
+  static constexpr std::pair<std::string_view, hive::Player> value[] = {
+    {"W", hive::Player::White},
+    {"B", hive::Player::Black},
+  };
 };
 
 template <> struct KeywordTable<hive::PieceKind> {
-  static constexpr const auto &value = keywords::PIECE;
+  static constexpr std::pair<std::string_view, hive::PieceKind> value[] = {
+    {"Q", hive::PieceKind::Queen},
+    {"S", hive::PieceKind::Spider},
+    {"B", hive::PieceKind::Beetle},
+    {"G", hive::PieceKind::Grasshopper},
+    {"A", hive::PieceKind::Ant},
+  };
 };
 
 template <> struct KeywordTable<RejectCode> {
-  static constexpr const auto &value = keywords::REJECT;
+  static constexpr std::pair<std::string_view, RejectCode> value[] = {
+    {"BAD_SYNTAX", RejectCode::BadSyntax},
+    {"NOT_YOUR_TURN", RejectCode::NotYourTurn},
+    {"ILLEGAL_MOVE", RejectCode::IllegalMove},
+    {"BAD_STATE", RejectCode::BadState},
+  };
 };
 
 template <> struct KeywordTable<EndReason> {
-  static constexpr const auto &value = keywords::END;
+  static constexpr std::pair<std::string_view, EndReason> value[] = {
+    {"SURROUND", EndReason::Surround},
+    {"FORFEIT", EndReason::Forfeit},
+    {"DISCONNECT", EndReason::Disconnect},
+  };
 };
 
 template <> struct KeywordTable<hive::GameResult> {
-  static constexpr const auto &value = keywords::RESULT;
+  static constexpr std::pair<std::string_view, hive::GameResult> value[] = {
+    {"ONGOING", hive::GameResult::Ongoing},
+    {"WHITE", hive::GameResult::WhiteWins},
+    {"BLACK", hive::GameResult::BlackWins},
+  };
 };
 
 template <> struct KeywordTable<LobbyState> {
-  static constexpr const auto &value = keywords::LOBBY;
+  static constexpr std::pair<std::string_view, LobbyState> value[] = {
+    {"WAITING", LobbyState::Waiting},
+    {"QUEUED", LobbyState::Queued},
+    {"PROMOTED", LobbyState::Promoted},
+    {"REMATCH_WAIT", LobbyState::RematchWait},
+  };
 };
 
 template <> struct KeywordTable<OpponentState> {
-  static constexpr const auto &value = keywords::OPPONENT;
+  static constexpr std::pair<std::string_view, OpponentState> value[] = {
+    {"AWAY", OpponentState::Away},
+    {"BACK", OpponentState::Back},
+  };
 };
 
 template <> struct Schema<hive::Piece> {
-  using fields = std::
-    tuple<MemberField<&hive::Piece::kind>, MemberField<&hive::Piece::owner>>;
+  static constexpr auto fields = std::tuple{
+    &hive::Piece::kind, &hive::Piece::owner
+  };
 };
 
 template <> struct Schema<hive::TilePointer> {
-  using fields = std::tuple<
-    MemberField<&hive::TilePointer::p>,
-    MemberField<&hive::TilePointer::q>>;
+  static constexpr auto fields = std::tuple{
+    &hive::TilePointer::p, &hive::TilePointer::q
+  };
 };
 
 template <> struct Schema<proto::Login> {
-  using fields = std::
-    tuple<MemberField<&proto::Login::nick>, MemberField<&proto::Login::lobby>>;
+  static constexpr auto fields = std::tuple{
+    &proto::Login::nick, &proto::Login::lobby
+  };
 };
 
 template <> struct Schema<proto::Reconnect> {
-  using fields = std::tuple<
-    MemberField<&proto::Reconnect::nick>,
-    MemberField<&proto::Reconnect::lobby>>;
+  static constexpr auto fields = std::tuple{
+    &proto::Reconnect::nick, &proto::Reconnect::lobby
+  };
 };
 
 template <> struct Schema<proto::Place> {
-  using fields = std::
-    tuple<MemberField<&proto::Place::pos>, MemberField<&proto::Place::piece>>;
+  static constexpr auto fields = std::tuple{
+    &proto::Place::pos, &proto::Place::piece
+  };
 };
 
 template <> struct Schema<proto::Move> {
-  using fields = std::tuple<
-    MemberField<&proto::Move::from>,
-    MemberField<&proto::Move::to>,
-    MemberField<&proto::Move::piece>>;
+  static constexpr auto fields = std::tuple{
+    &proto::Move::from, &proto::Move::to, &proto::Move::piece
+  };
 };
 
 template <> struct Schema<proto::Reject> {
-  using fields = std::tuple<MemberField<&proto::Reject::code>>;
+  static constexpr auto fields = std::tuple{&proto::Reject::code};
 };
 
 template <> struct Schema<proto::GameStart> {
-  using fields = std::tuple<
-    MemberField<&proto::GameStart::color>,
-    MemberField<&proto::GameStart::opponent>>;
+  static constexpr auto fields = std::tuple{
+    &proto::GameStart::color, &proto::GameStart::opponent
+  };
 };
 
 template <> struct Schema<proto::GameOver> {
-  using fields = std::tuple<
-    MemberField<&proto::GameOver::winner>,
-    MemberField<&proto::GameOver::reason>>;
+  static constexpr auto fields = std::tuple{
+    &proto::GameOver::winner, &proto::GameOver::reason
+  };
 };
 
 template <> struct Schema<proto::Stack> {
-  using fields = std::
-    tuple<MemberField<&proto::Stack::pos>, MemberField<&proto::Stack::pieces>>;
+  static constexpr auto fields = std::tuple{
+    &proto::Stack::pos, &proto::Stack::pieces
+  };
 };
 
 template <> struct Schema<proto::Resume> {
-  using fields = std::tuple<
-    MemberField<&proto::Resume::color>,
-    MemberField<&proto::Resume::opponent>,
-    MemberField<&proto::Resume::current>,
-    MemberField<&proto::Resume::result>,
-    MemberField<&proto::Resume::white_turns>,
-    MemberField<&proto::Resume::black_turns>,
-    MemberField<&proto::Resume::stacks>>;
+  static constexpr auto fields = std::tuple{
+    &proto::Resume::color,
+    &proto::Resume::opponent,
+    &proto::Resume::current,
+    &proto::Resume::result,
+    &proto::Resume::white_turns,
+    &proto::Resume::black_turns,
+    &proto::Resume::stacks,
+  };
 };
 
 template <> struct Schema<proto::OpponentStatus> {
-  using fields = std::tuple<MemberField<&proto::OpponentStatus::state>>;
+  static constexpr auto fields = std::tuple{&proto::OpponentStatus::state};
 };
 
 template <> struct Schema<proto::LobbyStatus> {
-  using fields = std::tuple<
-    MemberField<&proto::LobbyStatus::state>,
-    MemberField<&proto::LobbyStatus::position>>;
+  static constexpr auto fields = std::tuple{
+    &proto::LobbyStatus::state, &proto::LobbyStatus::position
+  };
 
   static bool validate(const proto::LobbyStatus &msg) {
     return msg.state == proto::LobbyState::Queued ? msg.position >= 1
@@ -399,55 +384,18 @@ template <> struct Schema<proto::LobbyStatus> {
 };
 
 template <> struct Schema<proto::LobbyEntry> {
-  using fields = std::tuple<
-    MemberField<&proto::LobbyEntry::name>,
-    MemberField<&proto::LobbyEntry::occupants>>;
+  static constexpr auto fields = std::tuple{
+    &proto::LobbyEntry::name, &proto::LobbyEntry::occupants
+  };
 };
 
 template <> struct Schema<proto::LobbyList> {
-  using fields = std::tuple<MemberField<&proto::LobbyList::entries>>;
+  static constexpr auto fields = std::tuple{&proto::LobbyList::entries};
 };
 
 } // namespace wire
 
 } // namespace proto
-
-#define PROTO_SERDE(TYPE)                                                      \
-  template <typename O>                                                        \
-  struct serde::serializer<TYPE, O> : proto::wire::SchemaSerde<TYPE> {};       \
-  template <>                                                                  \
-  struct serde::deserializer<TYPE> : proto::wire::SchemaSerde<TYPE> {}
-
-PROTO_SERDE(hive::Player);
-PROTO_SERDE(hive::PieceKind);
-PROTO_SERDE(hive::Piece);
-PROTO_SERDE(hive::TilePointer);
-PROTO_SERDE(hive::GameResult);
-PROTO_SERDE(proto::RejectCode);
-PROTO_SERDE(proto::EndReason);
-PROTO_SERDE(proto::LobbyState);
-PROTO_SERDE(proto::OpponentState);
-PROTO_SERDE(proto::Login);
-PROTO_SERDE(proto::Reconnect);
-PROTO_SERDE(proto::Place);
-PROTO_SERDE(proto::Move);
-PROTO_SERDE(proto::RematchVote);
-PROTO_SERDE(proto::Leave);
-PROTO_SERDE(proto::ListLobbies);
-PROTO_SERDE(proto::Forfeit);
-PROTO_SERDE(proto::Ack);
-PROTO_SERDE(proto::Ping);
-PROTO_SERDE(proto::Reject);
-PROTO_SERDE(proto::GameStart);
-PROTO_SERDE(proto::GameOver);
-PROTO_SERDE(proto::Stack);
-PROTO_SERDE(proto::Resume);
-PROTO_SERDE(proto::LobbyStatus);
-PROTO_SERDE(proto::OpponentStatus);
-PROTO_SERDE(proto::LobbyEntry);
-PROTO_SERDE(proto::LobbyList);
-
-#undef PROTO_SERDE
 
 template <typename O> struct serde::serializer<proto::Message, O> {
   static auto serialize_to(const proto::Message &msg, auto &ctx) {
