@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 project(kiv-ups LANGUAGES CXX)
 
-# No C++20 modules/import std; skip scanning so compile_commands has no module map args.
+# No C++20 modules/import std
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 set(CMAKE_INSTALL_PREFIX ${PROJECT_SOURCE_DIR})

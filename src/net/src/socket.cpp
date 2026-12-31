@@ -1,6 +1,5 @@
 #include <cerrno>
 #include <chrono>
-#include <cstdint>
 #include <expected>
 #include <net/error.hpp>
 #include <net/file_descriptor.hpp>

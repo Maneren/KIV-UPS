@@ -5,10 +5,7 @@ namespace proto {
 
 bool requires_ack(const Message &message) {
   return std::visit(
-    [](const auto &msg) {
-      return std::remove_cvref_t<decltype(msg)>::ACK_REQUIRED;
-    },
-    message
+    []<typename T>(const T &) { return T::ACK_REQUIRED; }, message
   );
 }
 
