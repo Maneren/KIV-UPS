@@ -1,5 +1,4 @@
 #include "hive_fixtures.hpp"
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <filesystem>
@@ -13,13 +12,11 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace {
 
 using namespace hive;
-using test_support::NEIGHBORS;
 using test_support::place;
 using test_support::surrounded_queen_board;
 using test_support::tile;
@@ -90,7 +87,6 @@ TEST(GameTest, EmptyBoardOpeningPlacement) {
   EXPECT_TRUE(game.can_place_at(tile(0, 0)));
   EXPECT_FALSE(game.can_place_at(tile(1, 0)));
   EXPECT_EQ(game.placement_targets(), (std::vector{tile(0, 0)}));
-  EXPECT_TRUE(game.legal_moves().empty());
   EXPECT_FALSE(game.has_legal_move());
 }
 
@@ -122,7 +118,6 @@ TEST(GameTest, FirstPlacementAfterOpeningIsAvailable) {
   EXPECT_FALSE(game.can_place_at(tile(3, 3)));
   EXPECT_FALSE(game.placement_targets().empty());
   EXPECT_TRUE(game.has_legal_move());
-  EXPECT_FALSE(game.legal_moves().empty());
 }
 
 TEST(GameTest, LaterPlacementAdjacentToEnemyIsRejected) {
@@ -284,25 +279,6 @@ TEST(GameTest, OpeningRestrictionIsNotEnforcedByApply) {
 
   EXPECT_EQ(game.current_player(), Player::Black);
   EXPECT_EQ(game.board().get_top(tile(1, 0)).owner, Player::White);
-}
-
-TEST(GameTest, LegalMovesAreSortedAndStable) {
-  Game game;
-  game.apply(place(0, 0, PieceKind::Queen));
-
-  const auto first = game.legal_moves();
-  const auto second = game.legal_moves();
-  const auto supply = game.board().remaining(Player::Black);
-  const auto available_kinds = static_cast<std::size_t>(std::ranges::count_if(
-    supply, [](const auto &entry) { return entry.second > 0; }
-  ));
-
-  EXPECT_EQ(first, second);
-  EXPECT_TRUE(std::ranges::is_sorted(first));
-  EXPECT_EQ(first.size(), NEIGHBORS.size() * available_kinds);
-  EXPECT_TRUE(std::ranges::all_of(first, [](const Move &move) {
-    return std::holds_alternative<PlacePiece>(move);
-  }));
 }
 
 TEST(GameTest, SubmitRejectsIllegalMove) {

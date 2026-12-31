@@ -106,27 +106,6 @@ _ENUM_SPECS: dict[type[Enum], _EnumSpec] = {
 }
 
 
-def player_from_colour(code: str) -> Player | None:
-    """Return the player for a wire colour code (``W``/``B``), or None."""
-    return _COLOUR_TO_PLAYER.get(code)
-
-
-def piece_kind_from_letter(letter: str) -> PieceKind:
-    """Convert a wire-protocol piece letter to a PieceKind."""
-    try:
-        return _LETTER_TO_KIND[letter]
-    except KeyError as exc:
-        raise ValueError(f"unknown piece letter: {letter!r}") from exc
-
-
-def piece_letter_from_kind(kind: PieceKind) -> str:
-    """Convert a PieceKind to its wire-protocol letter."""
-    try:
-        return PIECE_LETTERS[kind]
-    except KeyError as exc:
-        raise ValueError(f"unknown piece kind: {kind!r}") from exc
-
-
 def to_wire_command(move: MoveRecord) -> PlaceCommand | MoveCommand:
     """Convert a domain move record into its wire command."""
     if move.is_placement:

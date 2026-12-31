@@ -62,12 +62,6 @@ void Game::reset() {
 
 void Game::set_result(GameResult result) noexcept { _result = result; }
 
-std::vector<Move> Game::legal_moves() const {
-  auto moves = _board.moves_for_player(_current_player, placeable_pieces());
-  std::ranges::sort(moves);
-  return moves;
-}
-
 bool Game::has_legal_move() const {
   return !_board.moves_for_player(_current_player, placeable_pieces()).empty();
 }

@@ -15,16 +15,17 @@ from hive_client.domain import (
     TilePointer,
 )
 from hive_client.domain.game import ORIGIN
-from hive_client.wire.codec import piece_kind_from_letter
+from hive_client.domain.pieces import PIECE_LETTERS
 
 FIXTURES = Path(__file__).parents[2] / "fixtures"
+_LETTER_TO_KIND = {letter: kind for kind, letter in PIECE_LETTERS.items()}
 
 
 def scripted_moves() -> tuple[Move, ...]:
     """Load the placement corpus shared with the C++ game tests."""
     corpus = FIXTURES / "scripted_moves.txt"
     return tuple(
-        Move.place(TilePointer(int(p), int(q)), piece_kind_from_letter(kind))
+        Move.place(TilePointer(int(p), int(q)), _LETTER_TO_KIND[kind])
         for _, p, q, kind in (
             line.split()
             for line in corpus.read_text().splitlines()

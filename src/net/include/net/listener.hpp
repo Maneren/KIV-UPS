@@ -24,8 +24,6 @@ public:
   TcpListener &operator=(TcpListener &&) noexcept = default;
   ~TcpListener() = default;
 
-  [[nodiscard]] const Socket &socket() const noexcept { return sock; }
-
   [[nodiscard]] error::result<std::tuple<TcpStream, SocketAddr>> accept() const;
 
   [[nodiscard]] error::result<SocketAddr> local_addr() const;

@@ -53,7 +53,6 @@ public:
     return sock.send(byte_buf.data(), byte_buf.size(), flags);
   };
 
-  [[nodiscard]] error::result<void> read_exact(std::span<std::byte> buf) const;
   [[nodiscard]] error::result<void>
   write_all(std::span<const std::byte> buf) const;
   [[nodiscard]] error::result<void>

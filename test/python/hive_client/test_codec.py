@@ -18,7 +18,6 @@ from hive_client.wire.codec import (
     MAX_MESSAGE_SIZE,
     decode_frames,
     parse_command,
-    piece_kind_from_letter,
     serialize,
     to_domain_move,
     to_wire_command,
@@ -93,11 +92,6 @@ def test_parse_login() -> None:
 def test_parse_login_with_interior_name_spaces() -> None:
     cmd = parse_command(["LOGIN", "11alice huang", "08my lobby"])
     assert cmd == Login(nick="alice huang", lobby="my lobby")
-
-
-def test_piece_letter_is_case_sensitive() -> None:
-    with pytest.raises(ValueError, match="unknown piece letter"):
-        piece_kind_from_letter("q")
 
 
 def test_parse_place() -> None:

@@ -48,18 +48,6 @@ public:
     return error::from_os(code).transform(functional::drop);
   };
 
-  template <typename T>
-    requires std::is_trivially_copyable_v<T>
-  error::result<T> getopt(int level, int optname) const {
-    T optval{};
-    auto len = static_cast<socklen_t>(sizeof(T));
-
-    return error::from_os(getsockopt(raw_fd(), level, optname, &optval, &len))
-      .transform([val = std::move(optval)](auto) mutable {
-        return std::move(val);
-      });
-  };
-
   [[nodiscard]] error::result<void> bind_to(const SocketAddr &addr) const;
 
   [[nodiscard]]

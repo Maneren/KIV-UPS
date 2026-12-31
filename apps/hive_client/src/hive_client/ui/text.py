@@ -21,7 +21,6 @@ TOP_CENTER = Anchor(0.5, 0.0)
 TOP_RIGHT = Anchor(1.0, 0.0)
 CENTER_LEFT = Anchor(0.0, 0.5)
 CENTER = Anchor(0.5, 0.5)
-CENTER_RIGHT = Anchor(1.0, 0.5)
 
 
 def text_width(text: str, font_size: int) -> float:

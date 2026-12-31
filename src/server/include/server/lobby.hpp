@@ -105,13 +105,6 @@ public:
   }
   void set_lobby_count_limit(std::size_t limit) { lobby_count_limit_ = limit; }
 
-  [[nodiscard]] std::size_t player_count_limit() const noexcept {
-    return player_count_limit_;
-  }
-  [[nodiscard]] std::size_t lobby_count_limit() const noexcept {
-    return lobby_count_limit_;
-  }
-
   [[nodiscard]] watchdog::ConnectionRegistry &registry() noexcept {
     return registry_;
   }

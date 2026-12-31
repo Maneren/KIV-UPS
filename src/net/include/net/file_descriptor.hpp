@@ -7,7 +7,6 @@ class FileDescriptor {
   constexpr static int INVALID_FD = -1;
 
 public:
-  FileDescriptor();
   explicit FileDescriptor(int fd);
   ~FileDescriptor();
 

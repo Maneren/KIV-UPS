@@ -89,15 +89,6 @@ TcpStream::connect_host(const std::string &host, uint16_t port) {
   });
 }
 
-error::result<void> TcpStream::read_exact(std::span<std::byte> buf) const {
-  return pump_all(
-    buf,
-    [this](auto chunk) { return read(chunk); },
-    error::ErrorKind::UnexpectedEof,
-    "eof while reading exact bytes"
-  );
-}
-
 error::result<void> TcpStream::write_all(std::span<const std::byte> buf) const {
   return pump_all(
     buf,

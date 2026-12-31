@@ -4,7 +4,6 @@
 
 namespace net {
 
-FileDescriptor::FileDescriptor() : fd(INVALID_FD) {}
 FileDescriptor::FileDescriptor(int fd) : fd(fd) {}
 FileDescriptor::~FileDescriptor() { close(); }
 

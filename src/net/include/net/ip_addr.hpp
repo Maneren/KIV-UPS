@@ -26,12 +26,9 @@ struct Ipv4Addr {
   constexpr Ipv4Addr() noexcept = default;
   constexpr Ipv4Addr(uint8_t a, uint8_t b, uint8_t c, uint8_t d) noexcept
       : octets_{a, b, c, d} {}
-  explicit constexpr Ipv4Addr(octets_t octets) noexcept : octets_(octets) {}
   explicit Ipv4Addr(uint32_t addr) noexcept;
 
   constexpr bool operator==(const Ipv4Addr &other) const noexcept = default;
-
-  [[nodiscard]] static constexpr int family() noexcept { return FAMILY; }
 
   [[nodiscard]] constexpr const octets_t &octets() const noexcept {
     return octets_;
@@ -57,8 +54,6 @@ struct Ipv6Addr {
   explicit Ipv6Addr(const uint8_t octets[BYTES]) noexcept;
 
   constexpr bool operator==(const Ipv6Addr &other) const noexcept = default;
-
-  [[nodiscard]] static constexpr int family() noexcept { return FAMILY; }
 
   [[nodiscard]] constexpr std::array<uint8_t, BYTES>
   to_octets() const noexcept {
@@ -95,17 +90,6 @@ struct IpAddr {
     noexcept(match::match(inner, std::forward<Fs>(fs)...))
   ) {
     return match::match(inner, std::forward<Fs>(fs)...);
-  }
-
-  [[nodiscard]] constexpr int family() const {
-    return is_ipv4() ? Ipv4Addr::FAMILY : Ipv6Addr::FAMILY;
-  }
-
-  [[nodiscard]] constexpr bool is_ipv4() const noexcept {
-    return std::holds_alternative<Ipv4Addr>(inner);
-  }
-  [[nodiscard]] constexpr bool is_ipv6() const noexcept {
-    return std::holds_alternative<Ipv6Addr>(inner);
   }
 
   [[nodiscard]] constexpr bool operator==(const IpAddr &other) const = default;

@@ -77,14 +77,6 @@ class HiveClient:
         self._peer: tuple[int, tuple] | None = None
         self._buffer = ""
 
-    @classmethod
-    def from_socket(cls, sock: socket.socket) -> HiveClient:
-        """Build a client around an already established socket."""
-        client = cls("", 0)
-        client._sock = sock
-        _configure_socket(sock)
-        return client
-
     @property
     def address(self) -> tuple[str, int]:
         """Return the server ``(host, port)`` this transport targets."""

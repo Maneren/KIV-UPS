@@ -18,13 +18,21 @@ from hive_client.wire.transport import (
 
 @pytest.fixture
 def connected() -> Generator[tuple[HiveClient, socket.socket]]:
-    server, client_socket = socket.socketpair()
-    client = HiveClient.from_socket(client_socket)
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    host, port = listener.getsockname()
+    client = HiveClient(host, port)
     try:
-        yield client, server
+        client.connect()
+        server, _ = listener.accept()
+        try:
+            yield client, server
+        finally:
+            server.close()
     finally:
         client.close()
-        server.close()
+        listener.close()
 
 
 def test_poll_returns_empty_without_data(
@@ -63,14 +71,20 @@ def test_poll_rejects_bad_magic(
 
 
 def test_poll_raises_on_closed_connection() -> None:
-    server, client_socket = socket.socketpair()
-    client = HiveClient.from_socket(client_socket)
-    server.close()
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    host, port = listener.getsockname()
+    client = HiveClient(host, port)
     try:
+        client.connect()
+        server, _ = listener.accept()
+        server.close()
         with pytest.raises(ConnectionError, match="closed"):
             client.poll(timeout=0.1)
     finally:
         client.close()
+        listener.close()
 
 
 def test_close_is_idempotent(connected: tuple[HiveClient, socket.socket]) -> None:
@@ -144,10 +158,14 @@ def test_tcp_socket_gets_aggressive_keepalive() -> None:
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
-    client_socket = socket.create_connection(listener.getsockname())
-    accepted, _ = listener.accept()
-    client = HiveClient.from_socket(client_socket)
+    host, port = listener.getsockname()
+    client = HiveClient(host, port)
+    accepted = None
     try:
+        client.connect()
+        accepted, _ = listener.accept()
+        client_socket = client._sock
+        assert client_socket is not None
         assert client_socket.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) == 1
         if hasattr(socket, "TCP_KEEPIDLE"):
             assert (
@@ -170,6 +188,7 @@ def test_tcp_socket_gets_aggressive_keepalive() -> None:
                 == USER_TIMEOUT_MS
             )
     finally:
+        if accepted is not None:
+            accepted.close()
         client.close()
-        accepted.close()
         listener.close()

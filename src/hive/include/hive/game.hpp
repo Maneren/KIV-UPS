@@ -41,7 +41,6 @@ public:
   void reset();
   void set_result(GameResult result) noexcept;
 
-  [[nodiscard]] std::vector<Move> legal_moves() const;
   [[nodiscard]] bool has_legal_move() const;
   [[nodiscard]] bool queen_required() const;
   [[nodiscard]] bool can_place(PieceKind kind) const;

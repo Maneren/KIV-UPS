@@ -234,8 +234,6 @@ IpAddr SocketAddr::ip() const {
   return visit([](const auto &addr) { return IpAddr(addr.ip()); });
 }
 
-void SocketAddr::set_ip(const IpAddr &ip) { *this = SocketAddr(ip, port()); }
-
 uint16_t SocketAddr::port() const {
   return visit([](const auto &addr) { return addr.port(); });
 }

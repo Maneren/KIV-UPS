@@ -6,6 +6,7 @@
 #include <net/listener.hpp>
 #include <net/socket_addr.hpp>
 #include <net/stream.hpp>
+#include <span>
 #include <thread>
 
 namespace net {
@@ -19,11 +20,20 @@ constexpr std::array<std::byte, 4> out{
   std::byte{4},
 };
 
+void read_exact(const TcpStream &stream, std::span<std::byte> buf) {
+  std::size_t read = 0;
+  while (read < buf.size()) {
+    const auto chunk = stream.read(buf.subspan(read)).value();
+    EXPECT_GT(chunk, 0U);
+    read += chunk;
+  }
+}
+
 void serve_echo(const TcpListener &listener, std::exception_ptr &error) {
   try {
     auto [stream, peer] = listener.accept().value();
     std::array<std::byte, out.size()> buf{};
-    stream.read_exact(buf).value();
+    read_exact(stream, buf);
     stream.write_all(buf).value();
   } catch (...) {
     error = std::current_exception();
@@ -36,7 +46,7 @@ void exchange(const SocketAddr &server_addr) {
 
   client.write_all(out).value();
   std::array<std::byte, out.size()> back{};
-  client.read_exact(back).value();
+  read_exact(client, back);
   EXPECT_EQ(back, out);
 }
 

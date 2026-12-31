@@ -36,8 +36,6 @@ struct SocketAddrV4 {
   constexpr static int FAMILY = Ipv4Addr::FAMILY;
   constexpr static socklen_t SIZE = sizeof(sockaddr_in);
 
-  using bsd_type = sockaddr_in;
-
   constexpr SocketAddrV4(Ipv4Addr ip, uint16_t port) noexcept
       : ip_(ip), port_(port) {}
 
@@ -46,7 +44,6 @@ struct SocketAddrV4 {
   }
 
   [[nodiscard]] constexpr Ipv4Addr ip() const noexcept { return ip_; }
-  void set_ip(Ipv4Addr ip) noexcept { ip_ = ip; }
 
   [[nodiscard]] constexpr uint16_t port() const noexcept { return port_; }
   void set_port(uint16_t port) noexcept { port_ = port; }
@@ -70,8 +67,6 @@ struct SocketAddrV6 {
   constexpr static int FAMILY = Ipv6Addr::FAMILY;
   constexpr static socklen_t SIZE = sizeof(sockaddr_in6);
 
-  using bsd_type = sockaddr_in6;
-
   // Parameters mirror the BSD sockaddr_in6 layout.
   constexpr SocketAddrV6(
     Ipv6Addr ip,
@@ -87,7 +82,6 @@ struct SocketAddrV6 {
   }
 
   [[nodiscard]] constexpr Ipv6Addr ip() const noexcept { return ip_; }
-  void set_ip(Ipv6Addr ip) noexcept { ip_ = ip; }
 
   [[nodiscard]] constexpr uint16_t port() const noexcept { return port_; }
   void set_port(uint16_t port) noexcept { port_ = port; }
@@ -142,7 +136,6 @@ struct SocketAddr {
   }
 
   [[nodiscard]] IpAddr ip() const;
-  void set_ip(const IpAddr &ip);
 
   [[nodiscard]] uint16_t port() const;
   void set_port(uint16_t port);
