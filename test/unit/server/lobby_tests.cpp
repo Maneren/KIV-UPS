@@ -15,7 +15,6 @@
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
-#include <utils/serde.hpp>
 #include <variant>
 #include <vector>
 
@@ -448,7 +447,7 @@ TEST(LobbyManagerTest, DisconnectKeepsGameUntilGraceExpires) {
   );
   const auto after_disconnect = lobbies.take_new(alice);
   ASSERT_EQ(after_disconnect.size(), 3);
-  EXPECT_EQ(serde::serialize(after_disconnect.back()), "HIVE OPPONENT AWAY\n");
+  EXPECT_EQ(proto::serialize(after_disconnect.back()), "HIVE OPPONENT AWAY\n");
   lobbies.expire_disconnected(T0 + GRACE - std::chrono::milliseconds(1));
   EXPECT_TRUE(lobbies.take_new(alice).empty());
 }
@@ -468,7 +467,7 @@ TEST(LobbyManagerTest, ReconnectWithinGraceNotifiesSurvivor) {
 
   const auto notification = lobbies.take_new(alice);
   ASSERT_EQ(notification.size(), 1);
-  EXPECT_EQ(serde::serialize(notification.front()), "HIVE OPPONENT BACK\n");
+  EXPECT_EQ(proto::serialize(notification.front()), "HIVE OPPONENT BACK\n");
 }
 
 TEST(LobbyManagerTest, ExpiredDisconnectForfeitsWithoutReplyingToLeaver) {

@@ -10,7 +10,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <utils/serde.hpp>
 #include <vector>
 
 namespace test_support {
@@ -48,7 +47,7 @@ public:
     std::vector<proto::Message> out;
     out.reserve(sent_frames_.size());
     for (const auto &frame : sent_frames_) {
-      if (auto message = serde::deserialize<proto::Message>(frame)) {
+      if (auto message = proto::deserialize<proto::Message>(frame)) {
         out.push_back(std::move(*message));
       }
     }

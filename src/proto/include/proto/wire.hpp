@@ -1,8 +1,8 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
-#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -10,7 +10,6 @@
 #include <type_traits>
 #include <utility>
 #include <utils/parse.hpp>
-#include <utils/serde.hpp>
 #include <vector>
 
 namespace proto {
@@ -24,40 +23,16 @@ constexpr std::size_t MAX_MESSAGE_SIZE = 16UZ * 1024UZ;
 
 namespace wire {
 
-// Printable ASCII excluding space, usable as the first and last name character.
-constexpr bool is_name_edge_char(char c) { return c >= '!' && c <= '~'; }
+bool consume(std::string_view &input, std::string_view prefix);
+bool consume(std::string_view &input, char prefix);
+void write_sep(std::string &out);
+bool read_sep(std::string_view &ctx);
 
-// Printable ASCII including space, for interior name characters.
-constexpr bool is_name_char(char c) { return c >= ' ' && c <= '~'; }
-
-inline auto write_sep(auto it) { return std::format_to(it, "{}", SEPARATOR); }
-inline bool read_sep(auto &ctx) { return ctx.assert_prefix(SEPARATOR); }
-
-// Fixed two-digit prefix, used by the length-prefixed name fields.
-inline auto write_fixed2(unsigned value, auto it) {
-  return std::format_to(it, "{:02}", value);
+template <std::integral T> void write_number(T value, std::string &out) {
+  out += std::to_string(value);
 }
 
-inline std::optional<unsigned> read_fixed2(auto &ctx) {
-  if (ctx.size() < 2) {
-    return std::nullopt;
-  }
-  const auto value = utils::parse_number<unsigned>(
-    std::string_view(ctx.data(), 2)
-  );
-  if (!value.has_value()) {
-    return std::nullopt;
-  }
-  ctx.remove_prefix(2);
-  return value;
-}
-
-// Variable-width decimal number
-inline auto write_number(std::integral auto value, auto it) {
-  return std::format_to(it, "{}", value);
-}
-
-template <std::integral T> inline std::optional<T> read_number(auto &ctx) {
+template <std::integral T> std::optional<T> read_number(std::string_view &ctx) {
   const auto token = ctx.substr(0, ctx.find(SEPARATOR));
   const auto value = utils::parse_number<T>(token);
   if (!value.has_value()) {
@@ -67,32 +42,9 @@ template <std::integral T> inline std::optional<T> read_number(auto &ctx) {
   return value;
 }
 
-// Length-prefixed name: 2-digit len + raw chars.
-inline auto write_name(std::string_view name, auto it) {
-  return std::format_to(it, "{:02}{}", name.size(), name);
-}
-
-inline std::optional<std::string> read_name(auto &ctx) {
-  serde::DeserializationTransaction tx(ctx);
-  const auto len = read_fixed2(ctx);
-  if (!len.has_value() || *len < MIN_NAME_LEN || *len > MAX_NAME_LEN) {
-    return std::nullopt;
-  }
-  if (ctx.size() < *len) {
-    return std::nullopt;
-  }
-  const auto view = std::string_view(ctx.data(), *len);
-  if (
-    !std::ranges::all_of(view, is_name_char) ||
-    !is_name_edge_char(view.front()) || !is_name_edge_char(view.back())
-  ) {
-    return std::nullopt;
-  }
-  std::string out(view);
-  ctx.remove_prefix(*len);
-  tx.commit();
-  return out;
-}
+void write_text(std::string &out, std::string_view text);
+void write_name(std::string_view name, std::string &out);
+std::optional<std::string> read_name(std::string_view &ctx);
 
 // Composite codec declaration: `fields` is a tuple of member pointers in wire
 // order; optional `validate(const T &)` rejects invalid values.
@@ -117,7 +69,6 @@ namespace detail {
 template <typename M> struct member_pointer;
 
 template <typename C, typename T> struct member_pointer<T C::*> {
-  using class_type = C;
   using value_type = T;
 };
 
@@ -140,29 +91,58 @@ using schema_field = std::tuple_element_t<I, schema_fields<T>>;
 
 } // namespace detail
 
-template <typename T, typename It> It write_value(const T &value, It it);
+template <typename T, std::size_t N>
+std::optional<T> read_keyword(
+  std::string_view &ctx, const std::pair<std::string_view, T> (&table)[N]
+) {
+  for (const auto &[text, value] : table) {
+    if (consume(ctx, text)) {
+      return value;
+    }
+  }
+  return std::nullopt;
+}
 
-template <typename T> std::optional<T> read_value(auto &ctx);
+template <typename T, std::size_t N>
+void write_keyword(
+  const T &value,
+  std::string &out,
+  const std::pair<std::string_view, T> (&table)[N]
+) {
+  for (const auto &[text, entry] : table) {
+    if (entry == value) {
+      return write_text(out, text);
+    }
+  }
+}
 
-template <typename T, typename It, std::size_t... I>
-It write_fields(const T &obj, It it, std::index_sequence<I...> /*unused*/) {
-  auto write_one = [&]<std::size_t Index> {
+template <typename T> void write_value(const T &value, std::string &out);
+
+template <typename T> std::optional<T> read_value(std::string_view &ctx);
+
+template <typename T, std::size_t... I>
+void write_fields(
+  const T &obj, std::string &out, std::index_sequence<I...> /*unused*/
+) {
+  const auto write_one = [&]<std::size_t Index> {
     if constexpr (HasKeyword<T> || Index > 0) {
-      it = write_sep(it);
+      // Keyword messages need a separator before every field.
+      write_sep(out);
     }
     constexpr auto member = std::get<Index>(Schema<T>::fields);
-    it = write_value(obj.*member, it);
+    write_value(obj.*member, out);
   };
   (write_one.template operator()<I>(), ...);
-  return it;
 }
 
 template <typename T, std::size_t... I>
-std::optional<T> read_fields(auto &ctx, std::index_sequence<I...> /*unused*/) {
+std::optional<T>
+read_fields(std::string_view &ctx, std::index_sequence<I...> /*unused*/) {
   static_assert(std::default_initializable<T>);
   T out{};
-  auto read_one = [&]<std::size_t Index> -> bool {
+  const auto read_one = [&]<std::size_t Index> -> bool {
     if constexpr (HasKeyword<T> || Index > 0) {
+      // Keyword messages have a separator before every field.
       if (!read_sep(ctx)) {
         return false;
       }
@@ -182,11 +162,12 @@ std::optional<T> read_fields(auto &ctx, std::index_sequence<I...> /*unused*/) {
   return out;
 }
 
-template <typename T> std::optional<T> read_schema(auto &ctx) {
+template <typename T> std::optional<T> read_schema(std::string_view &ctx) {
   auto result = read_fields<T>(
     ctx, std::make_index_sequence<std::tuple_size_v<detail::schema_fields<T>>>{}
   );
   if constexpr (requires(const T &value) { Schema<T>::validate(value); }) {
+    // Reject values that violate schema-specific constraints.
     if (result.has_value() && !Schema<T>::validate(*result)) {
       return std::nullopt;
     }
@@ -194,43 +175,42 @@ template <typename T> std::optional<T> read_schema(auto &ctx) {
   return result;
 }
 
-template <typename T, typename It> It write_value(const T &value, It it) {
+template <typename T> void write_value(const T &value, std::string &out) {
   if constexpr (HasKeyword<T>) {
-    it = std::format_to(it, "{}", T::KEYWORD);
+    write_text(out, T::KEYWORD);
   }
   if constexpr (HasSchema<T>) {
-    it = write_fields(
+    write_fields(
       value,
-      it,
+      out,
       std::make_index_sequence<std::tuple_size_v<detail::schema_fields<T>>>{}
     );
   } else if constexpr (HasKeyword<T>) {
     // Keyword-only message.
   } else if constexpr (std::integral<T>) {
-    it = write_number(value, it);
+    write_number(value, out);
   } else if constexpr (std::same_as<T, std::string>) {
-    it = write_name(value, it);
+    write_name(value, out);
   } else if constexpr (HasKeywordTable<T>) {
-    it = serde::write_keyword(value, it, KeywordTable<T>::value);
+    write_keyword(value, out, KeywordTable<T>::value);
   } else if constexpr (detail::IsVector<T>) {
+    // Encode the count first, then each element after a separator.
     using Element = detail::vector_element<T>::type;
-    it = write_number(value.size(), it);
+    write_number(value.size(), out);
     for (const auto &element : value) {
-      it = write_sep(it);
-      it = write_value<Element>(element, it);
+      write_sep(out);
+      write_value<Element>(element, out);
     }
   } else {
     static_assert(detail::always_false<T>::value, "No wire codec for type");
   }
-  return it;
 }
 
-template <typename T> std::optional<T> read_value(auto &ctx) {
-  serde::DeserializationTransaction tx(ctx);
+template <typename T> std::optional<T> read_value(std::string_view &ctx) {
   std::optional<T> result;
 
   if constexpr (HasKeyword<T>) {
-    if (!ctx.assert_prefix(T::KEYWORD)) {
+    if (!consume(ctx, T::KEYWORD)) {
       return std::nullopt;
     }
   }
@@ -244,7 +224,7 @@ template <typename T> std::optional<T> read_value(auto &ctx) {
   } else if constexpr (std::same_as<T, std::string>) {
     result = read_name(ctx);
   } else if constexpr (HasKeywordTable<T>) {
-    result = serde::read_keyword<T>(ctx, KeywordTable<T>::value);
+    result = read_keyword<T>(ctx, KeywordTable<T>::value);
   } else if constexpr (detail::IsVector<T>) {
     using Element = detail::vector_element<T>::type;
     auto count = read_number<std::size_t>(ctx);
@@ -252,7 +232,10 @@ template <typename T> std::optional<T> read_value(auto &ctx) {
       return std::nullopt;
     }
     T out;
+    // Limit pre-allocation by the remaining input to avoid huge allocations
+    // from malformed messages.
     out.reserve(std::min(*count, ctx.size()));
+    // Elements follow the count, each preceded by a separator.
     for (std::size_t i = 0; i < *count; ++i) {
       if (!read_sep(ctx)) {
         return std::nullopt;
@@ -268,40 +251,23 @@ template <typename T> std::optional<T> read_value(auto &ctx) {
     static_assert(detail::always_false<T>::value, "No wire codec for type");
   }
 
-  if (!result.has_value()) {
-    return std::nullopt;
-  }
-  tx.commit();
   return result;
 }
 
 } // namespace wire
+
+template <typename T> std::string serialize(const T &value) {
+  std::string out;
+  wire::write_value(value, out);
+  return out;
+}
+
+template <typename T> std::optional<T> deserialize(std::string_view data) {
+  auto result = wire::read_value<T>(data);
+  if (!result.has_value() || !data.empty()) {
+    return std::nullopt;
+  }
+  return result;
+}
+
 } // namespace proto
-
-namespace serde {
-
-// Wire types opt into serde through a schema, keyword table, or message
-// keyword.
-template <typename T, typename O, typename C>
-  requires(
-    proto::wire::HasSchema<T> || proto::wire::HasKeyword<T> ||
-    proto::wire::HasKeywordTable<T>
-  )
-struct serializer<T, O, C> {
-  static auto serialize_to(const T &value, auto &ctx) {
-    return proto::wire::write_value(value, ctx.out());
-  }
-};
-
-template <typename T, typename C>
-  requires(
-    proto::wire::HasSchema<T> || proto::wire::HasKeyword<T> ||
-    proto::wire::HasKeywordTable<T>
-  )
-struct deserializer<T, C> {
-  static std::optional<T> deserialize(auto &ctx) {
-    return proto::wire::read_value<T>(ctx);
-  }
-};
-
-} // namespace serde

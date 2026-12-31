@@ -5,7 +5,6 @@
 #include <server/delivery.hpp>
 #include <server/log.hpp>
 #include <spdlog/spdlog.h>
-#include <utils/serde.hpp>
 
 namespace server {
 
@@ -14,7 +13,7 @@ void deliver(
 ) {
   const auto now = Clock::now();
   for (const auto &[recipient, message] : deliveries) {
-    const auto frame = serde::serialize(message);
+    const auto frame = proto::serialize(message);
     spdlog::debug("-> {}: {}", recipient->name(), log::printable(frame));
 
     if (proto::requires_ack(message)) {

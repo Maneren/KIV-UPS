@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <hive/game.hpp>
 #include <hive/types.hpp>
 #include <optional>
@@ -11,8 +10,6 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
-#include <utils/functional.hpp>
-#include <utils/serde.hpp>
 #include <variant>
 #include <vector>
 
@@ -395,62 +392,8 @@ template <> struct Schema<proto::LobbyList> {
 
 } // namespace wire
 
+std::string serialize(const Message &message);
+
+template <> std::optional<Message> deserialize<Message>(std::string_view data);
+
 } // namespace proto
-
-template <typename O> struct serde::serializer<proto::Message, O> {
-  static auto serialize_to(const proto::Message &msg, auto &ctx) {
-    std::format_to(ctx.out(), "{} ", proto::MAGIC);
-    std::visit([&](const auto &m) { return serde::serialize_to(m, ctx); }, msg);
-    return std::format_to(ctx.out(), "\n");
-  }
-};
-
-template <> struct serde::deserializer<proto::Message> {
-  // Compile-time loop over types in a variant.
-  // Source - https://stackoverflow.com/a/57643845
-  // Posted by Piotr Skotnicki, modified by community.
-  template <std::size_t I = 0>
-  static std::optional<proto::Message>
-  try_parse(const auto &keyword, const auto &msg) {
-    if constexpr (I < std::variant_size_v<proto::Message>) {
-      using T = std::variant_alternative_t<I, proto::Message>;
-
-      if (keyword != T::KEYWORD) {
-        return try_parse<I + 1>(keyword, msg);
-      }
-
-      DeserializationContext tmp(msg);
-      auto result = serde::deserialize<T>(tmp);
-      return tmp.empty()
-               ? result.transform(functional::Constructor<proto::Message>())
-               : std::nullopt;
-    }
-
-    // all options were tried and none succeeded
-    return std::nullopt;
-  }
-
-  static std::optional<proto::Message> deserialize(auto &ctx) {
-    const serde::DeserializationTransaction tx(ctx);
-    if (ctx.empty() || ctx.back() != '\n') {
-      return std::nullopt;
-    }
-    // The size limit covers the whole frame, excluding the trailing newline.
-    if (ctx.size() - 1 > proto::MAX_MESSAGE_SIZE) {
-      return std::nullopt;
-    }
-    if (!ctx.assert_prefix(proto::MAGIC)) {
-      return std::nullopt;
-    }
-    if (!proto::wire::read_sep(ctx)) {
-      return std::nullopt;
-    }
-    std::string_view raw = ctx;
-    raw.remove_suffix(1);
-    if (raw.empty()) {
-      return std::nullopt;
-    }
-    const auto word = raw.substr(0, raw.find(' '));
-    return try_parse(word, raw);
-  }
-};

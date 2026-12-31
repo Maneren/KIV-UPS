@@ -5,7 +5,6 @@
 #include <proto/message.hpp>
 #include <string>
 #include <string_view>
-#include <utils/serde.hpp>
 #include <vector>
 
 namespace {
@@ -28,9 +27,9 @@ std::vector<std::string> load_frames(std::string_view name) {
 void expect_round_trip(const std::vector<std::string> &frames) {
   ASSERT_FALSE(frames.empty());
   for (const auto &frame : frames) {
-    const auto decoded = serde::deserialize<proto::Message>(frame + "\n");
+    const auto decoded = proto::deserialize<proto::Message>(frame + "\n");
     ASSERT_TRUE(decoded.has_value()) << frame;
-    EXPECT_EQ(serde::serialize(*decoded), frame + "\n");
+    EXPECT_EQ(proto::serialize(*decoded), frame + "\n");
   }
 }
 
@@ -48,7 +47,7 @@ TEST(ProtoTest, SharedMalformedCorpusIsRejected) {
   const auto frames = load_frames("malformed_frames.txt");
   ASSERT_FALSE(frames.empty());
   for (const auto &frame : frames) {
-    EXPECT_FALSE(serde::deserialize<proto::Message>(frame + "\n").has_value())
+    EXPECT_FALSE(proto::deserialize<proto::Message>(frame + "\n").has_value())
       << frame;
   }
 }

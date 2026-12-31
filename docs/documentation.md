@@ -42,7 +42,7 @@ the connection ends, the session is detached and cleaned up through
 `LobbyManager::handle_disconnect`.
 
 Incoming data is split on `\n` into frames and parsed with
-`serde::deserialize<proto::Message>`. `Server::dispatch` handles the message and
+`proto::deserialize<proto::Message>`. `Server::dispatch` handles the message and
 returns a list of `Responses` (`Deliveries`), and lastly `server::deliver` logs
 it, sets an ACK deadline when `proto::requires_ack` is true, and adds it to the
 recipient's outbox. The connection's writer thread drains the outbox independently

@@ -23,7 +23,6 @@
 #include <thread>
 #include <utility>
 #include <utils/match.hpp>
-#include <utils/serde.hpp>
 #include <vector>
 
 namespace server {
@@ -260,7 +259,7 @@ void Server::serve(const std::shared_ptr<Connection> &connection) {
 
     std::string wire{*frame};
     wire.push_back('\n');
-    if (auto message = serde::deserialize<proto::Message>(wire)) {
+    if (auto message = proto::deserialize<proto::Message>(wire)) {
       on_message(*frame, *message);
     } else {
       spdlog::warn("{}: malformed input, rejecting", connection->name());
